@@ -1,7 +1,5 @@
 #!/bin/bash
-# Default-deny egress. The one hostname we need (host.docker.internal)
-# comes from /etc/hosts via `docker run --add-host`, so there's no DNS
-# rule — closing the DNS-exfil channel.
+# Default-deny egress; host.docker.internal comes from /etc/hosts, so there is no DNS rule.
 set -euo pipefail
 
 [ -n "${VAULT_HTTP_PORT:-}" ] || { echo "init-firewall: VAULT_HTTP_PORT unset" >&2; exit 1; }
@@ -19,9 +17,7 @@ if ! echo "$GW_IP" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'; then
   exit 1
 fi
 
-# Flush and default-deny OUTPUT. INPUT stays default-ACCEPT; only the
-# reply traffic to our allowed outbound conns matters, and it's caught
-# by the conntrack rule.
+# Flush and default-deny OUTPUT; the conntrack rule admits replies to allowed connections.
 iptables -F OUTPUT
 iptables -P OUTPUT DROP
 iptables -A OUTPUT -o lo -j ACCEPT
@@ -29,10 +25,7 @@ iptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 iptables -A OUTPUT -d "$GW_IP" -p tcp --dport "$VAULT_HTTP_PORT" -j ACCEPT
 iptables -A OUTPUT -d "$GW_IP" -p tcp --dport "$VAULT_MITM_PORT" -j ACCEPT
 
-# IPv6 lockdown. We resolved host.docker.internal via ahostsv4, so the
-# forwarder path is IPv4 only — there's no destination we need to ACCEPT
-# over v6. If the Docker daemon has IPv6 enabled, this closes the
-# parallel egress channel that iptables rules alone would miss.
+# IPv6 lockdown: the forwarder path is IPv4 only, so close v6 egress.
 ip6tables -F OUTPUT
 ip6tables -P OUTPUT DROP
 ip6tables -A OUTPUT -o lo -j ACCEPT

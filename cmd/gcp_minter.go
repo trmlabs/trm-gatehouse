@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"time"
 
@@ -77,4 +78,12 @@ func attachGoogleMinter(adapter *mitm.HeaderAdapter, source *httpcatalog.Source,
 	minter.Follow(source.Current())
 	source.OnChange(minter.Follow)
 	adapter.GCPTokens = minter
+	safeDial := netguard.SafeDialContext(netguard.AllowPrivateFromEnv())
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return safeDial(ctx, network, httpcatalog.DialAddress(ctx, addr))
+	}
+	artifactory := &httpcatalog.ArtifactoryTokens{Google: minter, Client: &http.Client{Timeout: 15 * time.Second,
+		Transport: &http.Transport{DialContext: dial, TLSHandshakeTimeout: 5 * time.Second, IdleConnTimeout: 90 * time.Second, MaxIdleConnsPerHost: 4}}}
+	adapter.ArtifactoryTokens = artifactory
+	source.OnChange(artifactory.Prune)
 }

@@ -62,6 +62,8 @@ func TestListenerAdmitsOnlyItsIdentityKinds(t *testing.T) {
 		// A Claude session\'s Pod proves itself with its own token too.
 		"session-jwt caller on the cross-cluster listener": {brokercore.KindPodToken, cross, false},
 		"token review on the cross-cluster listener":       {brokercore.KindTokenReview, cross, false},
+		"service Pod on a pool listener":                   {brokercore.KindServiceToken, nil, false},
+		"service Pod on the cross-cluster listener":        {brokercore.KindServiceToken, cross, false},
 	} {
 		addr := kindBroker(t, c.kind, c.kinds)
 		_, err := runAgentQuery(t, addr, "agent-vault-token-xyz", "appdb", "SELECT current_user")

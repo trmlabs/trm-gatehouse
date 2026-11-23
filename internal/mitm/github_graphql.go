@@ -248,6 +248,18 @@ func (p *Proxy) forwardGitHubGraphQL(w http.ResponseWriter, r *http.Request, tar
 		deny(http.StatusRequestEntityTooLarge, "request_too_large")
 		return
 	}
+	// The cost and the lookup use one read of the node cache, so a node that expires in between is still charged.
+	facts, missing := p.cachedNodes(target, req.Targets)
+	cost := 1
+	if len(missing) > 0 {
+		cost = 2
+	}
+	budget, wait, ok := a.GitHubBudget.Admit(entry.Git.InstallationID, cost)
+	if !ok {
+		p.adapterDenyAs(w, event, target, http.StatusServiceUnavailable, "graphql_budget", "graphql_budget", wait)
+		return
+	}
+	defer budget.Release()
 	if !limit(entry.Name) {
 		deny(http.StatusTooManyRequests, "rate_limited")
 		return
@@ -264,13 +276,7 @@ func (p *Proxy) forwardGitHubGraphQL(w http.ResponseWriter, r *http.Request, tar
 	if req.Contents != "" {
 		permissions.Contents = req.Contents
 	}
-	// Check status hangs from a commit, and GitHub serves a pull request's
-	// commits only to a token with contents read: without it the commit is
-	// refused before any check field is read. Contents read also opens the
-	// commit's files and history, so it is added only for a pool whose git
-	// entry may clone the repository, for a requester that entry authorizes,
-	// as for a file list (req.Code): the clone already reads all of that.
-	// Anyone else's status read goes without it, and GitHub refuses it.
+	// Check status needs contents read on the commit, so it is added only for a pool whose git entry may clone and a requester that entry authorizes.
 	if permissions.Checks != "" && permissions.Contents == "" {
 		if clone := catalog.GitHubCloneEntry(host, api.Repo.Repo, scope.Pool); clone != nil {
 			probe := event
@@ -291,7 +297,7 @@ func (p *Proxy) forwardGitHubGraphQL(w http.ResponseWriter, r *http.Request, tar
 			return
 		}
 	}
-	outcome, branch := p.checkGraphQLTargets(r, target, expected, app, api, lookupToken.Value(), req)
+	outcome, branch := p.checkGraphQLTargets(r, target, expected, app, api, lookupToken.Value(), req, facts, missing, budget)
 	if branch != "" {
 		event.Branch = auditchain.BranchField(branch)
 	}
@@ -330,9 +336,7 @@ func (p *Proxy) forwardGitHubGraphQL(w http.ResponseWriter, r *http.Request, tar
 		return
 	}
 	admittedAt := time.Now()
-	// GitHub answers 200 with a top-level "errors" array when it refuses part
-	// of a query, and gh fails on it, so the row says so: outcome graphql_error,
-	// with each error's type and path (never its message).
+	// A GitHub 200 with a top-level errors array is recorded as outcome graphql_error with each error's type and path.
 	scan := newGraphQLErrorScan()
 	finish := func(status int, outcome string) {
 		outcome, cause := splitOutcome(outcome)
@@ -351,6 +355,7 @@ func (p *Proxy) forwardGitHubGraphQL(w http.ResponseWriter, r *http.Request, tar
 		screen = p.screenResponse("graphql", event)
 	}
 	p.relayScreenedAs(w, out, needles, entry.MaxResponseBytes, finish, rejected, nil, chainAdjust(func(resp *http.Response) {
+		budget.Observe(resp.Header)
 		if resp.StatusCode == http.StatusOK {
 			resp.Body = scan.tee(resp.Body)
 		}
@@ -535,18 +540,9 @@ const nodesLookup = `query($ids: [ID!]!) { nodes(ids: $ids) { __typename ` +
 	`... on Repository { nameWithOwner } } }`
 
 // checkGraphQLTargets confirms every node ID with GitHub (a pull request in the repository, with its head in reach for a write, or a listed label) and returns the refusal outcome or "", plus the first written pull request's head branch.
-func (p *Proxy) checkGraphQLTargets(r *http.Request, target, host string, app githubapp.App, api httpcatalog.GitRequest, token string, req httpcatalog.GitHubGraphQL) (string, string) {
+func (p *Proxy) checkGraphQLTargets(r *http.Request, target, host string, app githubapp.App, api httpcatalog.GitRequest, token string, req httpcatalog.GitHubGraphQL, facts map[string]nodeFact, missing []string, budget *BudgetTicket) (string, string) {
 	if len(req.Targets) == 0 {
 		return "", ""
-	}
-	facts := map[string]nodeFact{}
-	var missing []string
-	for _, t := range req.Targets {
-		if f, ok := p.graphql.node(target, t.ID); ok {
-			facts[t.ID] = f
-		} else if !containsString(missing, t.ID) {
-			missing = append(missing, t.ID)
-		}
 	}
 	if len(missing) > 0 {
 		var reply struct {
@@ -565,7 +561,7 @@ func (p *Proxy) checkGraphQLTargets(r *http.Request, target, host string, app gi
 				} `json:"nodes"`
 			} `json:"data"`
 		}
-		status, ok := p.githubGraphQL(r, target, host, token, nodesLookup, map[string]any{"ids": missing}, &reply)
+		status, ok := p.githubGraphQL(r, target, host, token, nodesLookup, map[string]any{"ids": missing}, &reply, budget.ObserveLookup)
 		if status == http.StatusUnauthorized {
 			p.adapter.GitTokens.Invalidate(app, api.Repo.Repo, graphqlPermissions)
 		}
@@ -621,8 +617,22 @@ func (p *Proxy) checkGraphQLTargets(r *http.Request, target, host string, app gi
 	return "", branch
 }
 
+// cachedNodes reads the node cache once: the facts it holds for targets, and the IDs it lacks.
+func (p *Proxy) cachedNodes(target string, targets []httpcatalog.GraphQLTarget) (map[string]nodeFact, []string) {
+	facts := map[string]nodeFact{}
+	var missing []string
+	for _, t := range targets {
+		if f, ok := p.graphql.node(target, t.ID); ok {
+			facts[t.ID] = f
+		} else if !containsString(missing, t.ID) {
+			missing = append(missing, t.ID)
+		}
+	}
+	return facts, missing
+}
+
 // githubGraphQL makes one of the broker's own GraphQL reads; ok needs a 200 with data, and per-node errors leave that node null.
-func (p *Proxy) githubGraphQL(r *http.Request, target, host, token, query string, variables map[string]any, v any) (int, bool) {
+func (p *Proxy) githubGraphQL(r *http.Request, target, host, token, query string, variables map[string]any, v any, observe func(http.Header)) (int, bool) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	body, err := json.Marshal(map[string]any{"query": query, "variables": variables})
@@ -643,6 +653,7 @@ func (p *Proxy) githubGraphQL(r *http.Request, target, host, token, query string
 		return 0, false
 	}
 	defer func() { _ = resp.Body.Close() }()
+	observe(resp.Header)
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	return resp.StatusCode, err == nil && resp.StatusCode == http.StatusOK && json.Unmarshal(data, v) == nil
 }

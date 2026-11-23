@@ -66,14 +66,17 @@ func TestBrokerReasonsBecomeFixedWords(t *testing.T) {
 		"entitlement_config":       {"42501", "entitlement settings are incomplete"},
 		"workload_not_entitled":    {"42501", "this workload is not entitled"},
 		"no_identity":              {"42501", "no identity that can be authorized"},
-		"entitlement_rate_limited": {"42501", "(rate limited); retry shortly"},
-		"entitlement_unavailable":  {"42501", "could not check entitlements just now"},
+		"entitlement_rate_limited": {"57P03", "(rate limited); retry shortly"},
+		"entitlement_unavailable":  {"57P03", "could not check entitlements just now"},
+		"subagent_unavailable":     {"57P03", "could not check this run's registration just now"},
+		"store_unavailable":        {"57P03", "could not confirm access just now"},
 		"account_disabled":         {"42501", "account is disabled"},
 		"session_unexpected":       {"42501", "takes no runner session"},
 		"session_unverifiable":     {"42501", "could not verify this runner session"},
 		"session_token":            {"42501", "runner session's token was refused"},
 		"session_pool":             {"42501", "belongs to another pool"},
-		"session_unbindable":       {"42501", "could not bind this runner session"},
+		"session_unbindable":       {"42501", "cannot be bound to its Pod"},
+		"session_bind_unavailable": {"57P03", "could not bind this runner session"},
 		"session_pod_mismatch":     {"42501", "already bound to another Pod"},
 		"requester_unverifiable":   {"42501", "could not verify the person behind this session"},
 		"some_new_check":           {"42501", "not authorized for this database (some_new_check)"},
@@ -123,7 +126,7 @@ func TestErrorFrameCarriesCodeAndMessage(t *testing.T) {
 func TestEveryBrokerReasonHasWords(t *testing.T) {
 	for _, reason := range []string{"actor_limit", "audit_unavailable", "authentication", "capacity", "credential", "database_limit",
 		"ledger_unavailable", "no_database", "not_ready", "read_only", "upstream", "authorization_ended", "credential_expired", "deadline",
-		"restart_cut", "restarting", "encoding_change", "role_change", "pipelined_escape", "statement_limit", "pinned_share", "pool_budget"} {
+		"restart_cut", "restarting", "store_unavailable", "encoding_change", "role_change", "pipelined_escape", "statement_limit", "pinned_share", "pool_budget"} {
 		if _, ok := refusalsByReason[reason]; !ok {
 			t.Errorf("no words for broker reason %s", reason)
 		}

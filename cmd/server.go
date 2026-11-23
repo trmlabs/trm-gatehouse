@@ -35,6 +35,7 @@ import (
 	"github.com/Infisical/agent-vault/internal/httpcatalog"
 	"github.com/Infisical/agent-vault/internal/imagerule"
 	"github.com/Infisical/agent-vault/internal/infisical"
+	"github.com/Infisical/agent-vault/internal/metrics"
 	"github.com/Infisical/agent-vault/internal/mitm"
 	"github.com/Infisical/agent-vault/internal/netguard"
 	"github.com/Infisical/agent-vault/internal/notify"
@@ -234,6 +235,12 @@ var serverCmd = &cobra.Command{
 	},
 }
 
+// tokenListenerReady reports whether a token listener has a valid port, the credential proxy and a PROXY header on the HTTP listener.
+func tokenListenerReady(port string, credentialProxy, proxyHeader bool) bool {
+	n, err := strconv.Atoi(port)
+	return err == nil && n >= 1 && n <= 65535 && credentialProxy && proxyHeader
+}
+
 // attachMITMIfEnabled attaches the MITM proxy; CA init failures are non-fatal so the core HTTP server still runs.
 func attachMITMIfEnabled(srv *server.Server, host string, mitmPort int, masterKey []byte, db store.Store, maxRespBytes, maxReqBytes int64, adapter *mitm.HeaderAdapter, resolver ...brokercore.SessionResolver) error {
 	if mitmPort <= 0 {
@@ -276,18 +283,12 @@ func attachMITMIfEnabled(srv *server.Server, host string, mitmPort int, masterKe
 	if err != nil {
 		return err
 	}
-	if os.Getenv("AGENT_VAULT_STATIC_TOKEN_PORT") != "" {
-		if adapter == nil || adapter.Catalog == nil {
-			return fmt.Errorf("AGENT_VAULT_STATIC_TOKEN_PORT needs the HTTP catalog")
-		}
-		agentTokens = agenttoken.Static{Catalog: adapter.Catalog}
-		// A token whose issuer a signed-token harness names is checked by that harness's rules; any other keeps its path.
-		reserved := []string{runnerid.GoogleIssuer, runnerid.GumloopIssuer, runnerid.CursorIssuer}
-		if gumloop != nil {
-			reserved = append(reserved, strings.TrimSuffix(gumloop.Issuer, "/"))
-		}
-		agentTokens = agenttoken.Either{Static: agentTokens, OIDC: agenttoken.SignedByIssuer{
-			Signed: &agenttoken.Signed{Catalog: adapter.Catalog, Client: signedTokenClient()}, Fallback: idTokenVerifier(adapter.Catalog, gumloop, google), Reserved: reserved}}
+	if os.Getenv("AGENT_VAULT_SERVICE_TOKEN_PORT") != "" && (adapter == nil || adapter.Catalog == nil) {
+		return fmt.Errorf("AGENT_VAULT_SERVICE_TOKEN_PORT needs the HTTP catalog")
+	}
+	agentTokens, err = agentTokenVerifier(adapter, gumloop, google)
+	if err != nil {
+		return err
 	}
 	var extraSANs []string
 	if u, err := url.Parse(srv.BaseURL()); err == nil {
@@ -475,7 +476,10 @@ func (p proxyIdentifier) IdentifyProxy(ctx context.Context, token string, peer n
 
 // attachServerExtensions wires optional subsystems (MITM, Infisical) onto srv.
 // Both bootstrap paths (foreground and detached child) call this.
-func attachServerExtensions(srv *server.Server, host string, mitmPort, postgresPort int, masterKey []byte, db store.Store, logger *slog.Logger, maxRespBytes, maxReqBytes int64) error {
+func attachServerExtensions(srv *server.Server, host string, mitmPort, postgresPort int, masterKey []byte, db store.Store, logger *slog.Logger, maxRespBytes, maxReqBytes int64) (err error) {
+	if err := attachPersonSignIn(srv, os.Getenv); err != nil {
+		return err
+	}
 	// Checkpoints stop once the sessions drain; the Cloud Logging copy closes after Vault logout so the last rows reach it.
 	srv.AttachShutdown(stopAuditCheckpoints)
 	srv.AttachFinalShutdown(closeAuditCloudLog)
@@ -536,11 +540,28 @@ func attachServerExtensions(srv *server.Server, host string, mitmPort, postgresP
 	}
 	if port := os.Getenv("AGENT_VAULT_STATIC_TOKEN_PORT"); port != "" {
 		// Agents with no Kubernetes identity arrive behind a TLS front that names the source in a PROXY header and prove themselves with a per-agent catalog token.
-		n, err := strconv.Atoi(port)
-		if err != nil || n < 1 || n > 65535 || !srv.CredentialProxyEnabled() || !boolEnvValue("AGENT_VAULT_MITM_PROXY_PROTOCOL") {
+		if !tokenListenerReady(port, srv.CredentialProxyEnabled(), boolEnvValue("AGENT_VAULT_MITM_PROXY_PROTOCOL")) {
 			return fmt.Errorf("AGENT_VAULT_STATIC_TOKEN_PORT needs a port, the credential proxy and a PROXY header on the HTTP listener")
 		}
 		if err := srv.EnableStaticToken(net.JoinHostPort("127.0.0.1", port)); err != nil {
+			return err
+		}
+	}
+	if port := os.Getenv("AGENT_VAULT_SERVICE_TOKEN_PORT"); port != "" {
+		// A service's own Pods arrive behind a TLS front that names the source in a PROXY header; only this listener admits their token.
+		if !tokenListenerReady(port, srv.CredentialProxyEnabled(), boolEnvValue("AGENT_VAULT_MITM_PROXY_PROTOCOL")) {
+			return fmt.Errorf("AGENT_VAULT_SERVICE_TOKEN_PORT needs a port, the credential proxy and a PROXY header on the HTTP listener")
+		}
+		if err := srv.EnableServiceToken(net.JoinHostPort("127.0.0.1", port)); err != nil {
+			return err
+		}
+	}
+	if port := os.Getenv("AGENT_VAULT_SIGNED_TOKEN_PORT"); port != "" {
+		// CI jobs arrive behind a TLS front; this listener admits only a signed-token harness ID token.
+		if !tokenListenerReady(port, srv.CredentialProxyEnabled(), boolEnvValue("AGENT_VAULT_MITM_PROXY_PROTOCOL")) {
+			return fmt.Errorf("AGENT_VAULT_SIGNED_TOKEN_PORT needs a port, the credential proxy and a PROXY header on the HTTP listener")
+		}
+		if err := srv.EnableSignedToken(net.JoinHostPort("127.0.0.1", port)); err != nil {
 			return err
 		}
 	}
@@ -565,6 +586,19 @@ func attachServerExtensions(srv *server.Server, host string, mitmPort, postgresP
 		sessions = resolver
 		proxyIdentity = config
 		proxyResolver = resolver
+	}
+	// Armed after the settings checks above, so a bad setting fails before anything answers probes.
+	if wait := startVaultWait(srv.Addr(), postgresPort, logger); wait != nil {
+		defer func() {
+			if err == nil && wait.wasInterrupted() {
+				err = errors.New("interrupted while waiting for Vault")
+			}
+			if err != nil {
+				wait.Close()
+				return
+			}
+			wait.Handoff(srv)
+		}()
 	}
 	attachInfisicalIfConfigured(srv, logger)
 	attachHashicorpIfConfigured(srv, logger)
@@ -592,6 +626,14 @@ func attachServerExtensions(srv *server.Server, host string, mitmPort, postgresP
 	// The postgres broker needs the HashiCorp client, so attach it after attachHashicorpIfConfigured.
 	if err := attachPostgresBrokerIfEnabled(srv, host, postgresPort, logger, sessions); err != nil {
 		return err
+	}
+	stopMetrics, err := metrics.Serve(os.Getenv(metrics.EnvAddr), boolEnvValue(metrics.EnvAllowRemote), metrics.Default, logger)
+	if err != nil {
+		return err
+	}
+	srv.AttachShutdown(stopMetrics)
+	if os.Getenv(metrics.EnvAddr) != "" && !boolEnvValue("AGENT_VAULT_AUDIT_CHAIN") {
+		logger.Warn("metrics endpoint is on but the audit chain is off; it will report no calls")
 	}
 	observerPort, err := cleanupObserverPort(os.Getenv("AGENT_VAULT_CLEANUP_OBSERVER_FILE"), os.Getenv("AGENT_VAULT_CLEANUP_OBSERVER_PORT"))
 	if err != nil {
@@ -889,8 +931,7 @@ func attachInfisicalIfConfigured(srv *server.Server, logger *slog.Logger) {
 	}
 }
 
-// attachHashicorpIfConfigured wires the Vault client when VAULT_ADDR is set. A failed login retries with backoff for AGENT_VAULT_STARTUP_RETRY_SECONDS (default 120);
-// a missing or invalid auth setting is not retried. With no client, external vaults serve stale and the credential proxy refuses to start.
+// attachHashicorpIfConfigured logs in to Vault when VAULT_ADDR is set, retrying a failed login at startup.
 func attachHashicorpIfConfigured(srv *server.Server, logger *slog.Logger) {
 	if os.Getenv("VAULT_ADDR") == "" {
 		return
@@ -1409,6 +1450,11 @@ func spawnDetached(cmd *cobra.Command, masterKey *auth.MasterKey, initialized bo
 		time.Sleep(100 * time.Millisecond)
 	}
 
+	if started && waitingForVaultProbe(addr) {
+		fmt.Fprintf(cmd.OutOrStdout(), "%s Server process started (PID %d) but is waiting for Vault and not ready. Logs: %s\n",
+			warningText("!"), child.Process.Pid, logPath)
+		return nil
+	}
 	if started {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s Server started in background (PID %d). Logs: %s\n",
 			successText("✓"), child.Process.Pid, logPath)
@@ -1418,6 +1464,18 @@ func spawnDetached(cmd *cobra.Command, masterKey *auth.MasterKey, initialized bo
 	fmt.Fprintf(cmd.OutOrStderr(), "%s Server may still be starting. Check %s for details.\n",
 		warningText("!"), logPath)
 	return fmt.Errorf("server did not respond within 3 seconds")
+}
+
+// waitingForVaultProbe is true when /readyz answers 503 with the waiting-for-Vault marker.
+func waitingForVaultProbe(addr string) bool {
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Get(fmt.Sprintf("http://%s/readyz", addr))
+	if err != nil {
+		return false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	return resp.StatusCode == http.StatusServiceUnavailable && strings.Contains(string(body), "waiting for vault")
 }
 
 func serverLogPath() (string, error) {
@@ -1554,8 +1612,35 @@ func catalogProfiles(catalog interface{ Current() httpcatalog.Catalog }) workloa
 		if !p.Explicit {
 			return workloadidentity.Profile{}, false
 		}
-		return workloadidentity.Profile{Name: p.Name, Issuer: p.TrustDomain.Issuer, Audience: p.TrustDomain.Audience, Remote: p.TrustDomain.Keys != httpcatalog.KeysInCluster,
-			Kind: p.Identity.Kind, OwnerKind: p.Identity.OwnerKind, Namespaces: p.Identity.Namespaces, ImageDigests: p.Identity.ImageDigests,
-			ImagePrefix: p.Identity.ImagePrefix}, true
+		out := identityProfile(p)
+		if claude, ok := pool.ClaudeProfile(); ok {
+			out.Also = []workloadidentity.Profile{identityProfile(claude)}
+		}
+		return out, true
 	}
+}
+
+func identityProfile(p httpcatalog.Profile) workloadidentity.Profile {
+	return workloadidentity.Profile{Name: p.Name, Issuer: p.TrustDomain.Issuer, Audience: p.TrustDomain.Audience, Remote: p.TrustDomain.Keys != httpcatalog.KeysInCluster,
+		Kind: p.Identity.Kind, OwnerKind: p.Identity.OwnerKind, Namespaces: p.Identity.Namespaces, ImageDigests: p.Identity.ImageDigests,
+		ImagePrefix: p.Identity.ImagePrefix}
+}
+
+// agentTokenVerifier checks agent tokens for the static-token and signed-token listeners; it is nil when neither port is set.
+func agentTokenVerifier(adapter *mitm.HeaderAdapter, gumloop *runnerid.GumloopVerifier, google *runnerid.GoogleVerifier) (agenttoken.Verifier, error) {
+	static, signed := os.Getenv("AGENT_VAULT_STATIC_TOKEN_PORT") != "", os.Getenv("AGENT_VAULT_SIGNED_TOKEN_PORT") != ""
+	if !static && !signed {
+		return nil, nil
+	}
+	if adapter == nil || adapter.Catalog == nil {
+		return nil, fmt.Errorf("AGENT_VAULT_STATIC_TOKEN_PORT and AGENT_VAULT_SIGNED_TOKEN_PORT need the HTTP catalog")
+	}
+	var v agenttoken.Verifier = agenttoken.Static{Catalog: adapter.Catalog}
+	// A token whose issuer a signed-token harness names is checked by that harness's rules; any other keeps its path.
+	reserved := []string{runnerid.GoogleIssuer, runnerid.GumloopIssuer, runnerid.CursorIssuer}
+	if gumloop != nil {
+		reserved = append(reserved, strings.TrimSuffix(gumloop.Issuer, "/"))
+	}
+	return agenttoken.Either{Static: v, OIDC: agenttoken.SignedByIssuer{
+		Signed: &agenttoken.Signed{Catalog: adapter.Catalog, Client: signedTokenClient()}, Fallback: idTokenVerifier(adapter.Catalog, gumloop, google), Reserved: reserved}}, nil
 }

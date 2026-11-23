@@ -33,7 +33,7 @@ func (o *Observer) Authorize(ctx context.Context, proof string) (runtimestatus.A
 	if err != nil {
 		return runtimestatus.Access{}, err
 	}
-	if binding == nil || ctx.Err() != nil || c.Expires <= o.resolver.now().Unix() {
+	if binding == nil || ended(ctx) != nil || c.Expires <= o.resolver.now().Unix() {
 		return runtimestatus.Access{}, brokercore.ErrInvalidSession
 	}
 	return runtimestatus.Access{ListAgents: binding.ListAgents}, nil

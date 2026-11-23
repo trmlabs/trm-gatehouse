@@ -80,7 +80,7 @@ func TestAnAdoptedLeaseFromTheBrokersJournalCanBeRevoked(t *testing.T) {
 func TestALeaseUnderAGatehouseOnlyRoleIsTheBrokersEvenIfItsRequestWasLost(t *testing.T) {
 	srv, state := stubDatabaseVault(t, "database", []string{"readonly"}, "")
 	c := newClientForServer(t, srv.URL)
-	id := "database/creds/gatehouse-staging.us.crunchy.core-readonly/lost-request"
+	id := "database/creds/gatehouse-staging.us.db1.app-readonly/lost-request"
 	if err := c.RevokeLease(context.Background(), id); err != nil {
 		t.Fatalf("orphan under a Gatehouse-only role: %v", err)
 	}

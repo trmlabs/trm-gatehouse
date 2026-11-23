@@ -9,19 +9,10 @@ import (
 	"github.com/Infisical/agent-vault/internal/auditchain"
 )
 
-// graphqlScanLimit bounds how much of one GraphQL answer is parsed for an
-// errors array; a larger answer is relayed in full and the rest goes
-// unscanned. GitHub's answers are far smaller.
+// graphqlScanLimit bounds how much of one answer is parsed; a larger answer is relayed whole and unscanned.
 const graphqlScanLimit = 32 << 20
 
-// graphqlErrorScan reads a GitHub GraphQL answer as it streams to the worker
-// and notes whether it carries a top-level "errors" array, which GitHub sends
-// with status 200 when it refuses part of a query (a missing permission, a
-// field the token cannot see) and gh then fails on. It never holds the body:
-// a decoder walks tokens, skipping every top-level value but "errors", so a
-// large "data" costs time, not memory, and the relay is not delayed.
-//
-// Only each error's type and path are kept; never a message or any data.
+// graphqlErrorScan notes, without holding the body, whether a GitHub GraphQL answer carries a top-level errors array, keeping only each error's type and path.
 type graphqlErrorScan struct {
 	once  sync.Once
 	pw    *io.PipeWriter
@@ -46,9 +37,7 @@ func (s *graphqlErrorScan) tee(body io.ReadCloser) io.ReadCloser {
 	return &scanBody{ReadCloser: body, pw: s.pw}
 }
 
-// result ends the scan and reports the answer's error summary; ok is false
-// when it carried no errors array, or was never scanned. Safe to call more
-// than once.
+// result ends the scan and reports the error summary; ok is false when there were no errors or no scan.
 func (s *graphqlErrorScan) result() (summary string, ok bool) {
 	s.once.Do(func() {
 		if s.pw != nil {

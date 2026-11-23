@@ -35,10 +35,7 @@ type Automation struct {
 	// Subagents caps how many subagent runs one run may register with this block's grant; zero registers none, and only run-token blocks may set it.
 	Subagents int `json:"subagents,omitempty"`
 
-	// Settings are plain configuration the Automation's runs get as
-	// environment variables in their shells (see CheckSetting): never a
-	// credential, and gating nothing. The broker serves them only to the
-	// sidecar of a worker whose verified run token names this Automation.
+	// Settings are plain configuration served as environment variables to the Automation's runs, never credentials.
 	Settings map[string]string `json:"settings,omitempty"`
 
 	// Gumloop makes the block an agent proving itself with a Gumloop-signed ID token; it excludes tokenSHA256.
@@ -74,8 +71,6 @@ type GoogleIdentity struct {
 }
 
 // WriteList is an Automation's write list, and whether its block has the key.
-// The zero value is a block without it. A key that is present is Set, an empty
-// list or null included, so no spelling of "write nothing" reads as "no key".
 type WriteList struct {
 	Set   bool
 	Names []string
@@ -260,11 +255,7 @@ func (a *Automation) validateToken() error {
 // MaxSubagents bounds the subagents setting so a mistyped value cannot read as unlimited.
 const MaxSubagents = 10000
 
-// MaxTokenLifetime is the longest a per-agent static token may live: a block
-// with tokenSHA256 is refused when its expires is further out than this from
-// the time the catalog loads. Renewal is a new token with --keep-hash, so the
-// cap costs one rotation per period, and a leaked token is useful for a
-// bounded time at most.
+// MaxTokenLifetime is the longest a per-agent static token may live, measured from catalog load.
 const MaxTokenLifetime = 90 * 24 * time.Hour
 
 var maxTokenLifetimeText = fmt.Sprintf("%d days", int(MaxTokenLifetime/(24*time.Hour)))

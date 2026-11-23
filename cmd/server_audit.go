@@ -13,6 +13,7 @@ import (
 	"github.com/Infisical/agent-vault/internal/auditchain"
 	"github.com/Infisical/agent-vault/internal/auditchain/cloudlog"
 	"github.com/Infisical/agent-vault/internal/hashicorp"
+	"github.com/Infisical/agent-vault/internal/metrics"
 )
 
 const (
@@ -120,7 +121,7 @@ func startAuditChain(ctx context.Context, client *hashicorp.Client, db any, gete
 	err = retryAtStartup(logger, "audit trail", func() error {
 		attemptCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		chain, err = newAuditChain(attemptCtx, auditchain.Options{Out: out, Replica: replica, Keys: keys, Signer: signer, Boots: boots})
+		chain, err = newAuditChain(attemptCtx, auditchain.Options{Out: out, Replica: replica, Keys: keys, Signer: signer, Boots: boots, OnRecord: metrics.Default.Observe})
 		return err
 	})
 	if err != nil {

@@ -43,8 +43,10 @@ type FixedConfig struct {
 	// MaxConnections bounds a sidecar's open connections (default 32); a shared proxy uses shared.maxConnections.
 	MaxConnections int `json:"maxConnections,omitempty"`
 	// HandshakeSeconds bounds each connection's setup (default 10, 1 to 300).
-	HandshakeSeconds int           `json:"handshakeSeconds,omitempty"`
-	Shared           *SharedConfig `json:"shared,omitempty"`
+	HandshakeSeconds int `json:"handshakeSeconds,omitempty"`
+	// SessionWaitSeconds is how long a connection waits for a run token (default 3, 1 to 4).
+	SessionWaitSeconds int           `json:"sessionWaitSeconds,omitempty"`
+	Shared             *SharedConfig `json:"shared,omitempty"`
 	// TLS, shared mode only, serves every listener but AdminListen.
 	TLS *ServingTLSConfig `json:"tls,omitempty"`
 	// AdminListen, shared mode only, serves GET /v1/activity in plaintext; a network policy must admit only the janitor.
@@ -187,6 +189,9 @@ func (c FixedConfig) Validate(now time.Time) error {
 	}
 	if c.MaxConnections < 0 || c.MaxConnections > 65536 || (c.MaxConnections != 0 && c.Shared != nil) ||
 		c.HandshakeSeconds < 0 || c.HandshakeSeconds > 300 {
+		return errConfig
+	}
+	if c.SessionWaitSeconds < 0 || c.SessionWaitSeconds > 4 || (c.SessionWaitSeconds != 0 && !c.hasCursorUpstream()) || c.waitConsumesHandshake() {
 		return errConfig
 	}
 	if c.ActivityRetentionSeconds != 0 && (c.AdminListen == "" || c.ActivityRetentionSeconds < 60 || c.ActivityRetentionSeconds > 366*24*3600) {
@@ -347,6 +352,33 @@ func (c FixedConfig) activityRetention() time.Duration {
 		return defaultActivityRetention
 	}
 	return time.Duration(c.ActivityRetentionSeconds) * time.Second
+}
+
+// hasCursorUpstream is true when any upstream reads its run token from a Cursor identity socket.
+func (c FixedConfig) hasCursorUpstream() bool {
+	cursor := c.Connect != nil && c.Connect.Upstream.SessionSocketDir != ""
+	for _, p := range c.postgresBindings() {
+		cursor = cursor || p.Upstream.SessionSocketDir != ""
+	}
+	for _, l := range c.PostgresListeners {
+		cursor = cursor || l.Upstream.SessionSocketDir != ""
+	}
+	for _, b := range c.BoltListeners {
+		cursor = cursor || b.Upstream.SessionSocketDir != ""
+	}
+	return cursor
+}
+
+// waitConsumesHandshake is true when the wait plus the reserve would not fit the setup budget.
+func (c FixedConfig) waitConsumesHandshake() bool {
+	if c.SessionWaitSeconds == 0 {
+		return false
+	}
+	wait, handshake := time.Duration(c.SessionWaitSeconds)*time.Second, handshakeTimeout
+	if c.HandshakeSeconds != 0 {
+		handshake = time.Duration(c.HandshakeSeconds) * time.Second
+	}
+	return c.hasCursorUpstream() && wait+sessionReserve > handshake
 }
 
 func (c FixedConfig) postgresBindings() []PostgresConfig {

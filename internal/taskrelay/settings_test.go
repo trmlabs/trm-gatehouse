@@ -28,9 +28,7 @@ func settingsConfig() FixedConfig {
 		AutomationSettings: &AutomationSettingsConfig{File: "/var/run/gatehouse-settings/settings.sh"}}
 }
 
-// Settings are a Cursor worker's sidecar's alone: a sidecar relaying a run's
-// token, writing to an absolute file in a directory of its own, within
-// bounded waits.
+// Settings belong to a Cursor worker's sidecar alone, with an absolute file and bounded waits.
 func TestSettingsConfig(t *testing.T) {
 	if err := settingsConfig().Validate(time.Now()); err != nil {
 		t.Fatalf("valid settings config refused: %v", err)
@@ -60,9 +58,7 @@ func TestSettingsConfig(t *testing.T) {
 	}
 }
 
-// Each value reaches a shell exactly as the catalog holds it, whatever
-// quotes or shell characters it has, and the notice sets nothing and says
-// why on stderr.
+// Each value reaches a shell exactly as the catalog holds it, and the notice sets nothing.
 func TestSettingsScriptIsLiteralInBash(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
@@ -91,9 +87,7 @@ func TestSettingsScriptIsLiteralInBash(t *testing.T) {
 	}
 }
 
-// A reader never sees part of a file: while one file replaces another again
-// and again, every read is one of the two whole, and no temporary file is
-// left behind.
+// A reader never sees part of the settings file while it is replaced.
 func TestSettingsFileIsReplacedWhole(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "settings.sh")
@@ -210,9 +204,7 @@ func TestSettingsWrittenOnceTheRunHasAToken(t *testing.T) {
 	}
 }
 
-// Without an answer by the wait, the file is still written, so a shell never
-// waits longer: it says the settings are unavailable. A later answer replaces
-// it. A refusal is written at once, and asked again only at the refresh.
+// Without an answer by the wait the file still gets written with a notice, and a later answer replaces it.
 func TestSettingsNoticeAtTheWaitThenAnswer(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "settings.sh")
 	run := &fakeRun{}
@@ -249,9 +241,7 @@ func TestSettingsNoticeAtTheWaitThenAnswer(t *testing.T) {
 	}
 }
 
-// The sidecar proves its Pod and relays the run's token on a plain GET of
-// the settings route, and accepts only a well-formed answer that passes the
-// catalog's checks.
+// The sidecar proves its Pod and relays the run's token, and accepts only a well-formed answer that passes the catalog's checks.
 func TestFetchSettingsAsksTheBrokerAsTheRun(t *testing.T) {
 	var gotProof, gotSession, gotLine atomic.Value
 	var answer atomic.Value

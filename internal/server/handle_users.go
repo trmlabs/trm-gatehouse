@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -240,12 +241,11 @@ func (s *Server) handleUserSetRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Prevent demoting the last owner — to any non-owner role.
-	if user.Role == "owner" && req.Role != "owner" && s.guardLastOwner(ctx, w, "demote") {
+	// The store refuses to demote the last owner, checking and updating in one transaction.
+	if err := s.store.SetUserRoleKeepingOwner(ctx, user.ID, req.Role); errors.Is(err, store.ErrLastOwner) {
+		jsonError(w, http.StatusConflict, "Cannot demote the last owner")
 		return
-	}
-
-	if err := s.store.UpdateUserRole(ctx, user.ID, req.Role); err != nil {
+	} else if err != nil {
 		jsonError(w, http.StatusInternalServerError, "Failed to update role")
 		return
 	}
@@ -463,6 +463,9 @@ func (s *Server) handleUserInviteAccept(w http.ResponseWriter, r *http.Request) 
 
 	// For new users, validate password and domain BEFORE claiming the invite.
 	if existing == nil {
+		if s.refusePasswordRoute(w, r, "invite-accept") {
+			return
+		}
 		if msg := s.checkEmailDomain(ctx, inv.Email); msg != "" {
 			jsonError(w, http.StatusForbidden, msg)
 			return

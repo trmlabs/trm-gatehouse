@@ -50,7 +50,8 @@ const (
 
 // bolt relays one connection: validates the login against routes and the placeholder, then swaps in the proof; the worker never sees it.
 func (r *relay) bolt(conn net.Conn, l *BoltListenerConfig, route func(name string) bool) {
-	_ = conn.SetDeadline(minTime(r.config.Deadline, time.Now().Add(r.handshake())))
+	setupStart := time.Now()
+	_ = conn.SetDeadline(minTime(r.config.Deadline, setupStart.Add(r.handshake())))
 	peer := conn.RemoteAddr().String()
 	if !r.pair.peerMatches(peer) {
 		if r.foreignPeer.CompareAndSwap(false, true) {
@@ -103,6 +104,29 @@ func (r *relay) bolt(conn net.Conn, l *BoltListenerConfig, route func(name strin
 		tell(boltProtocol, genericRefusalMessage)
 		return
 	}
+	// Wait for the run token before dialing.
+	cursor := l.Upstream.SessionSocketDir != ""
+	early := cursor && in.Buffered() > 0
+	var session string
+	var hungUp bool
+	if !early {
+		if cursor {
+			session, hungUp = r.whileWorkerStays(conn, minTime(r.config.Deadline, setupStart.Add(r.handshake())), func() bool { _, e := in.Peek(1); early = e == nil; return true },
+				func(ctx context.Context) string {
+					return awaitSession(ctx, r.log, l.Upstream, r.sessionWait(setupStart))
+				})
+		} else {
+			session = awaitSession(r.ctx, r.log, l.Upstream, 0)
+		}
+	}
+	if early {
+		_ = r.record("bolt", "denied:early-data")
+		tell(boltProtocol, genericRefusalMessage)
+		return
+	}
+	if hungUp {
+		return
+	}
 	if r.pair.check(r.ctx, peer) != nil {
 		return
 	}
@@ -130,7 +154,7 @@ func (r *relay) bolt(conn net.Conn, l *BoltListenerConfig, route func(name strin
 	if attestation != "" {
 		out = append(out, "GHATTS1 "+attestation+"\n"...)
 	}
-	if session := readSession(r.log, l.Upstream); session != "" {
+	if session != "" {
 		out = append(out, "GHSESS1 "+session+"\n"...)
 	}
 	out = append(out, handshake[:]...)

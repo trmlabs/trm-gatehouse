@@ -55,6 +55,12 @@ func TestPodHasSession(t *testing.T) {
 	if seen, err := s.PodHasSession(ctx, "pod-z"); err != nil || seen {
 		t.Fatalf("an expired pin: %v %v", seen, err)
 	}
+	if _, err := s.BindRunnerSession(ctx, "claude-pod:pod-c", "user:u1", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if seen, err := s.PodHasSession(ctx, "pod-c"); err != nil || !seen {
+		t.Fatalf("a Claude runner's pin: %v %v", seen, err)
+	}
 	if _, err := s.PodHasSession(ctx, ""); err == nil {
 		t.Fatal("an empty Pod was accepted")
 	}

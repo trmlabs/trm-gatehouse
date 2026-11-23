@@ -30,7 +30,7 @@ func databaseKind(kind string) bool { return kind == "postgres" || kind == "memg
 
 func (e *Entry) normalizeMemgraph() error {
 	if len(e.PathPrefixes) > 0 || len(e.Methods) > 0 || e.Header != "" || e.Scheme != "" || e.BasicUser || e.BasicPair || e.PairUserHeader != "" || e.Placeholder != "" || e.Key != (KeyRef{}) ||
-		len(e.ForwardHeaders) > 0 || e.Git != nil || e.Postgres != nil || e.BrowserSession != nil || e.GCP != nil || e.MaxRequestBytes != 0 || e.MaxResponseBytes != 0 {
+		len(e.ForwardHeaders) > 0 || e.Git != nil || e.Postgres != nil || e.BrowserSession != nil || e.GCP != nil || e.Artifactory != nil || e.MaxRequestBytes != 0 || e.MaxResponseBytes != 0 {
 		return errors.New("memgraph entries take only host, port, pools, tier and memgraph settings")
 	}
 	m := e.Memgraph

@@ -31,6 +31,8 @@ type AttestedPersons interface {
 type Claims struct {
 	Pod        string // the verified Pod UID
 	ClaimedRun string // the Cursor run the spawn hook recorded on the Pod
+	// ClaimedAccount is the Claude account the spawn hook recorded on the Pod; it also marks a Claude runner on a pool with both harnesses.
+	ClaimedAccount string
 	// AttestedRequester is the login a shared proxy attested from the Pod's requester annotation.
 	AttestedRequester string
 	// TokenAgent is the Automation a verified static token names; no Pod stands behind it.
@@ -42,6 +44,8 @@ type Claims struct {
 	TokenSource string
 	// TokenOwner is the verified Gumloop owner id, recorded as the run's person since no Pod or run token names one.
 	TokenOwner string
+	// TokenRun and TokenActor are the signed-token run and who started it, recorded as the row's run and requester.
+	TokenRun, TokenActor string
 }
 
 // SourceStaticToken is the audit Source for an Automation admitted by its static token.
@@ -56,7 +60,7 @@ const SourceSignedToken = "SIGNED_TOKEN"
 // SourceGoogleOIDC is the audit row's Source for an Automation admitted by a Google ID token.
 const SourceGoogleOIDC = "GOOGLE_OIDC"
 
-// podOwnerPin is how long a Pod stays pinned to the first Cursor run owner it presents.
+// podOwnerPin is how long a Pod stays pinned to the first run owner it presents.
 // Pod UIDs never repeat, so a day is far past any worker's lifetime.
 const podOwnerPin = 24 * time.Hour
 
@@ -106,6 +110,9 @@ type Requester struct {
 	SessionGap  string
 	Subject     string // the person's email, the agent, or the Automation's id
 	TokenSHA256 string
+	// TokenID is a Claude session token's jti, and Expires when the run token ends; a session it opens must not outlive it.
+	TokenID string
+	Expires time.Time
 	// Source and Automation come from the verified Cursor run token, for the audit row.
 	Source     string
 	Automation string
@@ -151,18 +158,39 @@ func (r Requester) Audited() string {
 	return ""
 }
 
+// Identities returns the person and the agent (the Automation id its verified token names) an audit row names.
+func (r Requester) Identities() (user, agent string) {
+	switch r.Kind {
+	case "person":
+		return r.Subject, r.Automation
+	case "agent":
+		return "", r.Subject
+	case "automation":
+		return r.RunPerson, r.Subject
+	}
+	return "", r.Automation
+}
+
 // BranchSegment is the {requester} push-prefix segment: a person's email or an Automation's id, else "".
 func (r Requester) BranchSegment() string { return httpcatalog.RequesterSegment(r.Kind, r.Subject) }
 
 // Resolve derives the requester for a pool from the relayed session token, returning a refusal code on failure.
-// Session and Cursor tokens are bearers, pinned to the first Pod (and for Cursor, run and owner) that presents them.
+// Claude and Cursor tokens are bearers, pinned to the first Pod that presents them and to the run or account and owner the Pod was started for.
 func Resolve(ctx context.Context, pool httpcatalog.Pool, session string, claims Claims, v Verifier, b Binder) (Requester, string) {
 	pod, claimedRun := claims.Pod, claims.ClaimedRun
 	who := Requester{Kind: "none"}
 	if claims.TokenAgent != "" {
 		return resolveTokenAgent(pool, session, claims)
 	}
+	// No Pod is both a Cursor worker and a Claude runner, on any pool.
+	if claims.ClaimedAccount != "" && claims.ClaimedRun != "" {
+		return who, "session_run"
+	}
 	requester := pool.Profile().RequesterKind()
+	// On a pool with both harnesses, the Pod's Claude account annotation marks a Claude runner.
+	if claims.ClaimedAccount != "" && pool.TakesClaudeSessions() {
+		requester = httpcatalog.RequesterSessionJWT
+	}
 	// A proxy fault must not lend a person to a pool whose profile does not take one.
 	if claims.AttestedRequester != "" && requester != httpcatalog.RequesterPodAnnotation {
 		return who, "requester_unexpected"
@@ -179,7 +207,9 @@ func Resolve(ctx context.Context, pool httpcatalog.Pool, session string, claims 
 		}
 	case httpcatalog.RequesterSessionJWT, httpcatalog.RequesterCursorOIDC:
 		cursor := requester == httpcatalog.RequesterCursorOIDC
-		if session == "" && cursor {
+		// A spawned run Pod serves one run or account and one person; a claude-session pool's Pod without the annotation keeps the token pin alone.
+		spawned := cursor || claims.ClaimedAccount != "" || pool.Identity != "claude-session"
+		if session == "" && spawned {
 			who.SessionGap = sessionGap(ctx, b, pod)
 			return who, "session_missing"
 		}
@@ -202,6 +232,10 @@ func Resolve(ctx context.Context, pool httpcatalog.Pool, session string, claims 
 			return who, "session_token"
 		}
 		who.TokenSHA256, who.Source, who.Automation, who.Run = s.TokenSHA256, s.Source, s.Automation, s.Run
+		// Only a Claude token caps a database session; a Cursor token is read once at start.
+		if !cursor {
+			who.TokenID, who.Expires = s.TokenID, s.Expires
+		}
 		// A Cursor token is bound to the broker's teams and audience instead,
 		// and to the run the controller started this Pod for.
 		if !cursor && !s.InPool(pool.CCPoolID) {
@@ -210,27 +244,37 @@ func Resolve(ctx context.Context, pool httpcatalog.Pool, session string, claims 
 		if cursor && (claimedRun == "" || s.Run != claimedRun) {
 			return who, "session_run"
 		}
+		// A Claude token is bound to the account the controller started this runner Pod for.
+		if !cursor && spawned && (claims.ClaimedAccount == "" || (claims.ClaimedAccount != s.Account && claims.ClaimedAccount != s.Owner)) {
+			return who, "session_run"
+		}
 		if b == nil || pod == "" {
 			return who, "session_unbindable"
 		}
 		bound, err := b.BindRunnerSession(ctx, s.TokenSHA256, pod, s.Expires)
 		if err != nil {
-			return who, "session_unbindable"
+			return who, bindRefusal(err)
 		}
 		if bound != pod {
 			return who, "session_pod_mismatch"
 		}
-		if cursor {
+		if spawned {
 			if s.Owner == "" {
 				return who, "session_token"
 			}
-			owner, err := b.BindRunnerSession(ctx, "cursor-pod:"+pod, s.Owner, time.Now().Add(podOwnerPin))
+			vendor := "claude-pod:"
+			if cursor {
+				vendor = "cursor-pod:"
+			}
+			owner, err := b.BindRunnerSession(ctx, vendor+pod, s.Owner, time.Now().Add(podOwnerPin))
 			if err != nil {
-				return who, "session_unbindable"
+				return who, bindRefusal(err)
 			}
 			if owner != s.Owner {
 				return who, "session_pod_owner"
 			}
+		}
+		if cursor {
 			if pool.Profile().Authorization.Mode == httpcatalog.AuthorizeAutomation {
 				if s.Source != runnerid.SourceAutomations || s.Automation == "" {
 					if sub, ok := b.(*Subagents); ok {
@@ -255,9 +299,9 @@ func Resolve(ctx context.Context, pool httpcatalog.Pool, session string, claims 
 			if (s.Source == runnerid.SourceAutomations || s.Automation != "") && !pool.AutomationRunsAsPerson {
 				return who, "automation_on_person_pool"
 			}
-			if s.Kind != runnerid.KindPerson || s.Subject == "" {
-				return who, "no_person"
-			}
+		}
+		if spawned && (s.Kind != runnerid.KindPerson || s.Subject == "") {
+			return who, "no_person"
 		}
 		who.Kind, who.Subject = string(s.Kind), s.Subject
 	case httpcatalog.RequesterPodAnnotation:
@@ -303,7 +347,7 @@ func resolveTokenAgent(pool httpcatalog.Pool, session string, claims Claims) (Re
 	case SourceGumloopOIDC:
 		who.Source, who.RunPerson = SourceGumloopOIDC, claims.TokenOwner
 	case SourceSignedToken:
-		who.Source = SourceSignedToken
+		who.Source, who.Run, who.RunPerson = SourceSignedToken, claims.TokenRun, claims.TokenActor
 	case SourceGoogleOIDC:
 		who.Source = SourceGoogleOIDC
 	}
@@ -314,8 +358,8 @@ func resolveTokenAgent(pool httpcatalog.Pool, session string, claims Claims) (Re
 // Attribute names the run behind a refusal made before any entry is authorized, as an authorized row would.
 func Attribute(ctx context.Context, pool httpcatalog.Pool, session string, claims Claims, v Verifier) Requester {
 	if claims.TokenAgent != "" {
-		who, _ := resolveTokenAgent(pool, "", Claims{TokenAgent: claims.TokenAgent, TokenSource: claims.TokenSource})
-		return Requester{Source: who.Source, Automation: who.Automation, AutomationName: who.AutomationName, AutomationOwner: who.AutomationOwner}
+		who, _ := resolveTokenAgent(pool, "", Claims{TokenAgent: claims.TokenAgent, TokenSource: claims.TokenSource, TokenRun: claims.TokenRun, TokenActor: claims.TokenActor, TokenOwner: claims.TokenOwner})
+		return Requester{Source: who.Source, Automation: who.Automation, AutomationName: who.AutomationName, AutomationOwner: who.AutomationOwner, Run: who.Run, RunPerson: who.RunPerson}
 	}
 	cv, ok := v.(CursorVerifier)
 	if !ok || session == "" || pool.Profile().RequesterKind() != httpcatalog.RequesterCursorOIDC {
@@ -328,6 +372,9 @@ func Attribute(ctx context.Context, pool httpcatalog.Pool, session string, claim
 	who := Requester{Source: s.Source, Automation: s.Automation}
 	if a, ok := pool.Automation(s.Automation); ok && !a.HasOwnIdentity() && s.Source == runnerid.SourceAutomations {
 		who.AutomationName, who.AutomationOwner = a.Name, a.Owner
+		if s.Kind == runnerid.KindPerson {
+			who.RunPerson = s.Subject
+		}
 	}
 	return who
 }
@@ -340,4 +387,12 @@ func Decide(ctx context.Context, cache *entitlement.Cache, pool httpcatalog.Pool
 	}
 	return entitlement.Decide(ctx, cache, entitlement.Pool{Identity: pool.Identity, Ceiling: pool.Ceiling, Entitlements: pool.Entitlements},
 		entitlement.Entry{Tier: entry.Tier, Requires: entry.Requires}, requester)
+}
+
+// bindRefusal is retryable only when the store gave no answer; any other bind error will not clear by itself.
+func bindRefusal(err error) string {
+	if brokercore.StoreUnavailable(err) || errors.Is(err, context.DeadlineExceeded) {
+		return "session_bind_unavailable"
+	}
+	return "session_unbindable"
 }

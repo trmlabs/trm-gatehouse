@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -214,5 +215,65 @@ func TestAuth0LoginNeverFollowsARedirect(t *testing.T) {
 	tokens := &Auth0Tokens{Keys: &Keys{Vault: fieldVault{}}, Client: client}
 	if _, err := tokens.Token(context.Background(), &c.Entries()[0]); !errors.Is(err, ErrBrowserLogin) || elsewhere.Load() != 0 {
 		t.Fatalf("redirect followed: err=%v requests elsewhere=%d", err, elsewhere.Load())
+	}
+}
+
+func TestAuth0LoginFailureReportsItsStage(t *testing.T) {
+	c, _ := Parse([]byte(`{"entries":[` + browserEntryJSON("") + `]}`))
+	for name, tc := range map[string]struct {
+		lifetime int
+		status   int32
+		keys     *Keys
+		client   func(*http.Client) *http.Client
+		want     string
+	}{
+		"vault":   {3600, 0, &Keys{Vault: automatedVault{down: true}}, nil, "staging-app vault 0"},
+		"config":  {3600, 0, nil, func(*http.Client) *http.Client { return nil }, "staging-app config 0"},
+		"request": {3600, 0, nil, func(*http.Client) *http.Client { return &http.Client{Transport: failingTransport{}} }, "staging-app request 0"},
+		"status":  {3600, http.StatusTooManyRequests, nil, nil, "staging-app status 429"},
+		"expiry":  {60, 0, nil, nil, "staging-app expiry 200"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logins, status atomic.Int32
+			status.Store(tc.status)
+			_, client := fakeAuth0(t, tc.lifetime, &logins, &status)
+			if tc.client != nil {
+				client = tc.client(client)
+			}
+			keys := tc.keys
+			if keys == nil {
+				keys = &Keys{Vault: fieldVault{}}
+			}
+			failures := &signInFailures{}
+			tokens := &Auth0Tokens{Keys: keys, Client: client, SignInFailed: failures.record}
+			entry := &c.Entries()[0]
+			if _, err := tokens.Token(context.Background(), entry); !errors.Is(err, ErrBrowserLogin) {
+				t.Fatalf("err=%v", err)
+			}
+			if !reflect.DeepEqual(failures.rows, []string{tc.want}) {
+				t.Fatalf("reported %v, want %q", failures.rows, tc.want)
+			}
+		})
+	}
+}
+
+func TestAuth0LoginOversizeBodyReportsTooLarge(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("x", 64<<10+1)))
+	}))
+	t.Cleanup(srv.Close)
+	addr := strings.TrimPrefix(srv.URL, "https://")
+	client := srv.Client()
+	client.Transport.(*http.Transport).DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+	c, _ := Parse([]byte(`{"entries":[` + browserEntryJSON("") + `]}`))
+	failures := &signInFailures{}
+	tokens := &Auth0Tokens{Keys: &Keys{Vault: fieldVault{}}, Client: client, SignInFailed: failures.record}
+	if _, err := tokens.Token(context.Background(), &c.Entries()[0]); !errors.Is(err, ErrBrowserLogin) {
+		t.Fatalf("err=%v", err)
+	}
+	if !reflect.DeepEqual(failures.rows, []string{"staging-app too_large 200"}) {
+		t.Fatalf("reported %v", failures.rows)
 	}
 }

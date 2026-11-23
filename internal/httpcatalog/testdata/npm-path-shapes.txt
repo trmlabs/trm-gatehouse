@@ -1,0 +1,8 @@
+/artifactory/api/npm/npm-virtual/lodash/-/lodash-4.17.21.tgz
+/artifactory/api/npm/npm-virtual/typescript/-/typescript-5.0.0-beta.tgz
+/artifactory/api/npm/npm-virtual/@types/node/-/node-22.10.2.tgz
+/artifactory/api/npm/npm-virtual/@babel/core/-/core-7.0.0-rc.1.tgz
+/artifactory/api/npm/npm-virtual/@angular/core/-/core-17.0.0-next.4.1.tgz
+/artifactory/api/npm/npm-virtual/@opentelemetry/api/-/api-1.9.0.tgz
+/artifactory/api/npm/npm-virtual/@opentelemetry/api/-/api-1.9.1.tgz
+/artifactory/api/npm/npm-virtual/@acme/gadget-kit/-/@acme/gadget-kit-3.1.0-next.8.2.tgz

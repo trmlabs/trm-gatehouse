@@ -2,6 +2,8 @@ package auditchain
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -95,9 +97,21 @@ func TestV1InputIsUnchanged(t *testing.T) {
 	if !bytes.HasPrefix(r.macInput(), []byte("gatehouse-audit-v14\x00")) {
 		t.Fatal("a v14 row does not use the v14 input")
 	}
-	r.MACVersion = MACVersionCurrent
+	r.MACVersion = 15
 	if !bytes.HasPrefix(r.macInput(), []byte("gatehouse-audit-v15\x00")) {
-		t.Fatal("a current row does not use the v15 input")
+		t.Fatal("a v15 row does not use the v15 input")
+	}
+	r.MACVersion = 16
+	if !bytes.HasPrefix(r.macInput(), []byte("gatehouse-audit-v16\x00")) {
+		t.Fatal("a v16 row does not use the v16 input")
+	}
+	r.MACVersion = 17
+	if !bytes.HasPrefix(r.macInput(), []byte("gatehouse-audit-v17\x00")) {
+		t.Fatal("a v17 row does not use the v17 input")
+	}
+	r.MACVersion = MACVersionCurrent
+	if !bytes.HasPrefix(r.macInput(), []byte("gatehouse-audit-v18\x00")) {
+		t.Fatal("a current row does not use the v18 input")
 	}
 }
 
@@ -110,7 +124,9 @@ func authzFixture(t *testing.T) (*fixture, string) {
 		Operation: "pr.open", Database: "examplecore", RequesterDepartment: "Security & IT", Branch: "agent/pool-a/fix",
 		Source: "AUTOMATIONS", Automation: "auto-1", AutomationName: "explorer", AutomationOwner: "owner@example.com",
 		Path: "/example.v1.Reads/ReadRows", Settings: "API_BASE,MODE", GraphQLErrors: "FORBIDDEN@node.commits.nodes.0.commit",
-		PullRequest: 12, Route: "pull-files", GitEntry: "github-git", Cause: "dial_timeout", Match: strings.Repeat("ab", 32), Run: "bc-20", ParentRun: "bc-1", UpstreamMessage: "Update is not a fast forward", GRPCStatus: "14"}); err != nil {
+		PullRequest: 12, Route: "pull-files", GitEntry: "github-git", Cause: "dial_timeout", Match: strings.Repeat("ab", 32), Run: "bc-20", ParentRun: "bc-1", UpstreamMessage: "Update is not a fast forward", GRPCStatus: "14",
+		PodUID: "pod-1", User: "alice@example.com", AgentIdentity: "auto-1", TokenID: "jti-1",
+		PodNamespace: "agents", PodName: "runner-1", ClaimedAccount: "acct-1", ClaimedSession: "session_01"}); err != nil {
 		t.Fatal(err)
 	}
 	f.checkpoint(t)
@@ -130,7 +146,12 @@ func TestAuthorizationFieldEditsAreDetected(t *testing.T) {
 		"kid":             {`"kid":"invalid"`, `"kid":"k1"`},
 		"kid hash":        {`"kidSHA256":"0123456789ab"`, `"kidSHA256":"ba9876543210"`},
 		"peer":            {`"peer":"10.0.0.5"`, `"peer":"10.0.0.6"`},
-		"version":         {`"macVersion":15`, `"macVersion":14`},
+		"version":         {`"macVersion":18`, `"macVersion":17`},
+		"pod namespace":   {`"podNamespace":"agents"`, `"podNamespace":"other"`},
+		"pod name":        {`"podName":"runner-1"`, `"podName":"runner-2"`},
+		"claimed account": {`"claimedAccount":"acct-1"`, `"claimedAccount":"acct-2"`},
+		"claimed session": {`"claimedSession":"session_01"`, `"claimedSession":"session_02"`},
+		"token id":        {`"tokenID":"jti-1"`, `"tokenID":"jti-2"`},
 		"grpc status":     {`"grpcStatus":"14"`, `"grpcStatus":"0"`},
 		"operation":       {`"operation":"pr.open"`, `"operation":"pr.read"`},
 		"database":        {`"database":"examplecore"`, `"database":"exampletm2"`},
@@ -151,6 +172,9 @@ func TestAuthorizationFieldEditsAreDetected(t *testing.T) {
 		"git entry":       {`"gitEntry":"github-git"`, `"gitEntry":"other-git"`},
 		"run":             {`"run":"bc-20"`, `"run":"bc-21"`},
 		"parent run":      {`"parentRun":"bc-1"`, `"parentRun":"bc-2"`},
+		"user":            {`"user":"alice@example.com"`, `"user":"bob@example.com"`},
+		"agent identity":  {`"agentIdentity":"auto-1"`, `"agentIdentity":"auto-2"`},
+		"workload":        {`"workloadIdentity":"pod-1"`, `"workloadIdentity":"pod-2"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, out := authzFixture(t)
@@ -191,6 +215,10 @@ func TestV1RowsCannotCarryAuthorizationOrDowngrade(t *testing.T) {
 		"v11 row with a run":         func(r *Row) { r.MACVersion, r.Run = 11, "bc-20" },
 		"v11 row with a parent run":  func(r *Row) { r.MACVersion, r.ParentRun = 11, "bc-1" },
 		"v14 row with a gRPC status": func(r *Row) { r.MACVersion, r.GRPCStatus = 14, "14" },
+		"v15 row with a user":        func(r *Row) { r.MACVersion, r.User = 15, "alice@example.com" },
+		"v15 row with an agent":      func(r *Row) { r.MACVersion, r.AgentIdentity = 15, "auto-1" },
+		"v15 row with a workload":    func(r *Row) { r.MACVersion, r.WorkloadIdentity = 15, "pod-1" },
+		"v17 row with a claim hash":  func(r *Row) { r.MACVersion, r.ClaimedAccountSHA256 = 17, "0123456789ab" },
 		"plain downgrade":            func(*Row) {},
 		"unknown version":            func(r *Row) { r.MACVersion = MACVersionCurrent + 1 },
 	} {
@@ -303,9 +331,15 @@ func TestUpgradeFromV2VerifiesAndNeverStepsDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.checkpoint(t)
-	writeMACVersion = MACVersionCurrent
+	writeMACVersion = 15
 	f.restart(t)
 	if err := f.chain.Record(Event{Event: EventHTTPResponse, Outcome: "completed", Status: 200, GRPCStatus: "0"}); err != nil {
+		t.Fatal(err)
+	}
+	f.checkpoint(t)
+	writeMACVersion = MACVersionCurrent
+	f.restart(t)
+	if err := f.chain.Record(Event{Event: EventHTTPRequest, Outcome: "admitted", PodUID: "pod-1", User: "alice@example.com", AgentIdentity: "auto-1"}); err != nil {
 		t.Fatal(err)
 	}
 	f.session(t, 2)
@@ -315,8 +349,8 @@ func TestUpgradeFromV2VerifiesAndNeverStepsDown(t *testing.T) {
 	for _, r := range rows(t, out) {
 		versions[r.MACVersion]++
 	}
-	if versions[2] == 0 || versions[3] == 0 || versions[4] == 0 || versions[5] == 0 || versions[6] == 0 || versions[7] == 0 || versions[8] == 0 || versions[9] == 0 || versions[10] == 0 || versions[11] == 0 || versions[12] == 0 || versions[13] == 0 || versions[14] == 0 || versions[MACVersionCurrent] == 0 || len(versions) != 14 {
-		t.Fatalf("trail versions %v, want v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14 then v15", versions)
+	if versions[2] == 0 || versions[3] == 0 || versions[4] == 0 || versions[5] == 0 || versions[6] == 0 || versions[7] == 0 || versions[8] == 0 || versions[9] == 0 || versions[10] == 0 || versions[11] == 0 || versions[12] == 0 || versions[13] == 0 || versions[14] == 0 || versions[15] == 0 || versions[MACVersionCurrent] == 0 || len(versions) != 15 {
+		t.Fatalf("trail versions %v, want v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15 then v16", versions)
 	}
 	if report := verify(t, f.verifier(), out); len(report.Findings) != 0 {
 		t.Fatalf("upgraded trail: %v", kinds(report))
@@ -517,21 +551,33 @@ func TestOperationIsAFixedVocabularyShape(t *testing.T) {
 // An older-version row that gains a newer field still verifies its MAC; only the version's field check catches it.
 func TestOlderRowsCannotGainNewerFields(t *testing.T) {
 	t.Cleanup(func() { writeMACVersion = MACVersionCurrent })
-	for version, field := range map[int]string{
-		0:  `"decision":"entitled"`,
-		2:  `"kid":"k1"`,
-		3:  `"serial":"1a"`,
-		4:  `"target":"example.com:443"`,
-		5:  `"operation":"pr.open"`,
-		6:  `"branch":"main"`,
-		7:  `"source":"AUTOMATIONS"`,
-		8:  `"path":"/example.v1.Reads/ReadRows"`,
-		9:  `"graphqlErrors":"FORBIDDEN@node"`,
-		10: `"cause":"dial_timeout"`,
-		11: `"match":"` + strings.Repeat("ab", 32) + `"`,
-		12: `"upstreamMessage":"Update is not a fast forward"`,
+	for _, tc := range []struct {
+		version int
+		field   string
+	}{
+		{0, `"decision":"entitled"`},
+		{2, `"kid":"k1"`},
+		{3, `"serial":"1a"`},
+		{4, `"target":"example.com:443"`},
+		{5, `"operation":"pr.open"`},
+		{6, `"branch":"main"`},
+		{7, `"source":"AUTOMATIONS"`},
+		{8, `"path":"/example.v1.Reads/ReadRows"`},
+		{9, `"graphqlErrors":"FORBIDDEN@node"`},
+		{10, `"cause":"dial_timeout"`},
+		{11, `"match":"` + strings.Repeat("ab", 32) + `"`},
+		{12, `"upstreamMessage":"Update is not a fast forward"`},
+		{15, `"workloadIdentity":"pod-1"`},
+		{15, `"user":"person@example.com"`},
+		{15, `"agentIdentity":"automation-1"`},
+		{16, `"tokenID":"jti-1"`},
+		{17, `"podNamespace":"agents"`},
+		{17, `"podName":"runner-1"`},
+		{17, `"claimedAccount":"acct-1"`},
+		{17, `"claimedSession":"session_01"`},
 	} {
-		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
+		version, field := tc.version, tc.field
+		t.Run(fmt.Sprintf("v%d %s", version, strings.SplitN(field, ":", 2)[0]), func(t *testing.T) {
 			writeMACVersion = version
 			f := newFixture(t)
 			f.session(t, 1)
@@ -673,5 +719,95 @@ func TestGRPCStatusFieldIsBounded(t *testing.T) {
 	}
 	if (Event{Event: EventHTTPResponse, GRPCStatus: "99"}).Validate() == nil {
 		t.Error("an invalid status was accepted")
+	}
+}
+
+// Person, agent and workload are recorded separately and validated.
+func TestIdentityFieldsAreRecordedSeparately(t *testing.T) {
+	f := newFixture(t)
+	if err := f.chain.Record(Event{Event: EventHTTPRequest, Outcome: "admitted", PodUID: "pod-1", Requester: "alice@example.com", User: "alice@example.com", AgentIdentity: "auto-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.chain.Record(Event{Event: EventHTTPRequest, Outcome: "admitted", Requester: "alice@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	f.checkpoint(t)
+	parsed := rows(t, f.out.String())
+	var withIdentity, bare Row
+	for _, r := range parsed {
+		if r.Event == EventHTTPRequest && r.PodUID != "" {
+			withIdentity = r
+		} else if r.Event == EventHTTPRequest {
+			bare = r
+		}
+	}
+	if withIdentity.User != "alice@example.com" || withIdentity.AgentIdentity != "auto-1" || withIdentity.WorkloadIdentity != "pod-1" || withIdentity.Requester != "alice@example.com" {
+		t.Fatalf("identity row: %+v", withIdentity)
+	}
+	if bare.User != "" || bare.AgentIdentity != "" || bare.WorkloadIdentity != "" {
+		t.Fatalf("a row with no verified identity names one: %+v", bare)
+	}
+	if report := verify(t, f.verifier(), f.out.String()); len(report.Findings) != 0 {
+		t.Fatalf("trail: %v", kinds(report))
+	}
+	if (Event{Event: EventHTTPRequest, User: "a b"}).Validate() == nil || (Event{Event: EventHTTPRequest, AgentIdentity: "a\"b"}).Validate() == nil {
+		t.Fatal("an unsafe identity was accepted")
+	}
+}
+
+func TestClaimedFieldCharacterSet(t *testing.T) {
+	long := strings.Repeat("a", 254)
+	for in, want := range map[string]string{
+		"": "", "acct-1": "acct-1", "user_01AbC": "user_01AbC", "session_01xyz": "session_01xyz", "alice@example.com": "alice@example.com",
+		"ns:name.v1": "ns:name.v1", strings.Repeat("a", 253): strings.Repeat("a", 253),
+		"<!channel>": "invalid", "a`b": "invalid", "${x}": "invalid", long: "invalid", "a b": "invalid", "a\"b": "invalid", "caf\u00e9": "invalid",
+	} {
+		if got := ClaimedField(in); got != want {
+			t.Errorf("ClaimedField(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestClaimedHashOnlyForRejectedValues(t *testing.T) {
+	sum := sha256.Sum256([]byte("<!channel>"))
+	if got := ClaimedHash("<!channel>"); got != hex.EncodeToString(sum[:])[:12] || len(got) != 12 {
+		t.Errorf("hash %q", got)
+	}
+	for _, in := range []string{"", "user_01AbC", "alice@example.com"} {
+		if got := ClaimedHash(in); got != "" {
+			t.Errorf("ClaimedHash(%q) = %q, want none", in, got)
+		}
+	}
+}
+
+// An unverified Pod UID stays out of workloadIdentity; a verified one still fills it.
+func TestUnverifiedPodDoesNotFillWorkloadIdentity(t *testing.T) {
+	f := newFixture(t)
+	for _, e := range []Event{
+		{Event: EventDenied, Outcome: "refused", Decision: "identity_image_not_allowed", PodUID: "pod-1", UnverifiedPod: true, ClaimedSession: "invalid", ClaimedSessionSHA256: "0123456789ab"},
+		{Event: EventDenied, Outcome: "refused", Decision: "pool_ceiling", PodUID: "pod-2"},
+	} {
+		if err := f.chain.Record(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.checkpoint(t)
+	var refused, verified Row
+	for _, r := range rows(t, f.out.String()) {
+		switch r.PodUID {
+		case "pod-1":
+			refused = r
+		case "pod-2":
+			verified = r
+		}
+	}
+	if refused.PodUID != "pod-1" || refused.WorkloadIdentity != "" || refused.ClaimedSessionSHA256 != "0123456789ab" {
+		t.Fatalf("identity refusal row: %+v", refused)
+	}
+	if verified.WorkloadIdentity != "pod-2" {
+		t.Fatalf("verified denial row: %+v", verified)
+	}
+	if report := verify(t, f.verifier(), f.out.String()); len(report.Findings) != 0 {
+		t.Fatalf("trail: %v", kinds(report))
 	}
 }

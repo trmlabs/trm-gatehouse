@@ -234,3 +234,18 @@ func TestSignedClockSkewZeroUnsetAndPositive(t *testing.T) {
 		})
 	}
 }
+
+func TestSignedCarriesRunAndActorToTheSession(t *testing.T) {
+	f := newSignedFixture(t)
+	f.skew = `"runClaims":["run_id","ref"],"actorClaim":"actor",`
+	cat := &liveCatalog{f.catalog(t, `"gatehouse"`, "", "")}
+	s, err := f.verifier(cat).Verify(context.Background(), f.token(t, func(c map[string]any) {
+		c["run_id"], c["ref"], c["actor"] = "42", "refs/heads/x", "octo-cat"
+	}))
+	if err != nil || s.Run != "42:refs/heads/x" || s.Actor != "octo-cat" {
+		t.Fatalf("%+v %v", s, err)
+	}
+	if _, err := f.verifier(cat).Verify(context.Background(), f.token(t, nil)); reason(err) != "oidc_claim_missing" {
+		t.Errorf("a token with no run claims: %v", reason(err))
+	}
+}

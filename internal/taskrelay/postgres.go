@@ -36,10 +36,19 @@ type cancelTarget struct {
 	binding string
 }
 
-// PostgreSQL uses outer TLS; only the fixed database/user and a public placeholder are accepted, and the relay substitutes the proof.
-// Admission runs only after peer, TLS, startup and placeholder validate, so earlier failures cost no API request.
+// awaitPostgresSession waits for the run token and reports early worker data or a hang-up.
+func (r *relay) awaitPostgresSession(conn net.Conn, up UpstreamConfig, setupStart time.Time) (session string, early, hungUp bool) {
+	if up.SessionSocketDir == "" {
+		return awaitSession(r.ctx, r.log, up, 0), false, false
+	}
+	session, hungUp = r.whileWorkerStays(conn, minTime(r.config.Deadline, setupStart.Add(r.handshake())), func() bool { var b [1]byte; n, e := conn.Read(b[:]); early = n > 0; return e != nil || n > 0 },
+		func(ctx context.Context) string { return awaitSession(ctx, r.log, up, r.sessionWait(setupStart)) })
+	return session, early, hungUp
+}
+
 func (r *relay) postgres(conn net.Conn, binding PostgresConfig, route func(database string) bool) {
-	_ = conn.SetDeadline(minTime(r.config.Deadline, time.Now().Add(r.handshake())))
+	setupStart := time.Now()
+	_ = conn.SetDeadline(minTime(r.config.Deadline, setupStart.Add(r.handshake())))
 	peer := conn.RemoteAddr().String()
 	// The listener hands over the connection before TLS, so a foreign address is refused unread.
 	// Only the first is journaled: a network neighbour must not drive one fsync per connect.
@@ -164,6 +173,15 @@ func (r *relay) postgres(conn net.Conn, binding PostgresConfig, route func(datab
 		tell(errorFrame("28000", notVerifiedMessage))
 		return
 	}
+	session, early, hungUp := r.awaitPostgresSession(conn, c.Upstream, setupStart)
+	if early {
+		_ = r.record("postgres", "denied:early-data")
+		tell(errorFrame("08P01", genericRefusalMessage))
+		return
+	}
+	if hungUp {
+		return
+	}
 	if r.pair.check(r.ctx, peer) != nil {
 		return
 	}
@@ -193,7 +211,7 @@ func (r *relay) postgres(conn net.Conn, binding PostgresConfig, route func(datab
 	stopWatch := r.watchPeer(peer, agent, func() { end.set(endWithdrawn); _ = conn.Close(); _ = up.Close() })
 	defer stopWatch()
 	// The session rides the broker-side stream ahead of the startup this sidecar authors; the worker's bytes never carry it.
-	if session := readSession(r.log, c.Upstream); session != "" {
+	if session != "" {
 		if _, e = io.WriteString(up, "GHSESS1 "+session+"\n"); e != nil {
 			tell(errorFrame("08001", unreachableMessage))
 			return
@@ -487,17 +505,20 @@ var refusalsByReason = map[string]refusal{
 	"workload_not_entitled":    {"42501", "Gatehouse: this workload is not entitled to this database"},
 	"no_identity":              {"42501", "Gatehouse: this pool has no identity that can be authorized for this database"},
 	"no_person":                {"42501", "Gatehouse: no person could be named for this session"},
-	"entitlement_rate_limited": {"42501", "Gatehouse could not check entitlements just now (rate limited); retry shortly"},
-	"entitlement_unavailable":  {"42501", "Gatehouse could not check entitlements just now; retry shortly"},
+	"entitlement_rate_limited": {"57P03", "Gatehouse could not check entitlements just now (rate limited); retry shortly"},
+	"entitlement_unavailable":  {"57P03", "Gatehouse could not check entitlements just now; retry shortly"},
+	"subagent_unavailable":     {"57P03", "Gatehouse could not check this run's registration just now; retry shortly"},
+	"store_unavailable":        {"57P03", "Gatehouse could not confirm access just now; retry shortly"},
 	"account_disabled":         {"42501", "Gatehouse: this person's account is disabled"},
 	"not_entitled":             {"42501", "Gatehouse: this person is not entitled to this database"},
 	"not_in_directory":         {"42501", "Gatehouse: the directory has no account for this person; tell the Gatehouse owners"},
 	"session_unexpected":       {"42501", "Gatehouse: this pool takes no runner session, but one was sent"},
-	"session_missing":          {"42501", "Gatehouse: this pool needs the person behind the run, but no run token was sent; retry shortly"},
+	"session_missing":          {"57P03", "Gatehouse: this pool needs the person behind the run, but no run token was sent; retry shortly"},
 	"session_unverifiable":     {"42501", "Gatehouse could not verify this runner session"},
 	"session_token":            {"42501", "Gatehouse: this runner session's token was refused"},
 	"session_pool":             {"42501", "Gatehouse: this runner session belongs to another pool"},
-	"session_unbindable":       {"42501", "Gatehouse could not bind this runner session to its Pod; retry shortly"},
+	"session_unbindable":       {"42501", "Gatehouse: this runner session cannot be bound to its Pod; tell the Gatehouse owners"},
+	"session_bind_unavailable": {"57P03", "Gatehouse could not bind this runner session to its Pod just now; retry shortly"},
 	"session_pod_mismatch":     {"42501", "Gatehouse: this runner session is already bound to another Pod"},
 	"requester_unverifiable":   {"42501", "Gatehouse could not verify the person behind this session"},
 }

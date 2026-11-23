@@ -1,6 +1,7 @@
 package pgproxy
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"sync/atomic"
@@ -133,5 +134,46 @@ func TestPooledSessionEndsAtTheDeadline(t *testing.T) {
 	}
 	if time.Since(started) > 2500*time.Millisecond {
 		t.Fatal("session ended late")
+	}
+}
+
+// tokenResolver records a requester whose run token expires at notAfter.
+type tokenResolver struct {
+	fakeResolver
+	notAfter time.Time
+}
+
+func (f *tokenResolver) ResolveDatabase(ctx context.Context, scope AgentScope, name string) (*DatabaseService, error) {
+	RecordRequester(ctx, Requester{Kind: "person", Subject: "alice@example.com", TokenID: "jti-1", NotAfter: f.notAfter})
+	return f.fakeResolver.ResolveDatabase(ctx, scope, name)
+}
+
+// A pooled session ends when its run token expires, ahead of a later Pod deadline.
+func TestPooledSessionEndsAtTheRunTokenExpiry(t *testing.T) {
+	lease := newLease()
+	upstream := startFakeUpstream(t, authTrust, lease.Password)
+	_, addr := startBroker(t, Options{
+		Auth: &fakeAuth{scope: &AgentScope{VaultID: "vault-1", ActorID: "agent-uuid-1", WorkloadID: "pod-1", Pool: "cursor",
+			NotAfter: time.Now().Add(time.Hour)}},
+		Databases: &tokenResolver{fakeResolver: fakeResolver{svc: &DatabaseService{Name: "analytics", Addr: upstream.addr(), Mount: "database", Role: "readonly", SSLMode: "disable"}},
+			notAfter: time.Now().Add(700 * time.Millisecond)},
+		Leases: &fakeMinter{lease: lease},
+		Pool:   &PoolOptions{},
+	})
+	conn, err := openSession(t, addr, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	buf := make([]byte, 512)
+	for {
+		if _, err := conn.Read(buf); err != nil {
+			var timeout interface{ Timeout() bool }
+			if errors.As(err, &timeout) && timeout.Timeout() {
+				t.Fatal("pooled session outlived its run token")
+			}
+			break
+		}
 	}
 }

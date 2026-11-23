@@ -2,6 +2,8 @@ package auditchain
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -97,13 +99,23 @@ type Event struct {
 	Match           string // injection_flagged rows: see Row
 	UpstreamMessage string // GitHub route rows answered at 4xx: see Row; set it with MessageField
 	PullRequest     int64  // GitHub REST rows: see Row
-	Route           string // GitHub REST rows: see Row
+	Route           string // GitHub REST route, a Slack operation, or entry:<name> for an opted-in header entry
 	GitEntry        string // GitHub code reads: see Row
 	Method          string
 	Status          int
 	Duration        int64 // milliseconds
 	// Run and ParentRun: see Row.
 	Run, ParentRun string
+	// User, AgentIdentity and WorkloadIdentity: see Row. WorkloadIdentity defaults to PodUID.
+	User, AgentIdentity, WorkloadIdentity string
+	// TokenID: see Row.
+	TokenID string
+	// PodNamespace, PodName and ClaimedAccount: see Row. Set the Claimed fields, PodNamespace and PodName with ClaimedField.
+	PodNamespace, PodName, ClaimedAccount, ClaimedSession string
+	// ClaimedAccountSHA256 and ClaimedSessionSHA256: see Row; set them with ClaimedHash.
+	ClaimedAccountSHA256, ClaimedSessionSHA256 string
+	// UnverifiedPod stops PodUID from defaulting WorkloadIdentity, for a refusal whose Pod the broker only read.
+	UnverifiedPod bool
 	// GRPCStatus: see Row; set it with GRPCStatusField.
 	GRPCStatus string
 }
@@ -124,6 +136,8 @@ type Options struct {
 	// Admit refuses new sessions. Default 5 minutes.
 	Grace time.Duration
 	Now   func() time.Time
+	// OnRecord, when set, sees each caller event after its row is written; it must not block.
+	OnRecord func(Event)
 }
 
 // Chain is one replica boot's audit chain. All methods are safe for
@@ -205,7 +219,7 @@ func (e Event) Validate() error {
 		return ErrInvalidEvent
 	}
 	for _, v := range []string{e.Pool, e.Agent, e.PodUID, e.Binding, e.Session, e.Outcome, e.Requester, e.RequesterKind, e.RequesterOID, e.TokenSHA256, e.Tier, e.Decision, e.Kid, e.KidSHA256, e.Peer,
-		e.Source, e.Automation, e.AutomationName, e.AutomationOwner, e.Run, e.ParentRun, e.GraphQLErrors, e.Route, e.GitEntry} {
+		e.Source, e.Automation, e.AutomationName, e.AutomationOwner, e.Run, e.ParentRun, e.User, e.AgentIdentity, e.WorkloadIdentity, e.TokenID, e.PodNamespace, e.PodName, e.ClaimedAccount, e.ClaimedSession, e.ClaimedAccountSHA256, e.ClaimedSessionSHA256, e.GraphQLErrors, e.Route, e.GitEntry} {
 		if !identifier(v, true) {
 			return ErrInvalidEvent
 		}
@@ -513,14 +527,21 @@ func (c *Chain) Record(e Event) error {
 	if err := e.Validate(); err != nil {
 		return err
 	}
+	// Only MAC v16 and later cover the field.
+	if e.WorkloadIdentity == "" && !e.UnverifiedPod && writeMACVersion >= 16 {
+		e.WorkloadIdentity = e.PodUID
+	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	_, err := c.appendLocked(Row{Event: e.Event, Pool: e.Pool, Agent: e.Agent, PodUID: e.PodUID, Binding: e.Binding, Session: e.Session, Outcome: e.Outcome, Requester: e.Requester,
 		RequesterKind: e.RequesterKind, RequesterOID: e.RequesterOID, TokenSHA256: e.TokenSHA256, Tier: e.Tier, Decision: e.Decision, Groups: e.Groups, CacheAgeSec: e.CacheAgeSec,
 		Kid: e.Kid, KidSHA256: e.KidSHA256, Peer: e.Peer, Serial: e.Serial, NotAfter: e.NotAfter, DNSNames: e.DNSNames, Target: e.Target,
 		Operation: e.Operation, Database: e.Database, RequesterDepartment: e.RequesterDepartment, Branch: e.Branch,
 		Source: e.Source, Automation: e.Automation, AutomationName: e.AutomationName, AutomationOwner: e.AutomationOwner,
-		Run: e.Run, ParentRun: e.ParentRun, GRPCStatus: e.GRPCStatus, Path: e.Path, Settings: e.Settings, GraphQLErrors: e.GraphQLErrors, Cause: e.Cause, Match: e.Match, UpstreamMessage: e.UpstreamMessage, PullRequest: e.PullRequest, Route: e.Route, GitEntry: e.GitEntry, Method: e.Method, Status: e.Status, Duration: e.Duration})
+		Run: e.Run, ParentRun: e.ParentRun, User: e.User, AgentIdentity: e.AgentIdentity, WorkloadIdentity: e.WorkloadIdentity, TokenID: e.TokenID, PodNamespace: e.PodNamespace, PodName: e.PodName, ClaimedAccount: e.ClaimedAccount, ClaimedSession: e.ClaimedSession, ClaimedAccountSHA256: e.ClaimedAccountSHA256, ClaimedSessionSHA256: e.ClaimedSessionSHA256, GRPCStatus: e.GRPCStatus, Path: e.Path, Settings: e.Settings, GraphQLErrors: e.GraphQLErrors, Cause: e.Cause, Match: e.Match, UpstreamMessage: e.UpstreamMessage, PullRequest: e.PullRequest, Route: e.Route, GitEntry: e.GitEntry, Method: e.Method, Status: e.Status, Duration: e.Duration})
+	c.mu.Unlock()
+	if err == nil && c.opts.OnRecord != nil {
+		c.opts.OnRecord(e)
+	}
 	return err
 }
 
@@ -651,4 +672,23 @@ func identifier(s string, optional bool) bool {
 		}
 	}
 	return true
+}
+
+var claimedValue = regexp.MustCompile(`^[A-Za-z0-9._@:-]{1,253}$`)
+
+// ClaimedField is a workload-supplied value fit for a row: itself when it matches [A-Za-z0-9._@:-]{1,253}, else "invalid".
+func ClaimedField(s string) string {
+	if s != "" && !claimedValue.MatchString(s) {
+		return "invalid"
+	}
+	return s
+}
+
+// ClaimedHash is the first 12 hex characters of the SHA-256 of a value ClaimedField rejects, else "".
+func ClaimedHash(s string) string {
+	if s == "" || claimedValue.MatchString(s) {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])[:12]
 }

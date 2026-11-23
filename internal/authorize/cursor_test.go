@@ -45,6 +45,14 @@ func TestCursorRunNamesItsPerson(t *testing.T) {
 	}
 }
 
+// A Cursor token is short and read once at start, so it must not cap a database session.
+func TestCursorTokenExpiryDoesNotCapASession(t *testing.T) {
+	who, refusal := Resolve(context.Background(), cursorPool, "alice-1", Claims{Pod: "pod-a", ClaimedRun: "bc-1"}, runs, &authorizetest.MemBinder{})
+	if refusal != "" || !who.Expires.IsZero() || who.TokenID != "" {
+		t.Fatalf("%q %+v", refusal, who)
+	}
+}
+
 // Any process on a worker can mint a token for its run, so a token counts only on the Pod recorded for that run.
 func TestCursorTokenCountsOnlyOnItsRunsPod(t *testing.T) {
 	b := &authorizetest.MemBinder{}

@@ -34,6 +34,11 @@ type SignedConfig struct {
 	SubjectClaim, GroupsClaim string
 	// RequiredClaims must each be a string claim equal to the value given, or the token is refused.
 	RequiredClaims map[string]string
+	// RequiredClaimsAnyOf admits a token that matches every claim of one set.
+	RequiredClaimsAnyOf []map[string]string
+	// RunClaims and ActorClaim name the claims read into Run and Actor.
+	RunClaims  []string
+	ActorClaim string
 	// KeyMaxAge and RefreshBackoff tune the key cache; zero keeps an hour and 30 seconds.
 	KeyMaxAge, RefreshBackoff time.Duration
 }
@@ -43,6 +48,8 @@ type SignedIdentity struct {
 	Subject string
 	Groups  []string
 	Expires time.Time
+	// Run joins the RunClaims values with ":"; Actor is the ActorClaim value.
+	Run, Actor string
 }
 
 // SignedVerifier checks the signed tokens of one platform against its issuer's keys, cached with bounded refresh. It holds no per-token state.
@@ -161,9 +168,24 @@ func (v *SignedVerifier) Verify(ctx context.Context, token string) (SignedIdenti
 	if json.Unmarshal(claims[cfg.SubjectClaim], &subject) != nil || subject == "" || !plainSubject(subject) {
 		return SignedIdentity{}, refuse("oidc_claim_missing", kid)
 	}
-	for name, want := range cfg.RequiredClaims {
-		var got string
-		if json.Unmarshal(claims[name], &got) != nil || got != want {
+	if !requiredClaimsMet(claims, cfg) {
+		return SignedIdentity{}, refuse("oidc_claim_missing", kid)
+	}
+	var run, actor string
+	if len(cfg.RunClaims) > 0 {
+		parts := make([]string, 0, len(cfg.RunClaims))
+		for _, name := range cfg.RunClaims {
+			val, ok := auditClaim(claims[name])
+			if !ok {
+				return SignedIdentity{}, refuse("oidc_claim_missing", kid)
+			}
+			parts = append(parts, strings.ReplaceAll(val, ":", "_")) // keeps the joined run splittable
+		}
+		run = strings.Join(parts, ":")
+	}
+	if cfg.ActorClaim != "" {
+		var ok bool
+		if actor, ok = auditClaim(claims[cfg.ActorClaim]); !ok {
 			return SignedIdentity{}, refuse("oidc_claim_missing", kid)
 		}
 	}
@@ -193,7 +215,32 @@ func (v *SignedVerifier) Verify(ctx context.Context, token string) (SignedIdenti
 			}
 		}
 	}
-	return SignedIdentity{Subject: subject, Groups: groups, Expires: exp}, nil
+	return SignedIdentity{Subject: subject, Groups: groups, Expires: exp, Run: run, Actor: actor}, nil
+}
+
+// auditClaim reads a string or number claim as audit text: bytes an audit row refuses become "_" and it is cut at 100 bytes.
+func auditClaim(raw json.RawMessage) (string, bool) {
+	var s string
+	if json.Unmarshal(raw, &s) != nil {
+		var n json.Number
+		if json.Unmarshal(raw, &n) != nil || n == "" {
+			return "", false
+		}
+		s = n.String()
+	}
+	if s == "" {
+		return "", false
+	}
+	b := []byte(s)
+	if len(b) > 100 {
+		b = b[:100]
+	}
+	for i, c := range b {
+		if c <= ' ' || c > '~' || c == '"' || c == '\\' {
+			b[i] = '_'
+		}
+	}
+	return string(b), true
 }
 
 // numericDate reads a JWT NumericDate: a positive number of seconds, whole or fractional.
@@ -240,4 +287,23 @@ func fetchDiscovered(ctx context.Context, issuer string, client *http.Client) (m
 func httpsURL(raw string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && raw != "" && len(raw) <= 512 && u.Scheme == "https" && u.Host != "" && u.User == nil && u.Fragment == ""
+}
+
+// requiredClaimsMet reports whether the token carries RequiredClaims or one whole RequiredClaimsAnyOf set.
+func requiredClaimsMet(claims map[string]json.RawMessage, cfg SignedConfig) bool {
+	if len(cfg.RequiredClaimsAnyOf) == 0 {
+		return claimsMatch(claims, cfg.RequiredClaims)
+	}
+	return slices.ContainsFunc(cfg.RequiredClaimsAnyOf, func(set map[string]string) bool { return len(set) > 0 && claimsMatch(claims, set) })
+}
+
+// claimsMatch reports whether every named claim is a string equal to its wanted value.
+func claimsMatch(claims map[string]json.RawMessage, want map[string]string) bool {
+	for name, w := range want {
+		var got string
+		if json.Unmarshal(claims[name], &got) != nil || got != w {
+			return false
+		}
+	}
+	return true
 }

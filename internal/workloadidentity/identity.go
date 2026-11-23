@@ -8,27 +8,22 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"database/sql"
-	"database/sql/driver"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"regexp"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/Infisical/agent-vault/internal/brokercore"
 	"github.com/Infisical/agent-vault/internal/store"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Binding maps one account to broker authorization records; PodUID optionally restricts admission to one pod. A pool binding may omit AgentID and VaultID (see ProvisionPools).
@@ -542,7 +537,7 @@ func (r *Resolver) ResolveForProxy(ctx context.Context, token, vaultHint string)
 	if c.Expires <= r.now().Unix() {
 		return nil, deny
 	}
-	if ctx.Err() != nil {
+	if ended(ctx) != nil {
 		return nil, unfinished(ctx, deny)
 	}
 	scope.WorkloadID, scope.IdentityKind = c.Kubernetes.Pod.UID, brokercore.KindTokenReview
@@ -551,14 +546,14 @@ func (r *Resolver) ResolveForProxy(ctx context.Context, token, vaultHint string)
 
 func (r *Resolver) grant(ctx context.Context, binding *Binding, vaultHint string) (*brokercore.ProxyScope, error) {
 	a, err := r.store.GetAgentByID(ctx, binding.AgentID)
-	if storeUnavailable(err) {
+	if brokercore.StoreUnavailable(err) {
 		return nil, errStoreUnavailable
 	}
 	if err != nil || a == nil || a.ID != binding.AgentID || a.Status != "active" || a.RevokedAt != nil {
 		return nil, brokercore.ErrInvalidSession
 	}
 	v, err := r.store.GetVaultByID(ctx, binding.VaultID)
-	if storeUnavailable(err) {
+	if brokercore.StoreUnavailable(err) {
 		return nil, errStoreUnavailable
 	}
 	if err != nil || v == nil || v.ID != binding.VaultID {
@@ -568,7 +563,7 @@ func (r *Resolver) grant(ctx context.Context, binding *Binding, vaultHint string
 		return nil, brokercore.ErrVaultHintMismatch
 	}
 	role, err := r.store.GetVaultRole(ctx, a.ID, v.ID)
-	if storeUnavailable(err) {
+	if brokercore.StoreUnavailable(err) {
 		return nil, errStoreUnavailable
 	}
 	if err != nil || (role != "proxy" && role != "member" && role != "admin") {
@@ -587,30 +582,23 @@ var (
 	errCheckTimeout           = brokercore.Unavailable("check_timeout")
 )
 
+// ended is ctx.Err plus a deadline check: Err stays nil until a timer or parent cancel propagates, which can be after the deadline.
+func ended(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if d, ok := ctx.Deadline(); ok && !time.Now().Before(d) {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
 // unfinished is the refusal for a check whose context ended: retryable at its deadline, deny when the caller went away.
 func unfinished(ctx context.Context, deny error) error {
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if errors.Is(ended(ctx), context.DeadlineExceeded) {
 		return errCheckTimeout
 	}
 	return deny
-}
-
-// transientSQLClasses are the SQLSTATE classes of a store that did not answer: connection, login, resources and operator intervention.
-var transientSQLClasses = []string{"08", "28", "53", "57"}
-
-// storeUnavailable reports whether a store read failed without an answer: no connection, a refused login, exhausted resources or its deadline; any other error is an answer.
-func storeUnavailable(err error) bool {
-	if errors.Is(err, context.Canceled) {
-		return false
-	}
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
-		return len(pgErr.Code) == 5 && slices.Contains(transientSQLClasses, pgErr.Code[:2])
-	}
-	var netErr net.Error
-	var connectErr *pgconn.ConnectError
-	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, driver.ErrBadConn) || errors.Is(err, sql.ErrConnDone) ||
-		errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &netErr) || errors.As(err, &connectErr) || pgconn.Timeout(err) || pgconn.SafeToRetry(err)
 }
 
 // errVerifierUnreachable is a Kubernetes API call that got no answer: a transport failure or the check's deadline.

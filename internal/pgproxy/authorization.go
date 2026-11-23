@@ -2,27 +2,61 @@ package pgproxy
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"time"
+
+	"github.com/Infisical/agent-vault/internal/brokercore"
 )
 
 // authorizationLoop bounds the lifetime of an already-open session after token revocation/expiry, grant
 // removal, or a binding change.
 func (b *Broker) authorizationLoop(ctx context.Context, token, hint, requested string, scope AgentScope, svc DatabaseService, terminate func(), peer netip.Addr) {
-	b.authorizationLoopWith(ctx, token, hint, scope, svc.Name, func(ctx context.Context, current AgentScope) bool {
+	b.authorizationLoopWith(ctx, token, hint, scope, svc.Name, func(ctx context.Context, current AgentScope) error {
 		next, err := b.opts.Databases.ResolveDatabase(ctx, current, requested)
-		return err == nil && next != nil && sameBinding(svc, *next)
+		if err != nil {
+			return err
+		}
+		if next == nil || !sameBinding(svc, *next) {
+			return errBindingChanged
+		}
+		return nil
 	}, terminate, peer)
 }
 
-// authorizationLoopWith is authorizationLoop for any destination: confirm resolves it again for the rechecked
-// scope and reports whether it is still the same binding.
-func (b *Broker) authorizationLoopWith(ctx context.Context, token, hint string, scope AgentScope, service string, confirm func(context.Context, AgentScope) bool, terminate func(), peer netip.Addr) {
+// errBindingChanged and errIdentityChanged are answers, not outages.
+var (
+	errBindingChanged  = errors.New("pgproxy: database binding changed")
+	errIdentityChanged = errors.New("pgproxy: session identity changed")
+)
+
+// unconfirmed reports a recheck that got no answer, as opposed to a refusal.
+func unconfirmed(verdict error, checkCtx context.Context) bool {
+	if verdict == nil {
+		return errors.Is(checkCtx.Err(), context.DeadlineExceeded)
+	}
+	return brokercore.DenialUnavailable(verdict) || brokercore.StoreUnavailable(verdict)
+}
+
+// identityChanged reports an answer, even a late one, that names a different identity than the session's own.
+func identityChanged(current *AgentScope, checkErr error, scope *AgentScope) bool {
+	return checkErr == nil && current != nil && (current.ActorID != scope.ActorID || current.VaultID != scope.VaultID || current.WorkloadID != scope.WorkloadID)
+}
+
+// authorizationLoopWith ends a session on a refusal, or once an unanswered recheck outlasts the grace.
+func (b *Broker) authorizationLoopWith(ctx context.Context, token, hint string, scope AgentScope, service string, confirm func(context.Context, AgentScope) error, terminate func(), peer netip.Addr) {
 	defer func() {
 		if recover() != nil {
 			terminate()
 		}
 	}()
+	grace := b.opts.AuthorizationGrace
+	// A check that stalls to its timeout ends up to one interval plus one timeout after the last confirmation; one more timeout is margin.
+	if grace > 0 {
+		grace = max(grace, b.opts.AuthorizationInterval+2*b.opts.AuthorizationTimeout)
+	}
+	lastConfirmed := time.Now()
+	waiting := false
 	ticker := time.NewTicker(b.opts.AuthorizationInterval)
 	defer ticker.Stop()
 	for {
@@ -32,24 +66,46 @@ func (b *Broker) authorizationLoopWith(ctx context.Context, token, hint string, 
 		case <-ticker.C:
 		}
 		checkCtx, cancel := context.WithTimeout(WithRecheck(ctx), b.opts.AuthorizationTimeout)
-		// A dependency must honor context, but cannot postpone terminating access
-		// simply by returning late. A fired watchdog cannot revive the session.
-		watchdog := time.AfterFunc(b.opts.AuthorizationTimeout, terminate)
-		current, err := b.renewalAuthenticator(peer).Authenticate(checkCtx, token, hint)
-		valid := err == nil && current != nil && current.ActorID == scope.ActorID && current.VaultID == scope.VaultID && current.WorkloadID == scope.WorkloadID
-		if valid {
-			valid = confirm(checkCtx, *current)
+		// A late dependency cannot postpone termination; the watchdog waits out the grace left.
+		budget := b.opts.AuthorizationTimeout
+		if left := grace - time.Since(lastConfirmed); left > 0 {
+			budget += left
+		}
+		watchdog := time.AfterFunc(budget, terminate)
+		current, verdict := b.renewalAuthenticator(peer).Authenticate(checkCtx, token, hint)
+		if verdict == nil && (current == nil || current.ActorID != scope.ActorID || current.VaultID != scope.VaultID || current.WorkloadID != scope.WorkloadID) {
+			verdict = errIdentityChanged
+		}
+		if verdict == nil {
+			verdict = confirm(checkCtx, *current)
 		}
 		stopped := watchdog.Stop()
-		valid = valid && stopped && checkCtx.Err() == nil
+		stalled := unconfirmed(verdict, checkCtx)
+		answered := verdict == nil && checkCtx.Err() == nil
 		cancel()
-		if !valid {
-			if ctx.Err() == nil {
-				b.logger.Warn("pgproxy: authorization no longer confirmed; terminating session", "service", service, "actor", scope.ActorID)
+		if stopped && answered {
+			if waiting {
+				b.logger.Info("pgproxy: authorization confirmed again", "service", service, "actor", scope.ActorID)
+				waiting = false
 			}
+			lastConfirmed = time.Now()
+			continue
+		}
+		if ctx.Err() != nil {
 			terminate()
 			return
 		}
+		if stopped && stalled && time.Since(lastConfirmed) < grace {
+			if !waiting {
+				b.logger.Warn("pgproxy: authorization could not be confirmed; keeping the session until the grace period ends",
+					"service", service, "actor", scope.ActorID, "grace", grace)
+				waiting = true
+			}
+			continue
+		}
+		b.logger.Warn("pgproxy: authorization no longer confirmed; terminating session", "service", service, "actor", scope.ActorID, "unanswered", stalled)
+		terminate()
+		return
 	}
 }
 

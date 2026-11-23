@@ -78,6 +78,10 @@ type Server struct {
 	logSink       requestlog.Sink     // per-request persistence sink; never nil (Nop default)
 	// httpListener, when set, is served instead of binding httpServer.Addr; tests set it to avoid port races.
 	httpListener net.Listener
+	// httpRelease, when set, runs just before the real server serves httpListener, so a probe server sharing the socket stops first.
+	httpRelease func()
+	// httpAbort frees what the probe still holds when Start fails before it serves.
+	httpAbort func()
 	// touchCache throttles session-touch writes because each UPDATE takes the single WAL writer slot; pruned periodically.
 	touchCache sync.Map // raw token (string) -> time.Time
 	// infisicalClient is nil when INFISICAL_URL is unset; create handlers
@@ -99,6 +103,8 @@ type Server struct {
 	crossClusterAddr      string                 // loopback address of the cross-cluster listener, or ""
 	crossClusterLimits    CrossClusterLimits     // zero fields take the defaults
 	staticTokenAddr       string                 // loopback address of the static-token listener, or ""
+	serviceTokenAddr      string                 // loopback address of the service-token listener, or ""
+	signedTokenAddr       string                 // loopback address of the signed-token listener, or ""
 	proxyCerts            *proxycert.Issuer      // signs shared proxies' serving certificates on that listener, or nil
 	proxyActivity         *proxyactivity.Service // keeps shared proxies' Sandbox activity on that listener, or nil
 	pgBroker              *pgproxy.Broker
@@ -110,6 +116,9 @@ type Server struct {
 	finalShutdownFuncs    []func()
 	shutdownTimeout       time.Duration // 0: the default 5s
 	storeOK               atomic.Int64  // Unix ms of the last good store ping; 0 before the first
+	personSignIn          PersonSignIn  // OIDC sign-in for people, or nil
+	passwordsOff          bool          // local password routes are refused
+	personRoleMu          sync.Mutex    // serializes sign-in account creation in this process; the store guards the last owner across processes
 }
 
 // lockVault acquires the per-vault mutation lock via the store's
@@ -156,6 +165,14 @@ func (s *Server) EnableProxyActivity(a *proxyactivity.Service) error {
 	}
 	s.proxyActivity = a
 	return nil
+}
+
+// Addr is the API listen address.
+func (s *Server) Addr() string { return s.httpServer.Addr }
+
+// UseListener makes Start serve ln, calling release first, or abort if Start fails before that.
+func (s *Server) UseListener(ln net.Listener, release, abort func()) {
+	s.httpListener, s.httpRelease, s.httpAbort = ln, release, abort
 }
 
 // SetShutdownTimeout sets the graceful-stop wait for in-flight work; zero keeps the default 5s.
@@ -318,6 +335,7 @@ type Store interface {
 	GetUserEmailByID(ctx context.Context, id string) (string, error)
 	ListUsers(ctx context.Context) ([]store.User, error)
 	UpdateUserRole(ctx context.Context, userID, role string) error
+	SetUserRoleKeepingOwner(ctx context.Context, userID, role string) error
 	UpdateUserPassword(ctx context.Context, userID string, passwordHash, passwordSalt []byte, kdfTime uint32, kdfMemory uint32, kdfThreads uint8, kdfAlgorithm string) error
 	UpgradeUserPasswordHash(ctx context.Context, expected *store.User, passwordHash, passwordSalt []byte, kdfTime uint32, kdfMemory uint32, kdfThreads uint8, kdfAlgorithm string) (bool, error)
 	DeleteUser(ctx context.Context, userID string) error
@@ -328,6 +346,7 @@ type Store interface {
 	GetSession(ctx context.Context, id string) (*store.Session, error)
 	DeleteSession(ctx context.Context, id string) error
 	DeleteUserSessions(ctx context.Context, userID string) error
+	DeleteSessionsMintedBy(ctx context.Context, userID string) error
 	TouchSession(ctx context.Context, rawToken, ip, userAgent string) error
 	ListUserSessions(ctx context.Context, userID string) ([]store.Session, error)
 	RevokeUserSession(ctx context.Context, userID, publicID string) error
@@ -857,6 +876,8 @@ func New(addr string, store Store, encKey []byte, notifier *notify.Notifier, ini
 	mux.HandleFunc("POST /v1/auth/resend-verification", ipAuth(limitBody(s.handleResendVerification)))
 	mux.HandleFunc("POST /v1/auth/forgot-password", ipAuth(limitBody(s.handleForgotPassword)))
 	mux.HandleFunc("POST /v1/auth/reset-password", ipAuth(limitBody(s.handleResetPassword)))
+	mux.HandleFunc("GET /v1/auth/oidc/login", ipAuth(s.handleOIDCLogin))
+	mux.HandleFunc("GET /v1/auth/oidc/callback", ipAuth(s.handleOIDCCallback))
 
 	actorAuthed := s.tier(ratelimit.TierAuthed, s.actorKeyer())
 
@@ -1145,6 +1166,12 @@ func (s *Server) Start() error {
 	}
 
 	defer func() { _ = httpLn.Close() }()
+	released := false
+	defer func() {
+		if !released && s.httpAbort != nil {
+			s.httpAbort()
+		}
+	}()
 	var pgLn net.Listener
 	if s.pgBroker != nil {
 		pgLn, err = net.Listen("tcp", s.pgBroker.Addr())
@@ -1232,6 +1259,42 @@ func (s *Server) Start() error {
 			}
 		}()
 	}
+	if s.serviceTokenAddr != "" {
+		if !s.credentialProxy || strictMITMLn == nil {
+			return fmt.Errorf("the service-token listener requires the credential proxy")
+		}
+		serviceLn, err := net.Listen("tcp", s.serviceTokenAddr)
+		if err != nil {
+			return fmt.Errorf("listen service-token: %w", err)
+		}
+		defer func() { _ = serviceLn.Close() }()
+		httpMerged := newMergedListener(strictMITMLn)
+		strictMITMLn = httpMerged
+		fmt.Printf("Agent Vault service-token listener on %s (service-token only)\n", serviceLn.Addr())
+		go func() {
+			if err := serveServiceToken(serviceLn, httpMerged, s.logger); !errors.Is(err, net.ErrClosed) {
+				errCh <- err
+			}
+		}()
+	}
+	if s.signedTokenAddr != "" {
+		if !s.credentialProxy || strictMITMLn == nil {
+			return fmt.Errorf("the signed-token listener requires the credential proxy")
+		}
+		signedLn, err := net.Listen("tcp", s.signedTokenAddr)
+		if err != nil {
+			return fmt.Errorf("listen signed-token: %w", err)
+		}
+		defer func() { _ = signedLn.Close() }()
+		httpMerged := newMergedListener(strictMITMLn)
+		strictMITMLn = httpMerged
+		fmt.Printf("Agent Vault signed-token listener on %s (signed-token only)\n", signedLn.Addr())
+		go func() {
+			if err := serveSignedToken(signedLn, httpMerged, s.logger); !errors.Is(err, net.ErrClosed) {
+				errCh <- err
+			}
+		}()
+	}
 	observerLn, err := s.listenCleanupObserver()
 	if err != nil {
 		return err
@@ -1289,6 +1352,10 @@ func (s *Server) Start() error {
 			}
 		}()
 	}
+	if s.httpRelease != nil {
+		s.httpRelease()
+	}
+	released = true
 	go func() {
 		fmt.Printf("Agent Vault server listening on %s\n", s.baseURL)
 		if !s.initialized.Load() {

@@ -73,13 +73,14 @@ type graphqlFixture struct {
 	received     []string                     // relayed GraphQL bodies (not the broker's lookups)
 	nextIDs      []string                     // X-Github-Next-Global-ID on relayed requests
 	lookups      int
-	repoReads    int      // the broker's GET /repos/{owner}/{repo} lookups
-	failNode     bool     // the node lookup answers 502
-	failRepo     string   // this repository's read answers 502 ("*": every one)
-	withContents []string // GraphQL requests made with a token holding contents: its contents permission, then the body
-	person       bool     // pool-agent is a claude-session pool; requests come as alice
-	reply        string   // the relayed GraphQL answer; empty is {"data":{}}
-	mintedFor    []string // the repository of every token minted
+	repoReads    int               // the broker's GET /repos/{owner}/{repo} lookups
+	failNode     bool              // the node lookup answers 502
+	failRepo     string            // this repository's read answers 502 ("*": every one)
+	withContents []string          // GraphQL requests made with a token holding contents: its contents permission, then the body
+	person       bool              // pool-agent is a claude-session pool; requests come as alice
+	reply        string            // the relayed GraphQL answer; empty is {"data":{}}
+	replyHeaders map[string]string // headers on the relayed GraphQL answer
+	mintedFor    []string          // the repository of every token minted
 	proxy        *Proxy
 }
 
@@ -301,10 +302,13 @@ func newGraphQLFixtureFor(t *testing.T, person bool) *graphqlFixture {
 		f.received = append(f.received, repo+" "+string(body))
 		f.relayedPerms = append(f.relayedPerms, f.perms[token])
 		f.nextIDs = append(f.nextIDs, r.Header.Get("X-Github-Next-Global-ID"))
-		reply := f.reply
+		reply, replyHeaders := f.reply, f.replyHeaders
 		f.mu.Unlock()
 		if reply == "" {
 			reply = `{"data":{}}`
+		}
+		for k, v := range replyHeaders {
+			w.Header().Set(k, v)
 		}
 		fmt.Fprint(w, reply)
 	}))
@@ -1156,9 +1160,7 @@ func TestGitHubGraphQLRateLimited(t *testing.T) {
 	}
 }
 
-// GitHub answers 200 with a top-level "errors" array when it refuses part of a
-// query, and gh then fails. The response row says so, with each error's type
-// and path and never its message, and the worker still gets the answer whole.
+// A GitHub 200 with a top-level errors array is audited by each error's type and path, never its message, and relayed whole.
 func TestGitHubGraphQLAuditRecordsErrorsInA200(t *testing.T) {
 	f := newGraphQLFixture(t)
 	read := `{"query":"query { repository(owner: \"example-org\", name: \"example-repo\") { pullRequest(number: 12) { title } } }"}`

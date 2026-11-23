@@ -66,6 +66,9 @@ func (s *Server) generateAndSendVerificationCode(ctx context.Context, email stri
 }
 
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+	if s.refusePasswordRoute(w, r, "register") {
+		return
+	}
 	var req struct {
 		Email       string `json:"email"`
 		Password    string `json:"password"`
@@ -217,6 +220,9 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
+	if s.refusePasswordRoute(w, r, "verify") {
+		return
+	}
 	var req struct {
 		Email       string `json:"email"`
 		Code        string `json:"code"`
@@ -300,6 +306,9 @@ type verifyResponse struct {
 }
 
 func (s *Server) handleResendVerification(w http.ResponseWriter, r *http.Request) {
+	if s.refusePasswordRoute(w, r, "resend-verification") {
+		return
+	}
 	var req struct {
 		Email string `json:"email"`
 	}
@@ -335,6 +344,9 @@ func (s *Server) handleResendVerification(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
+	if s.refusePasswordRoute(w, r, "forgot-password") {
+		return
+	}
 	var req struct {
 		Email string `json:"email"`
 	}
@@ -362,7 +374,7 @@ func (s *Server) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !user.IsActive {
+	if !user.IsActive || user.KDFAlgorithm == providerOnlyKDF {
 		uniformResponse(false)
 		return
 	}
@@ -406,6 +418,9 @@ func (s *Server) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
+	if s.refusePasswordRoute(w, r, "reset-password") {
+		return
+	}
 	var req struct {
 		Email       string `json:"email"`
 		Code        string `json:"code"`
@@ -447,7 +462,7 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !user.IsActive {
+	if !user.IsActive || user.KDFAlgorithm == providerOnlyKDF {
 		jsonError(w, http.StatusBadRequest, "Invalid or expired reset code")
 		return
 	}
@@ -666,6 +681,9 @@ func newUserSessionParams(r *http.Request, userID string) store.CreateUserSessio
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if s.refusePasswordRoute(w, r, "login") {
+		return
+	}
 	var req loginRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Email == "" || req.Password == "" {
 		jsonError(w, http.StatusBadRequest, "Email and password are required")
@@ -728,6 +746,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	if s.refusePasswordRoute(w, r, "change-password") {
+		return
+	}
 	var req struct {
 		CurrentPassword string `json:"current_password"`
 		NewPassword     string `json:"new_password"`

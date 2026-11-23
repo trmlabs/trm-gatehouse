@@ -32,6 +32,7 @@ var tp = timePtr
 type mockStore struct {
 	beforeHashUpgrade  func() // runs just before a conditional hash upgrade, to simulate a racing writer
 	hashUpgradeErr     error
+	listUsersErr       error
 	masterKeyRecord    *store.MasterKeyRecord
 	sessions           map[string]*store.Session
 	vaults             map[string]*store.Vault
@@ -113,7 +114,7 @@ func (m *mockStore) RegisterFirstUser(_ context.Context, email string, passwordH
 func (m *mockStore) GetUserByEmail(_ context.Context, email string) (*store.User, error) {
 	u, ok := m.users[email]
 	if !ok {
-		return nil, fmt.Errorf("user not found")
+		return nil, fmt.Errorf("user not found: %w", sql.ErrNoRows)
 	}
 	cp := *u // a real store returns a copy
 	return &cp, nil
@@ -450,6 +451,9 @@ func (m *mockStore) GetUserEmailByID(_ context.Context, id string) (string, erro
 }
 
 func (m *mockStore) ListUsers(_ context.Context) ([]store.User, error) {
+	if m.listUsersErr != nil {
+		return nil, m.listUsersErr
+	}
 	var users []store.User
 	for _, u := range m.users {
 		users = append(users, *u)
@@ -465,6 +469,19 @@ func (m *mockStore) UpdateUserRole(_ context.Context, userID, role string) error
 		}
 	}
 	return fmt.Errorf("user not found")
+}
+
+func (m *mockStore) SetUserRoleKeepingOwner(ctx context.Context, userID, role string) error {
+	for _, u := range m.users {
+		if u.ID == userID {
+			if n, _ := m.CountAllOwners(ctx); u.Role == "owner" && role != "owner" && n <= 1 {
+				return store.ErrLastOwner
+			}
+			u.Role = role
+			return nil
+		}
+	}
+	return sql.ErrNoRows
 }
 
 func (m *mockStore) UpgradeUserPasswordHash(_ context.Context, expected *store.User, passwordHash, passwordSalt []byte, kdfTime uint32, kdfMemory uint32, kdfThreads uint8, kdfAlgorithm string) (bool, error) {
@@ -512,6 +529,15 @@ func (m *mockStore) DeleteUser(_ context.Context, userID string) error {
 func (m *mockStore) DeleteUserSessions(_ context.Context, userID string) error {
 	for id, sess := range m.sessions {
 		if sess.UserID == userID {
+			delete(m.sessions, id)
+		}
+	}
+	return nil
+}
+
+func (m *mockStore) DeleteSessionsMintedBy(_ context.Context, userID string) error {
+	for id, sess := range m.sessions {
+		if sess.CreatedByActorID == userID && sess.CreatedByActorType == "user" {
 			delete(m.sessions, id)
 		}
 	}
@@ -1060,7 +1086,16 @@ func (m *mockStore) UpdateAgentRole(_ context.Context, agentID, role string) err
 }
 
 func (m *mockStore) CountAllOwners(_ context.Context) (int, error) {
-	return 1, nil
+	n := 0
+	for _, u := range m.users {
+		if u.Role == "owner" {
+			n++
+		}
+	}
+	if n == 0 {
+		n = 1 // tests that seed no users still see the caller as the one owner
+	}
+	return n, nil
 }
 
 func (m *mockStore) ListAgents(_ context.Context, vaultID string) ([]store.Agent, error) {

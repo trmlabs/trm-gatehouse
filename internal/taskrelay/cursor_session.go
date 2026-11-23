@@ -117,6 +117,20 @@ func (m *cursorMinter) token(log *slog.Logger, dir, audience string) string {
 	return call.value
 }
 
+// cached returns the held token while it is still valid; it never mints or waits.
+func (m *cursorMinter) cached(dir, audience string) string {
+	socket, _ := claimSocket(dir)
+	if socket == "" {
+		return ""
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if held, ok := m.tokens[socket+"\x00"+audience]; ok && m.now().Before(held.expires) {
+		return held.value
+	}
+	return ""
+}
+
 func (m *cursorMinter) sawClaims(log *slog.Logger, dir string, sockets int) {
 	m.mu.Lock()
 	if m.claims == nil {

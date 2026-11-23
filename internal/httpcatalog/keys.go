@@ -28,7 +28,9 @@ func (s Secret) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(s.String()))
 
 // Keys caches each key for TTL so the broker reads Vault about once a minute per key; a deleted key is refused (and the refusal cached) from the first read after, and only an unreachable Vault keeps a cached key in use, for up to MaxStale past TTL.
 type Keys struct {
-	Vault    Logical
+	Vault Logical
+	// Sources serves the keys under a listed mount from somewhere other than Vault; nil or an unlisted mount reads Vault.
+	Sources  map[string]KeySource
 	TTL      time.Duration // default and maximum 1 minute
 	MaxStale time.Duration // default 5 minutes
 	Now      func() time.Time
@@ -52,8 +54,8 @@ var ErrKeyUnavailable = errors.New("destination key unavailable")
 
 const maxKeyBytes = 8192
 
-// ErrKeyDeleted means Vault answered with no usable key (secret or version deleted, or field empty); no cached copy outlives it.
-var ErrKeyDeleted = fmt.Errorf("%w: deleted in Vault", ErrKeyUnavailable)
+// ErrKeyDeleted means the source answered with no usable key (secret or version deleted, or field empty); no cached copy outlives it.
+var ErrKeyDeleted = fmt.Errorf("%w: deleted at its source", ErrKeyUnavailable)
 
 // ErrKeyNotHeaderSafe means the key holds a byte outside printable ASCII or exceeds maxKeyBytes; refused like ErrKeyDeleted, but the operator must fix the value.
 var ErrKeyNotHeaderSafe = fmt.Errorf("%w: not header-safe", ErrKeyDeleted)
@@ -140,23 +142,26 @@ func (k *Keys) Invalidate(ref KeyRef) {
 	delete(k.cache, ref)
 }
 
+// KeySource reads one raw key value and its version; it returns ErrKeyUnavailable when there was no answer and ErrKeyDeleted when the source has no usable key, and never puts the value or the source's response into an error.
+type KeySource interface {
+	ReadKey(ctx context.Context, ref KeyRef) (value string, version int, err error)
+}
+
 // read never puts Vault's response or the key into an error; ErrKeyUnavailable means there was no answer.
 func (k *Keys) read(ctx context.Context, ref KeyRef) (Secret, error) {
-	if k.Vault == nil {
-		return Secret{}, ErrKeyUnavailable
-	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	resp, err := k.Vault.ReadWithDataWithContext(ctx, ref.Mount+"/data/"+ref.Path, nil)
+	var value string
+	var version int
+	var err error
+	if src, ok := k.Sources[ref.Mount]; ok && src != nil {
+		value, version, err = src.ReadKey(ctx, ref)
+	} else {
+		value, version, err = k.readVault(ctx, ref)
+	}
 	if err != nil {
-		return Secret{}, ErrKeyUnavailable
+		return Secret{}, err
 	}
-	if resp == nil || resp.Data == nil {
-		return Secret{}, ErrKeyDeleted
-	}
-	data, _ := resp.Data["data"].(map[string]interface{})
-	metadata, _ := resp.Data["metadata"].(map[string]interface{})
-	value, _ := data[ref.Field].(string)
 	if value == "" {
 		return Secret{}, ErrKeyDeleted
 	}
@@ -168,6 +173,23 @@ func (k *Keys) read(ctx context.Context, ref KeyRef) (Secret, error) {
 			return Secret{}, ErrKeyNotHeaderSafe // header-safe printable ASCII only
 		}
 	}
+	return Secret{value: value, Version: version}, nil
+}
+
+func (k *Keys) readVault(ctx context.Context, ref KeyRef) (string, int, error) {
+	if k.Vault == nil {
+		return "", 0, ErrKeyUnavailable
+	}
+	resp, err := k.Vault.ReadWithDataWithContext(ctx, ref.Mount+"/data/"+ref.Path, nil)
+	if err != nil {
+		return "", 0, ErrKeyUnavailable
+	}
+	if resp == nil || resp.Data == nil {
+		return "", 0, ErrKeyDeleted
+	}
+	data, _ := resp.Data["data"].(map[string]interface{})
+	metadata, _ := resp.Data["metadata"].(map[string]interface{})
+	value, _ := data[ref.Field].(string)
 	version := 0
 	switch n := metadata["version"].(type) {
 	case json.Number:
@@ -176,5 +198,5 @@ func (k *Keys) read(ctx context.Context, ref KeyRef) (Secret, error) {
 	case float64:
 		version = int(n)
 	}
-	return Secret{value: value, Version: version}, nil
+	return value, version, nil
 }

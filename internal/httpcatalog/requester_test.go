@@ -55,12 +55,15 @@ func TestRequesterPrefixesNarrowToTheRequester(t *testing.T) {
 	if err != nil || !push.Limited || fmt.Sprint(push.RefPrefixes) != "[refs/heads/factory/ refs/heads/cursor/people/{requester}/]" {
 		t.Fatalf("match: %v %+v", err, push)
 	}
-	for segment, want := range map[string]string{
-		"alice@example.com": "[refs/heads/cursor/people/alice@example.com/ refs/heads/factory/]",
-		"":                  "[refs/heads/factory/]",
+	for segment, tc := range map[string]struct {
+		want string
+		own  int
+	}{
+		"alice@example.com": {"[refs/heads/cursor/people/alice@example.com/ refs/heads/factory/]", 1},
+		"":                  {"[refs/heads/factory/]", 0},
 	} {
-		if got := push.ForRequester(segment); fmt.Sprint(got.RefPrefixes) != want || !got.Limited {
-			t.Errorf("%q: %v", segment, got.RefPrefixes)
+		if got := push.ForRequester(segment); fmt.Sprint(got.RefPrefixes) != tc.want || !got.Limited || got.OwnRefPrefixes != tc.own {
+			t.Errorf("%q: %v own %d", segment, got.RefPrefixes, got.OwnRefPrefixes)
 		}
 	}
 	if fetch, _, err := c.GitMatch("github.com", 443, "POST", "/example-org/example-repo.git/git-upload-pack", "", "people"); err != nil || fetch.Limited || len(fetch.ForRequester("").RefPrefixes) != 0 {
@@ -103,6 +106,7 @@ func TestRequesterPrefixShapes(t *testing.T) {
 		"an Automation pool":     {`["automations"]`, `"poolRefPrefixes":{"automations":["refs/heads/cursor/automations/{requester}/"]}`, true},
 		"two pools apart":        {`["people","automations"]`, `"poolRefPrefixes":{"people":["refs/heads/cursor/people/{requester}/"],"automations":["refs/heads/cursor/automations/{requester}/"]}`, true},
 		"beside a shared prefix": {`["people"]`, `"poolRefPrefixes":{"people":["refs/heads/cursor/people/{requester}/","refs/heads/factory/"]}`, true},
+		"Claude beside Cursor":   {`["people"]`, `"poolRefPrefixes":{"people":["refs/heads/cursor/people/{requester}/","refs/heads/claude/people/{requester}/"]}`, true},
 
 		"not at the end":                 {`["people"]`, `"poolRefPrefixes":{"people":["refs/heads/cursor/{requester}/people/"]}`, false},
 		"without its slash":              {`["people"]`, `"poolRefPrefixes":{"people":["refs/heads/cursor/people/{requester}"]}`, false},
@@ -224,5 +228,23 @@ func TestRequesterPoolIdentities(t *testing.T) {
 	}
 	if err := requesterGrantable(e, "q", Pool{Identity: "workload"}, true); err != nil {
 		t.Error(err)
+	}
+}
+
+// A pool serving Cursor and Claude runners lists a branch prefix per harness; each narrows to the same requester.
+func TestClaudeAndCursorPrefixesNarrowTogether(t *testing.T) {
+	c, err := Parse([]byte(requesterCatalog(`["people"]`, `"poolRefPrefixes":{"people":["refs/heads/cursor/people/{requester}/","refs/heads/claude/people/{requester}/"]}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	push, _, err := c.GitMatch("github.com", 443, "POST", "/example-org/example-repo.git/git-receive-pack", "", "people")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := push.ForRequester("alice@example.com"); fmt.Sprint(got.RefPrefixes) != "[refs/heads/cursor/people/alice@example.com/ refs/heads/claude/people/alice@example.com/]" || got.OwnRefPrefixes != 2 {
+		t.Fatalf("narrowed: %v own %d", got.RefPrefixes, got.OwnRefPrefixes)
+	}
+	if got := push.ForRequester(""); got.OwnRefPrefixes != 0 {
+		t.Fatalf("no segment: own %d", got.OwnRefPrefixes)
 	}
 }

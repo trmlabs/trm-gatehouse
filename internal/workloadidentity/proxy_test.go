@@ -652,3 +652,16 @@ func TestSessionCeiling(t *testing.T) {
 		}
 	}
 }
+
+// A shared proxy's refusal names the pool its profile resolved to, and none of the proxy's own Pod.
+func TestProxyRefusalCarriesThePool(t *testing.T) {
+	t.Parallel()
+	p := setupProxy(t)
+	a := p.a
+	a.NotAfter = time.Now().Add(-time.Second).Unix()
+	_, err := p.r.Attest(p.ctx(t, a), p.rc.token(p.rc.claims()), linkIP)
+	got := brokercore.DenialKnown(err)
+	if brokercore.DenialReason(err) != "deadline" || got == nil || got.Pool != "sandboxes" || got.PodUID != "" || got.PodName != "" || got.Peer != linkIP.String() {
+		t.Fatalf("reason %q known %+v", brokercore.DenialReason(err), got)
+	}
+}

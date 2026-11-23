@@ -17,6 +17,7 @@ import (
 )
 
 func (r *relay) connect(w http.ResponseWriter, req *http.Request) {
+	setupStart := time.Now()
 	if !r.acquire() {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
@@ -50,6 +51,8 @@ func (r *relay) connect(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	defer func() { _ = r.record("connect", "terminal") }()
+	// Wait for the run token before dialing.
+	session := awaitSession(req.Context(), r.log, c.Upstream, r.sessionWait(setupStart))
 	proof, expiry, e := readProof(c.Upstream, r.config.Deadline)
 	if e != nil {
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
@@ -71,7 +74,6 @@ func (r *relay) connect(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "denied", http.StatusForbidden)
 		return
 	}
-	session := awaitSession(req.Context(), r.log, c.Upstream, sessionWait)
 	if session != "" {
 		session = "Gatehouse-Session: " + session + "\r\n"
 	}
@@ -162,33 +164,49 @@ func readSession(log *slog.Logger, c UpstreamConfig) string {
 }
 
 const (
-	// sessionWait is how long a connection waits for a run token that is not
-	// there yet, before it is sent without one: long enough for a mint retried
-	// after its 2 s backoff, shorter than the broker's retry hint.
+	// sessionWait is how long a connection waits for a run token before it is sent without one.
 	sessionWait = 3 * time.Second
 	sessionPoll = 500 * time.Millisecond
+	// sessionReserve is the setup time kept back for the pair check, broker dial and answer after the wait.
+	sessionReserve = 2 * time.Second
 )
 
-// awaitSession is readSession, read again for up to wait while a Cursor pod
-// has no token, so a claim still arriving does not refuse the connection.
+// awaitSession is readSession, read again for up to wait while a Cursor pod has no token.
 func awaitSession(ctx context.Context, log *slog.Logger, c UpstreamConfig, wait time.Duration) string {
-	if session := readSession(log, c); session != "" || c.SessionSocketDir == "" {
-		return session
+	if c.SessionSocketDir == "" {
+		return readSession(log, c)
+	}
+	if wait <= 0 {
+		return cursorTokens.cached(c.SessionSocketDir, c.SessionAudience) // no time left to mint
 	}
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
 	tick := time.NewTicker(sessionPoll)
 	defer tick.Stop()
 	for {
+		res := make(chan string, 1)
+		go func() { res <- readSession(log, c) }()
+		select {
+		case s := <-res:
+			if s != "" {
+				return s
+			}
+		case <-ctx.Done():
+			return ""
+		case <-deadline.C:
+			select {
+			case s := <-res:
+				return s
+			default:
+				return cursorTokens.cached(c.SessionSocketDir, c.SessionAudience) // the wait ran out
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return ""
 		case <-deadline.C:
-			return ""
+			return cursorTokens.cached(c.SessionSocketDir, c.SessionAudience)
 		case <-tick.C:
-			if session := readSession(log, c); session != "" {
-				return session
-			}
 		}
 	}
 }

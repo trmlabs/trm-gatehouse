@@ -84,6 +84,8 @@ func (s *Signed) verifier(cat httpcatalog.Catalog, h httpcatalog.Harness) *runne
 		Audiences: slices.Clone(cfg.Audiences), Algorithms: slices.Clone(cfg.Algorithms),
 		MaxLifetime: time.Duration(cfg.MaxLifetimeSeconds) * time.Second, ClockSkew: skew,
 		SubjectClaim: cfg.SubjectClaim, GroupsClaim: cfg.GroupsClaim, RequiredClaims: maps.Clone(cfg.RequiredClaims),
+		RequiredClaimsAnyOf: cloneClaimSets(cfg.RequiredClaimsAnyOf),
+		RunClaims:           slices.Clone(cfg.RunClaims), ActorClaim: cfg.ActorClaim,
 		KeyMaxAge: time.Duration(cfg.KeyMaxAgeSeconds) * time.Second, RefreshBackoff: time.Duration(cfg.RefreshBackoffSeconds) * time.Second,
 	}, s.Client, s.Now)
 	s.verifiers[h.Name] = cachedVerifier{cfg, v}
@@ -120,7 +122,7 @@ func (s *Signed) verifyIssuer(ctx context.Context, token, iss string) (Session, 
 	if want := a.SignedToken.Groups; len(want) > 0 && !slices.ContainsFunc(want, func(g string) bool { return slices.Contains(id.Groups, g) }) {
 		return Session{}, brokercore.DeniedKey(ReasonGroupMissing, a.ID)
 	}
-	return Session{Automation: a.ID, Pool: pool, Expires: id.Expires, Source: authorize.SourceSignedToken}, nil
+	return Session{Automation: a.ID, Pool: pool, Expires: id.Expires, Source: authorize.SourceSignedToken, Run: id.Run, Actor: id.Actor}, nil
 }
 
 // SignedByIssuer sends a token to Signed when a signed-token harness is declared for its issuer and to Fallback otherwise; a nil Fallback refuses the rest as malformed, as a token no verifier reads always was. It leaves every other verifier's behavior as it was.
@@ -145,4 +147,12 @@ func (b SignedByIssuer) Verify(ctx context.Context, token string) (Session, erro
 		return Session{}, brokercore.Denied(ReasonMalformed)
 	}
 	return b.Fallback.Verify(ctx, token)
+}
+
+func cloneClaimSets(sets []map[string]string) []map[string]string {
+	out := make([]map[string]string, len(sets))
+	for i, set := range sets {
+		out[i] = maps.Clone(set)
+	}
+	return out
 }

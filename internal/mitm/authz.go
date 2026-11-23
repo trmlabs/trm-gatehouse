@@ -51,9 +51,10 @@ func (p *Proxy) requester(ctx context.Context, scope *brokercore.ProxyScope, poo
 		verifier = a.Runner
 	}
 	who, refusal := authorize.Resolve(ctx, pool, sessionToken(ctx), claimsOf(scope), verifier, a.Sessions)
-	event.TokenSHA256, event.RequesterKind = who.TokenSHA256, who.Kind
+	event.TokenSHA256, event.TokenID, event.RequesterKind = who.TokenSHA256, who.TokenID, who.Kind
 	event.Source, event.Automation, event.AutomationName, event.AutomationOwner = who.Source, who.Automation, who.AutomationName, who.AutomationOwner
 	event.Run, event.ParentRun = who.Run, who.ParentRun
+	event.User, event.AgentIdentity = who.Identities()
 	switch refusal {
 	case "":
 		event.Requester = who.Audited()
@@ -65,8 +66,8 @@ func (p *Proxy) requester(ctx context.Context, scope *brokercore.ProxyScope, poo
 
 // claimsOf maps what the broker learned about the workload at admission into authorize.Claims.
 func claimsOf(scope *brokercore.ProxyScope) authorize.Claims {
-	return authorize.Claims{Pod: scope.WorkloadID, ClaimedRun: scope.ClaimedRun, AttestedRequester: scope.AttestedRequester, TokenAgent: tokenAgent(scope),
-		TokenSource: scope.TokenSource, TokenOwner: scope.TokenOwner, PodRef: scope.Pod, NotAfter: scope.NotAfter}
+	return authorize.Claims{Pod: scope.WorkloadID, ClaimedRun: scope.ClaimedRun, ClaimedAccount: scope.ClaimedAccount, AttestedRequester: scope.AttestedRequester, TokenAgent: tokenAgent(scope),
+		TokenSource: scope.TokenSource, TokenOwner: scope.TokenOwner, TokenRun: scope.TokenRun, TokenActor: scope.TokenActor, PodRef: scope.Pod, NotAfter: scope.NotAfter}
 }
 
 // attribute names the run behind a refusal that comes before any entry is authorized, from its verified run token.
@@ -81,8 +82,12 @@ func (p *Proxy) attribute(ctx context.Context, scope *brokercore.ProxyScope, eve
 	if a.Runner != nil {
 		verifier = a.Runner
 	}
-	who := authorize.Attribute(ctx, pool, sessionToken(ctx), authorize.Claims{TokenAgent: tokenAgent(scope), TokenSource: scope.TokenSource}, verifier)
+	who := authorize.Attribute(ctx, pool, sessionToken(ctx), authorize.Claims{TokenAgent: tokenAgent(scope), TokenSource: scope.TokenSource, TokenRun: scope.TokenRun, TokenActor: scope.TokenActor, TokenOwner: scope.TokenOwner}, verifier)
 	event.Source, event.Automation, event.AutomationName, event.AutomationOwner = who.Source, who.Automation, who.AutomationName, who.AutomationOwner
+	if who.Run != "" {
+		event.Run, event.Requester = who.Run, who.RunPerson
+	}
+	event.User, event.AgentIdentity = who.RunPerson, who.Automation
 }
 
 // withWriteGrant returns err, or ErrAutomationReadOnly when the request needs a write grant the requester lacks.

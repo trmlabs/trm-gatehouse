@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 
@@ -17,6 +18,28 @@ import (
 type Logical interface {
 	ReadWithDataWithContext(ctx context.Context, path string, data map[string][]string) (*vaultapi.Secret, error)
 	WriteWithContext(ctx context.Context, path string, data map[string]interface{}) (*vaultapi.Secret, error)
+}
+
+// ErrUnusable marks an audit key or signer answer that retrying cannot fix: a refusal, a missing key or a malformed one.
+var ErrUnusable = errors.New("audit key unusable")
+
+type unusable struct{ msg string }
+
+func (u unusable) Error() string        { return u.msg }
+func (u unusable) Is(target error) bool { return target == ErrUnusable }
+
+// vaultFailure keeps only the status of a Vault answer, never its body.
+func vaultFailure(msg string, err error) error {
+	var answered *vaultapi.ResponseError
+	if !errors.As(err, &answered) {
+		return errors.New(msg)
+	}
+	msg = fmt.Sprintf("%s: Vault answered %d", msg, answered.StatusCode)
+	switch answered.StatusCode {
+	case http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound:
+		return unusable{msg}
+	}
+	return errors.New(msg)
 }
 
 // KVKeys reads the HMAC key from a KV v2 secret; each KV version is a key version. Field holds at least 32 random bytes as standard base64.
@@ -44,28 +67,36 @@ func (k KVKeys) Version(ctx context.Context, version int) ([]byte, error) {
 // read never includes Vault's response or the key in an error.
 func (k KVKeys) read(ctx context.Context, version int) (Key, error) {
 	if k.Vault == nil || !vaultPath(k.Mount) || !vaultPath(k.Path) || k.Field == "" {
-		return Key{}, errors.New("audit key location is not configured")
+		return Key{}, unusable{"audit key location is not configured"}
 	}
 	var query map[string][]string
 	if version > 0 {
 		query = map[string][]string{"version": {strconv.Itoa(version)}}
 	}
 	secret, err := k.Vault.ReadWithDataWithContext(ctx, k.Mount+"/data/"+k.Path, query)
-	if err != nil || secret == nil || secret.Data == nil {
-		return Key{}, errors.New("audit key read failed")
+	if err != nil {
+		return Key{}, vaultFailure("audit key read failed", err)
+	}
+	// Vault answers a missing KV path with 404 and no error, so nil means not found.
+	if secret == nil || secret.Data == nil {
+		return Key{}, unusable{"audit key not found"}
 	}
 	data, _ := secret.Data["data"].(map[string]interface{})
 	metadata, _ := secret.Data["metadata"].(map[string]interface{})
 	encoded, _ := data[k.Field].(string)
 	got, err := jsonInt(metadata["version"])
 	if err != nil || encoded == "" || (version > 0 && got != version) {
-		return Key{}, errors.New("audit key response incomplete")
+		return Key{}, unusable{"audit key response incomplete"}
 	}
 	raw, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		return Key{}, errors.New("audit key is not base64")
+		return Key{}, unusable{"audit key is not base64"}
 	}
-	return NewKey(got, raw)
+	key, err := NewKey(got, raw)
+	if err != nil {
+		return Key{}, unusable{err.Error()}
+	}
+	return key, nil
 }
 
 // TransitSigner signs checkpoints with an ed25519 Transit key.
@@ -96,11 +127,14 @@ func (t TransitSigner) PublicKeys(ctx context.Context) (map[int]ed25519.PublicKe
 		return nil, errors.New("audit signer is not configured")
 	}
 	secret, err := t.Vault.ReadWithDataWithContext(ctx, t.Mount+"/keys/"+t.Key, nil)
-	if err != nil || secret == nil {
-		return nil, errors.New("audit public key read failed")
+	if err != nil {
+		return nil, vaultFailure("audit public key read failed", err)
+	}
+	if secret == nil {
+		return nil, unusable{"audit public key not found"}
 	}
 	if kind, _ := secret.Data["type"].(string); kind != "ed25519" {
-		return nil, errors.New("audit signing key must be ed25519")
+		return nil, unusable{"audit signing key must be ed25519"}
 	}
 	versions, _ := secret.Data["keys"].(map[string]interface{})
 	out := map[int]ed25519.PublicKey{}

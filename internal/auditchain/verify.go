@@ -302,6 +302,12 @@ func (v Verifier) verifyChain(k chainKey, rows []Row, keys map[int][]byte) ([]Fi
 			add(FindingEdit, row.Seq)
 		case row.MACVersion < 15 && row.v15Only():
 			add(FindingEdit, row.Seq)
+		case row.MACVersion < 16 && row.v16Only():
+			add(FindingEdit, row.Seq)
+		case row.MACVersion < 17 && row.v17Only():
+			add(FindingEdit, row.Seq)
+		case row.MACVersion < 18 && row.v18Only():
+			add(FindingEdit, row.Seq)
 		case prev != nil && row.MACVersion < prev.MACVersion:
 			// A chain never steps down to a weaker MAC.
 			add(FindingEdit, row.Seq)

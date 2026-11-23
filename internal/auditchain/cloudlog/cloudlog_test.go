@@ -135,7 +135,8 @@ func TestRetriesOn429And5xxWithTheSameRows(t *testing.T) {
 	}))
 	defer srv.Close()
 	var logs bytes.Buffer
-	s := newSink(t, srv.URL, &logs, nil)
+	// A long flush tick keeps both rows in one batch.
+	s := newSink(t, srv.URL, &logs, func(o *Options) { o.FlushEvery = time.Hour; o.Batch = 1000 })
 	_, _ = s.Write([]byte(row(1, "")))
 	_, _ = s.Write([]byte(row(2, "")))
 	closeSink(t, s)
@@ -198,7 +199,8 @@ func TestPartialSuccessKeepsTheRestOfTheBatchAndCountsRejectedRows(t *testing.T)
 	}))
 	defer srv.Close()
 	var logs bytes.Buffer
-	s := newSink(t, srv.URL, &logs, nil)
+	// A long flush tick keeps all three rows in one batch.
+	s := newSink(t, srv.URL, &logs, func(o *Options) { o.FlushEvery = time.Hour; o.Batch = 1000 })
 	for i := 1; i <= 3; i++ {
 		_, _ = s.Write([]byte(row(i, secretMarker)))
 	}

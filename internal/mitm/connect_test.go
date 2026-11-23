@@ -2,7 +2,11 @@ package mitm
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/Infisical/agent-vault/internal/brokercore"
 )
 
 func TestIsLoopbackPeer(t *testing.T) {
@@ -25,5 +29,20 @@ func TestIsLoopbackPeer(t *testing.T) {
 		if got := isLoopbackPeer(r); got != tc.want {
 			t.Errorf("isLoopbackPeer(%q) = %v, want %v", tc.remote, got, tc.want)
 		}
+	}
+}
+
+// A session check the broker could not complete answers 503 with Retry-After, never a credential challenge.
+func TestWriteAuthErrorUnavailableIsRetryable(t *testing.T) {
+	p := &Proxy{identityRetry: 7 * time.Second}
+	rec := httptest.NewRecorder()
+	p.writeAuthError(rec, brokercore.Unavailable("store_unavailable"))
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "7" || rec.Header().Get("Proxy-Authenticate") != "" {
+		t.Fatalf("unavailable check: %d %v", rec.Code, rec.Header())
+	}
+	rec = httptest.NewRecorder()
+	p.writeAuthError(rec, brokercore.ErrInvalidSession)
+	if rec.Code != http.StatusProxyAuthRequired {
+		t.Fatalf("invalid session: %d", rec.Code)
 	}
 }

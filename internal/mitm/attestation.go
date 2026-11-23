@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Infisical/agent-vault/internal/agenttoken"
+	"github.com/Infisical/agent-vault/internal/authorize"
 	"github.com/Infisical/agent-vault/internal/brokercore"
 )
 
@@ -129,7 +130,7 @@ func (p *Proxy) resolveScope(ctx context.Context, token, hint string, peer netip
 	}
 	// Each listener admits only the identity kinds it was opened for; a scope of another kind is refused.
 	kinds := connKinds(ctx)
-	if !brokercore.KindAdmitted(kinds, scope.IdentityKind) || (scope.IdentityKind == brokercore.KindStaticToken && !onlyStaticToken(kinds)) {
+	if !listenerAdmits(kinds, scope) {
 		p.logRefusal("listener_kind", nil)
 		return nil, brokercore.Denied("listener_kind")
 	}
@@ -154,7 +155,7 @@ func connKinds(ctx context.Context) []string {
 }
 
 func (p *Proxy) resolveAnyScope(ctx context.Context, token, hint string, peer netip.Addr, peerErr error, recheck bool) (*brokercore.ProxyScope, error) {
-	if onlyStaticToken(connKinds(ctx)) {
+	if tokenListener(connKinds(ctx)) {
 		return p.resolveAgentToken(ctx, token, hint, peer, recheck)
 	}
 	if p.attestor == nil {
@@ -174,6 +175,9 @@ func (p *Proxy) resolveAnyScope(ctx context.Context, token, hint string, peer ne
 		reason := brokercore.DenialReason(err)
 		p.logRefusal(reason, brokercore.DenialKey(err))
 		if reason == "" {
+			if known := brokercore.DenialKnown(err); known != nil {
+				return nil, brokercore.WithDenialContext(brokercore.ErrInvalidSession, *known)
+			}
 			return nil, brokercore.ErrInvalidSession
 		}
 		// The refusal itself, so its kid and peer reach the audit row.
@@ -190,9 +194,25 @@ func onlyStaticToken(kinds []string) bool {
 	return len(kinds) == 1 && kinds[0] == brokercore.KindStaticToken
 }
 
+func onlySignedToken(kinds []string) bool {
+	return len(kinds) == 1 && kinds[0] == brokercore.KindSignedToken
+}
+
+// tokenListener reports whether the listener reads agent tokens only.
+func tokenListener(kinds []string) bool { return onlyStaticToken(kinds) || onlySignedToken(kinds) }
+
+// listenerAdmits reports whether the listener may serve the scope.
+func listenerAdmits(kinds []string, scope *brokercore.ProxyScope) bool {
+	if scope.IdentityKind == brokercore.KindStaticToken {
+		return onlyStaticToken(kinds) || (onlySignedToken(kinds) && scope.TokenSource == authorize.SourceSignedToken)
+	}
+	return brokercore.KindAdmitted(kinds, scope.IdentityKind)
+}
+
 const (
 	reasonAgentRemoved = "agent_removed"
 	reasonNoVerifier   = "token_unverifiable"
+	reasonListenerKind = "listener_kind"
 )
 
 // resolveAgentToken admits a static agent token on the static-token listener, rechecked on every tunnel request; a vault hint is refused.
@@ -222,6 +242,9 @@ func (p *Proxy) resolveAgentToken(ctx context.Context, token, hint string, peer 
 	if err != nil {
 		return refuse(err)
 	}
+	if onlySignedToken(connKinds(ctx)) && session.Source != authorize.SourceSignedToken {
+		return refuse(brokercore.Denied(reasonListenerKind))
+	}
 	if !session.Expires.IsZero() && !time.Now().Before(session.Expires) {
 		return refuse(brokercore.DeniedKey(agenttoken.ReasonExpired, session.Automation))
 	}
@@ -231,6 +254,8 @@ func (p *Proxy) resolveAgentToken(ctx context.Context, token, hint string, peer 
 		Pool:         session.Pool,
 		TokenSource:  session.Source,
 		TokenOwner:   session.Owner,
+		TokenRun:     session.Run,
+		TokenActor:   session.Actor,
 		IdentityKind: brokercore.KindStaticToken,
 		NotAfter:     session.Expires,
 	}, nil

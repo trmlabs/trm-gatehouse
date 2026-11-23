@@ -95,5 +95,8 @@ func TestAuthorizeModel(t *testing.T) {
 		if c.token == "alice" && c.pool == "claude" && (event.Requester != "sso|alice" || event.RequesterOID != "oid-sso|alice" || event.TokenSHA256 != "aa" || event.Decision != "entitled" || event.RequesterDepartment != "Engineering Ops") {
 			t.Errorf("%s: audit fields %+v", c.name, event)
 		}
+		if c.token == "alice" && c.pool == "claude" && (event.User != "sso|alice" || event.AgentIdentity != "") {
+			t.Errorf("%s: user %q agent %q", c.name, event.User, event.AgentIdentity)
+		}
 	}
 }

@@ -25,7 +25,7 @@ func (a *Auth0Tokens) automatedAuthLogin(ctx context.Context, e *Entry) (Browser
 	b := e.BrowserSession
 	s := b.AutomatedAuth
 	if a.AutomatedAuth == nil || s == nil || s.OrgID == "" {
-		return BrowserToken{}, ErrBrowserLogin
+		return BrowserToken{}, loginFailed(StageConfig, 0)
 	}
 	values := map[string]string{}
 	for name, ref := range map[string]KeyRef{
@@ -33,7 +33,7 @@ func (a *Auth0Tokens) automatedAuthLogin(ctx context.Context, e *Entry) (Browser
 	} {
 		secret, err := a.Keys.Get(ctx, ref)
 		if err != nil || secret.Value() == "" {
-			return BrowserToken{}, ErrBrowserLogin
+			return BrowserToken{}, loginFailed(StageVault, 0)
 		}
 		values[name] = secret.Value()
 	}
@@ -44,7 +44,7 @@ func (a *Auth0Tokens) automatedAuthLogin(ctx context.Context, e *Entry) (Browser
 	defer clear(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.URL+"/v1/auth/login", bytes.NewReader(body))
 	if err != nil {
-		return BrowserToken{}, ErrBrowserLogin
+		return BrowserToken{}, loginFailed(StageRequest, 0)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	// An idle connection would keep the answer, refresh token included, in its read buffer.
@@ -54,15 +54,20 @@ func (a *Auth0Tokens) automatedAuthLogin(ctx context.Context, e *Entry) (Browser
 	issued := a.now()
 	resp, err := client.Do(req)
 	if err != nil {
-		return BrowserToken{}, ErrBrowserLogin
+		return BrowserToken{}, loginFailed(transportStage(err), 0)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return BrowserToken{}, loginFailed(StageStatus, resp.StatusCode)
+	}
 	buf := make([]byte, maxAutomatedAuthResponse+1)
 	defer clear(buf)
 	n, err := io.ReadFull(resp.Body, buf)
-	if (err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF)) || n > maxAutomatedAuthResponse ||
-		resp.StatusCode != http.StatusOK {
-		return BrowserToken{}, ErrBrowserLogin
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return BrowserToken{}, loginFailed(transportStage(err), resp.StatusCode)
+	}
+	if n > maxAutomatedAuthResponse {
+		return BrowserToken{}, loginFailed(StageTooLarge, resp.StatusCode)
 	}
 	// Only top-level fields are read; the browser seed repeats both tokens and is never parsed.
 	var out struct {
@@ -77,12 +82,21 @@ func (a *Auth0Tokens) automatedAuthLogin(ctx context.Context, e *Entry) (Browser
 		out.RefreshToken = ""
 	}
 	if err != nil || out.AccessToken == "" {
-		return BrowserToken{}, ErrBrowserLogin
+		return BrowserToken{}, loginFailed(StageDecode, resp.StatusCode)
 	}
 	access, err := accessTokenClaims(out.AccessToken)
+	if err != nil || access.Sub == "" {
+		return BrowserToken{}, loginFailed(StageDecode, resp.StatusCode)
+	}
 	// The token must carry the entry's organization and audience; a token for any other is refused.
-	if err != nil || access.Sub == "" || access.OrgID != s.OrgID || !access.hasAudience(b.Auth0.Audience) || access.Exp <= 0 {
-		return BrowserToken{}, ErrBrowserLogin
+	if access.OrgID != s.OrgID {
+		return BrowserToken{}, loginFailed(StageOrg, resp.StatusCode)
+	}
+	if !access.hasAudience(b.Auth0.Audience) {
+		return BrowserToken{}, loginFailed(StageAudience, resp.StatusCode)
+	}
+	if access.Exp <= 0 {
+		return BrowserToken{}, loginFailed(StageExpiry, resp.StatusCode)
 	}
 	expires := time.Unix(access.Exp, 0)
 	if t, err := time.Parse(time.RFC3339, out.ExpiresAt); err == nil && t.Before(expires) {
@@ -90,7 +104,7 @@ func (a *Auth0Tokens) automatedAuthLogin(ctx context.Context, e *Entry) (Browser
 	}
 	life := expires.Sub(issued)
 	if life < 2*time.Minute {
-		return BrowserToken{}, ErrBrowserLogin
+		return BrowserToken{}, loginFailed(StageExpiry, resp.StatusCode)
 	}
 	// The seed needs sub and org_id, taken from the access token because password sign-in returns no idToken; one, when present, must name the same user and organization.
 	claims := map[string]any{"sub": access.Sub, "org_id": access.OrgID}
@@ -99,8 +113,11 @@ func (a *Auth0Tokens) automatedAuthLogin(ctx context.Context, e *Entry) (Browser
 	}
 	if out.IDToken != "" {
 		id, err := idTokenClaims(out.IDToken)
-		if err != nil || id["sub"] != access.Sub || id["org_id"] != s.OrgID {
-			return BrowserToken{}, ErrBrowserLogin
+		if err != nil || id["sub"] != access.Sub {
+			return BrowserToken{}, loginFailed(StageIDToken, resp.StatusCode)
+		}
+		if id["org_id"] != s.OrgID {
+			return BrowserToken{}, loginFailed(StageOrg, resp.StatusCode)
 		}
 		claims = id
 	}

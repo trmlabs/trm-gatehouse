@@ -76,6 +76,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		resp["base_url"] = s.BaseURL()
 	}
 
+	resp["oidc_sign_in"] = s.personSignIn != nil
+	resp["password_sign_in"] = !s.passwordsOff
+
 	// Read all settings in one query instead of two separate reads.
 	if settings, err := s.store.GetAllSettings(r.Context()); err == nil {
 		if raw, ok := settings[settingAllowedDomains]; ok {

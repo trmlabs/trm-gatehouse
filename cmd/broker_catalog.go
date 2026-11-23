@@ -73,7 +73,7 @@ func validateBrokerCatalog(data []byte, suffixes []string, requirePools bool, w 
 		kinds[kind]++
 	}
 	var summary []string
-	for _, kind := range []string{"postgres", "http", "git", "github-api", "gcp"} {
+	for _, kind := range []string{"postgres", "http", "git", "github-api", "gcp", "artifactory"} {
 		if kinds[kind] > 0 {
 			summary = append(summary, fmt.Sprintf("%s=%d", kind, kinds[kind]))
 		}

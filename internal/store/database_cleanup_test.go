@@ -92,7 +92,7 @@ func checkDatabaseCleanupJournal(t *testing.T, s *SQLStore) {
 func checkOwnerExpiresByDatabaseClock(t *testing.T, s *SQLStore) {
 	t.Helper()
 	ctx := context.Background()
-	if err := s.ClaimDatabaseCleanupOwner(ctx, "short", 300*time.Millisecond); err != nil {
+	if err := s.ClaimDatabaseCleanupOwner(ctx, "short", time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.AddDatabaseCleanup(ctx, "short", DatabaseCleanup{Accessor: "short-accessor", Binding: "b"}); err != nil {
@@ -101,7 +101,18 @@ func checkOwnerExpiresByDatabaseClock(t *testing.T, s *SQLStore) {
 	if err := s.CheckDatabaseCleanupOwner(ctx, "short"); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(600 * time.Millisecond)
+	// The stored expiry is one TTL ahead of the database clock, in milliseconds.
+	var ahead int64
+	if err := s.db.QueryRow("SELECT expires_ms - " + s.dbNowMs() + " FROM database_cleanup_replica WHERE owner = 'short'").Scan(&ahead); err != nil {
+		t.Fatal(err)
+	}
+	if ahead < 55000 || ahead > 61000 {
+		t.Fatalf("stored expiry is %d ms ahead of database time, want about 60000", ahead)
+	}
+	// Move the expiry into the past instead of sleeping.
+	if _, err := s.db.Exec("UPDATE database_cleanup_replica SET expires_ms = 1 WHERE owner = 'short'"); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.CheckDatabaseCleanupOwner(ctx, "short"); !errors.Is(err, ErrDatabaseCleanupOwnershipLost) {
 		t.Fatalf("expired owner still live: %v", err)
 	}
@@ -615,11 +626,11 @@ func checkSettledUnknownIssuance(t *testing.T, s *SQLStore) {
 			t.Fatal(err)
 		}
 	}
-	add("expiring", "database", "reader", 300*time.Millisecond)
+	add("expiring", "database", "reader", time.Hour)
 	add("revoked", "database", "reader", time.Hour)
 	add("held", "database", "reader", time.Hour)
-	add("legacy", "", "", 300*time.Millisecond)
-	add("known", "database", "reader", 300*time.Millisecond)
+	add("legacy", "", "", time.Hour)
+	add("known", "database", "reader", time.Hour)
 	if err := s.SetDatabaseCleanupLease(ctx, "owner-a", "known", "database/creds/reader/1"); err != nil {
 		t.Fatal(err)
 	}
@@ -653,7 +664,27 @@ func checkSettledUnknownIssuance(t *testing.T, s *SQLStore) {
 	if got := settled("owner-b", 0); len(got) != 0 {
 		t.Fatalf("another owner's records settled: %v", got)
 	}
-	time.Sleep(400 * time.Millisecond)
+	// Rewrite the expiry instead of sleeping past a short TTL.
+	expire := func(accessor string) {
+		t.Helper()
+		if _, err := s.db.Exec(s.dialect.Rebind("UPDATE database_cleanup SET token_expires_ms = 1, token_revoked_ms = CASE WHEN token_revoked_ms > 0 THEN 1 ELSE 0 END WHERE accessor = ?"), accessor); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The stored expiry is the TTL ahead of the database clock.
+	ahead := func(accessor string) int64 {
+		t.Helper()
+		var ms int64
+		if err := s.db.QueryRow(s.dialect.Rebind("SELECT token_expires_ms - "+s.dbNowMs()+" FROM database_cleanup WHERE accessor = ?"), accessor).Scan(&ms); err != nil {
+			t.Fatal(err)
+		}
+		return ms
+	}
+	if got := ahead("expiring"); got < 3500000 || got > 3601000 {
+		t.Fatalf("expiring token expires %d ms ahead, want about one hour", got)
+	}
+	expire("expiring")
+	expire("revoked")
 	if got := settled("owner-a", 50*time.Millisecond); fmt.Sprint(got) != "[expiring revoked]" {
 		t.Fatalf("settled after expiry %v, want the expired and revoked tokens", got)
 	}
@@ -673,10 +704,10 @@ func checkSettledUnknownIssuance(t *testing.T, s *SQLStore) {
 		t.Fatalf("a confirmed record still settled: %v", got)
 	}
 	// An older build's record takes a path and an expiry once, only from its owner.
-	if err := s.AdoptDatabaseCleanup(ctx, "owner-b", "legacy", "database", "reader", 300*time.Millisecond); err == nil {
+	if err := s.AdoptDatabaseCleanup(ctx, "owner-b", "legacy", "database", "reader", time.Hour); err == nil {
 		t.Fatal("another replica adopted this replica's record")
 	}
-	if err := s.AdoptDatabaseCleanup(ctx, "owner-a", "legacy", "database", "reader", 300*time.Millisecond); err != nil {
+	if err := s.AdoptDatabaseCleanup(ctx, "owner-a", "legacy", "database", "reader", time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.AdoptDatabaseCleanup(ctx, "owner-a", "legacy", "database", "writer", time.Millisecond); err == nil {
@@ -685,7 +716,10 @@ func checkSettledUnknownIssuance(t *testing.T, s *SQLStore) {
 	if got := settled("owner-a", 50*time.Millisecond); fmt.Sprint(got) != "[expiring]" {
 		t.Fatalf("adopted record settled before its expiry: %v", got)
 	}
-	time.Sleep(400 * time.Millisecond)
+	if got := ahead("legacy"); got < 3500000 || got > 3601000 {
+		t.Fatalf("adopted token expires %d ms ahead, want about one hour", got)
+	}
+	expire("legacy")
 	if got := settled("owner-a", 50*time.Millisecond); fmt.Sprint(got) != "[expiring legacy]" {
 		t.Fatalf("adopted record not settled after its expiry: %v", got)
 	}

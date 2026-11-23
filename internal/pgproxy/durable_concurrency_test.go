@@ -92,7 +92,7 @@ func TestDurableLeaseUnrelatedCleanupDoesNotDelayRenewal(t *testing.T) {
 func TestDurableLeaseCloseHonorsDeadlineWhileIssuanceLockHeld(t *testing.T) {
 	client, st, _ := durableFixture(t)
 	m := newDurableForTest(t, client, st)
-	m.mu.Lock()
+	_ = m.gate.lock(context.Background())
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
 	closed := make(chan error, 1)
@@ -105,7 +105,7 @@ func TestDurableLeaseCloseHonorsDeadlineWhileIssuanceLockHeld(t *testing.T) {
 	case <-time.After(250 * time.Millisecond):
 		t.Error("close ignored deadline waiting for issuance")
 	}
-	m.mu.Unlock()
+	m.gate.unlock()
 }
 
 func TestDurableLeaseRevokeTimeoutRetiresSessionAndQuarantinesBinding(t *testing.T) {
@@ -119,11 +119,11 @@ func TestDurableLeaseRevokeTimeoutRetiresSessionAndQuarantinesBinding(t *testing
 	f.mu.Lock()
 	f.failRevoke = true
 	f.mu.Unlock()
-	m.mu.Lock()
+	_ = m.gate.lock(context.Background())
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	err = m.Revoke(ctx, lease.ID)
 	cancel()
-	m.mu.Unlock()
+	m.gate.unlock()
 	if err != context.DeadlineExceeded {
 		t.Fatalf("expected cleanup deadline, got %v", err)
 	}

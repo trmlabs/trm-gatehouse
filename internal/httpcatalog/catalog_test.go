@@ -360,3 +360,65 @@ func TestBasicUserRefusedOnBrowserAndGoogleEntries(t *testing.T) {
 		t.Fatalf("control gcp entry: %v", err)
 	}
 }
+
+func TestExpiresMustBeAnRFC3339TimeOnHeaderEntries(t *testing.T) {
+	for _, bad := range []string{"tomorrow", "2026-12-31", "2026-13-01T00:00:00Z", "0001-01-01T00:00:00Z", "12/31/2026"} {
+		if _, err := Parse([]byte(entryWith(`,"expires":"` + bad + `"`))); err == nil {
+			t.Errorf("expires %q accepted", bad)
+		}
+		if _, dropped, err := ParseTolerant([]byte(entryWith(`,"expires":"` + bad + `"`))); err != nil || len(dropped) != 1 || dropped[0].Kind != "entry" {
+			t.Errorf("tolerant load of expires %q: dropped %+v, err %v", bad, dropped, err)
+		}
+	}
+	for _, ok := range []string{"2026-12-31T00:00:00Z", "2026-12-31T05:30:00+05:30"} {
+		if _, err := Parse([]byte(entryWith(`,"expires":"` + ok + `"`))); err != nil {
+			t.Errorf("expires %q: %v", ok, err)
+		}
+	}
+	if _, err := Parse([]byte(`{"entries":[{"name":"db","host":"db.example.com","kind":"postgres","pools":["pool-a"],"expires":"2026-12-31T00:00:00Z"}]}`)); err == nil {
+		t.Error("expires accepted on a database entry")
+	}
+}
+
+func TestMatchRefusesAnEntryAtOrPastItsExpiry(t *testing.T) {
+	c, err := Parse([]byte(entryWith(`,"expires":"2026-12-31T00:00:00Z"`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var at time.Time
+	entryClock = func() time.Time { return at }
+	t.Cleanup(func() { entryClock = time.Now })
+	for _, tc := range []struct {
+		now  string
+		want error
+	}{
+		{"2026-12-30T23:59:59Z", nil},
+		{"2026-12-31T00:00:00Z", ErrExpired},
+		{"2027-06-01T00:00:00Z", ErrExpired},
+	} {
+		at, _ = time.Parse(time.RFC3339, tc.now)
+		e, err := c.Match("serpapi.com", 443, "GET", "/search", "pool-a")
+		if !errors.Is(err, tc.want) || e == nil {
+			t.Errorf("%s: %v", tc.now, err)
+		}
+		_, wrongMethod := c.Match("serpapi.com", 443, "DELETE", "/search", "pool-a")
+		if (tc.want != nil) != errors.Is(wrongMethod, ErrExpired) {
+			t.Errorf("%s: wrong method gave %v", tc.now, wrongMethod)
+		}
+		if _, other := c.Match("serpapi.com", 443, "GET", "/search", "pool-b"); !errors.Is(other, ErrPool) {
+			t.Errorf("%s: a pool without the grant gave %v", tc.now, other)
+		}
+	}
+}
+
+func TestMatchNeverExpiresAnEntryWithoutExpires(t *testing.T) {
+	c, err := Parse([]byte(`{"entries":[` + validEntry + `]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entryClock = func() time.Time { return time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC) }
+	t.Cleanup(func() { entryClock = time.Now })
+	if _, err := c.Match("serpapi.com", 443, "GET", "/search", "pool-a"); err != nil {
+		t.Fatal(err)
+	}
+}

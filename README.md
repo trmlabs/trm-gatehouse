@@ -4,7 +4,7 @@
 
 <h1 align="center">Gatehouse</h1>
 
-<p align="center"><strong>A credential proxy for AI agents. The agent holds a placeholder; Gatehouse adds the real credential on the way out.</strong></p>
+<p align="center"><strong>A credential proxy. Agents, scripts and CI jobs never hold the real credential.</strong></p>
 
 <p align="center">
   <a href="#try-it-in-5-minutes">Try it</a> ·
@@ -37,6 +37,19 @@ allow is refused.
 > licensed. Its contributors built the proxy this project starts from, and we
 > offer generic fixes back. Gatehouse is maintained by TRM Labs. It is not an
 > Infisical product, and Infisical has not reviewed or endorsed it.
+
+## Is Gatehouse right for you?
+
+Use it when a program that acts on its own, such as an AI coding agent, an
+automation or a CI job, needs to reach a database, a web API, a GitHub
+repository or a Cloud Storage prefix, and you do not want it to hold the
+password or key. It fits best when the destinations are known in advance and a
+reviewer can approve each one.
+
+It is not a fit when the program needs to read the secret itself, for example
+to sign something locally, or when it must reach arbitrary destinations that
+no one has reviewed. It also adds one hop to every request, and it is
+pre-release (see Status below).
 
 ## Status
 
@@ -231,7 +244,9 @@ Start with the [developer guide](docs/gatehouse/developer-guide.md), then the
 | [HTTP API keys](docs/gatehouse/http-header-adapter.md) | Keys behind placeholders |
 | [GitHub](docs/gatehouse/git-adapter.md) | Clone, push and pull requests with GitHub App tokens |
 | [Google Cloud](docs/gatehouse/gcp-tokens.md) | Narrowed tokens for Cloud Storage and BigQuery |
+| [Artifactory](docs/gatehouse/artifactory.md) | Read-only package installs with a short-lived token |
 | [Browser sign-in](docs/gatehouse/browser-session.md) | Web apps signed in as a service account |
+| [People sign-in](docs/gatehouse/person-sign-in.md) | Web app sign-in through an OpenID Connect provider, and turning local passwords off |
 | [Signed audit](docs/gatehouse/signed-audit.md) | The audit chain, checkpoints and verification |
 | [Task relay](examples/credential-proxy/task-relay/README.md) | Sandboxes that hold no identity token |
 | [Workload identity](examples/credential-proxy/kubernetes/README.md) | Kubernetes identity setup and fixtures |

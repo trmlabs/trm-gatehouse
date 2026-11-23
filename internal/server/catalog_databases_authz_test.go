@@ -247,6 +247,12 @@ func TestCatalogDatabaseResolverRecordsAnAutomationsRun(t *testing.T) {
 			record.Source != "AUTOMATIONS" || record.Automation != "auto-1" || record.AutomationName != "explorer" || record.AutomationOwner != "platform-team" {
 			t.Errorf("%s on %s: recorded %+v", c.token, c.database, record)
 		}
+		if !record.NotAfter.IsZero() {
+			t.Errorf("%s on %s: a Cursor token expiry capped the session at %v", c.token, c.database, record.NotAfter)
+		}
+		if record.User != requester || record.AgentIdentity != "auto-1" {
+			t.Errorf("%s on %s: user %q agent %q", c.token, c.database, record.User, record.AgentIdentity)
+		}
 	}
 }
 

@@ -290,22 +290,24 @@ func TestPostgresBindingBindFailureClosesTask(t *testing.T) {
 func TestSidecarConnectionCapIsConfigured(t *testing.T) {
 	t.Parallel()
 	f := newRelayFixture(t)
-	f.c.MaxConnections = 100
+	// One above the default, so an ignored cap would admit one connection too many.
+	n := maxConnections + 1
+	f.c.MaxConnections = n
 	f.c.PostgresBindings = []PostgresConfig{{Listen: freeAddress(t), Upstream: f.upstream(t, "127.0.0.1:25443"), Database: "database-0", User: "workload", Placeholder: "public-placeholder"}}
 	f.start(t)
 	p := f.c.PostgresBindings[0]
-	for i := 0; i < 100; i++ {
+	for i := 0; i < n; i++ {
 		c := f.dial(t, p.Listen)
 		packet, _ := (&pgproto3.StartupMessage{ProtocolVersion: pgproto3.ProtocolVersionNumber, Parameters: map[string]string{"user": p.User, "database": p.Database}}).Encode(nil)
 		_, _ = c.Write(packet)
 		if typ, _, e := readPGFrame(c, 1024); e != nil || typ != 'R' {
-			t.Fatalf("connection %d of 100 refused", i+1)
+			t.Fatalf("connection %d of %d refused", i+1, n)
 		}
 	}
 	tc, _ := clientTLS(f.c.TLSCertFile, "127.0.0.1")
 	if extra, e := tls.DialWithDialer(&net.Dialer{Timeout: time.Second}, "tcp", p.Listen, tc); e == nil {
 		_ = extra.Close()
-		t.Fatal("the 101st connection was admitted")
+		t.Fatalf("connection %d was admitted", n+1)
 	}
 }
 

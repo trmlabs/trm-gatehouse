@@ -7,9 +7,7 @@ import (
 	"sync"
 )
 
-// ErrNotMinted marks a revocation the broker refused because it did not mint
-// the lease or token: Vault's policy cannot limit a revoke to the broker's own,
-// so the broker does.
+// ErrNotMinted marks a revocation refused because the broker did not mint the lease or token.
 var ErrNotMinted = errors.New("revoke refused: not minted by this broker")
 
 // Revocation kinds named in a refusal.
@@ -94,17 +92,12 @@ func (c *Client) forgetSession(accessor string) {
 	m.drop(&m.accessors, accessor)
 }
 
-// SetRevokeRefusal sets what runs when a revocation is refused, with its kind.
-// The server records an audit row; no identifier is passed, since the refused
-// ID belongs to someone else.
+// SetRevokeRefusal sets what runs when a revocation is refused, with its kind and no identifier.
 func (c *Client) SetRevokeRefusal(fn func(kind string)) {
 	c.refusal.Store(&fn)
 }
 
-// gatehouseOnlyRole reports whether a lease ID is under a Gatehouse-only role
-// (<mount>/creds/gatehouse-...). Only the broker leases from those roles, so a
-// lease there is the broker's even when its request was lost before it could be
-// recorded (the orphan sweep revokes those).
+// gatehouseOnlyRole reports whether a lease ID is under a Gatehouse-only role, whose leases are always the broker's.
 func gatehouseOnlyRole(leaseID string) bool {
 	_, rest, ok := strings.Cut(leaseID, "/creds/")
 	return ok && strings.HasPrefix(rest, "gatehouse-")

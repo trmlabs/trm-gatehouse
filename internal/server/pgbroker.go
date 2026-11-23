@@ -52,14 +52,15 @@ func (a agentAuthAdapter) AuthenticatePeer(ctx context.Context, token, vaultHint
 		return nil, err
 	}
 	if vaultHint != "" && vaultHint != scope.VaultName {
-		return nil, brokercore.ErrVaultHintMismatch
+		return nil, brokercore.WithDenialContext(brokercore.ErrVaultHintMismatch, brokercore.DenialContext{
+			Pool: scope.Pool, Namespace: scope.Pod.Namespace, PodName: scope.Pod.Name, PodUID: scope.WorkloadID, Peer: peer.Unmap().String(), Verified: true, Agent: scope.ActorID()})
 	}
 	return agentScope(scope), nil
 }
 
 func agentScope(scope *brokercore.ProxyScope) *pgproxy.AgentScope {
 	return &pgproxy.AgentScope{VaultID: scope.VaultID, VaultName: scope.VaultName, ActorID: scope.ActorID(), WorkloadID: scope.WorkloadID, NotAfter: scope.NotAfter, Pool: scope.Pool,
-		IdentityKind: scope.IdentityKind, ClaimedRun: scope.ClaimedRun, AttestedRequester: scope.AttestedRequester}
+		IdentityKind: scope.IdentityKind, ClaimedRun: scope.ClaimedRun, ClaimedAccount: scope.ClaimedAccount, AttestedRequester: scope.AttestedRequester}
 }
 
 type DatabaseServiceConfig struct {

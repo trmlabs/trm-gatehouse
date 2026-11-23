@@ -27,6 +27,8 @@ type ProxyScope struct {
 	IdentityKind string
 	// ClaimedRun is the Cursor run recorded on the live Pod (CursorRunAnnotation); empty when none.
 	ClaimedRun string
+	// ClaimedAccount is the Claude account recorded on the live Pod (ClaudeAccountAnnotation); empty when none.
+	ClaimedAccount string
 	// Pod locates the attested pool Pod for a later liveness check; zero for any other identity.
 	Pod PodRef
 	// Automation is the catalog Automation a verified agent token names
@@ -36,6 +38,8 @@ type ProxyScope struct {
 	TokenSource string
 	// TokenOwner is the verified Gumloop owner id behind Automation, for the audit row; empty otherwise.
 	TokenOwner string
+	// TokenRun and TokenActor are the signed-token run and who started it, for the audit row; empty otherwise.
+	TokenRun, TokenActor string
 	// AttestedRequester is the login a shared proxy attested for the agent,
 	// from its Pod's requester annotation; empty when the proxy names none.
 	AttestedRequester string
@@ -43,6 +47,12 @@ type ProxyScope struct {
 
 // CursorRunAnnotation is where the spawn hook records the claimed Cursor run on the worker Pod, which cannot change it.
 const CursorRunAnnotation = "gatehouse.trmlabs.com/cursor-request-id"
+
+// ClaudeSessionAnnotation is where the spawn hook records the Claude session a runner Pod serves; the broker never trusts it.
+const ClaudeSessionAnnotation = "gatehouse.trmlabs.com/claude-session"
+
+// ClaudeAccountAnnotation is where the spawn hook records the Claude account a runner Pod serves, which the Pod cannot change.
+const ClaudeAccountAnnotation = "gatehouse.trmlabs.com/claude-account"
 
 // ActorID returns the non-empty principal ID (UserID or AgentID), used as the rate-limit actor dimension.
 func (s *ProxyScope) ActorID() string {
@@ -87,7 +97,7 @@ func (r *StoreSessionResolver) ResolveForProxy(ctx context.Context, token, vault
 	}
 	sess, err := r.Store.GetSession(ctx, token)
 	if err != nil || sess == nil {
-		return nil, ErrInvalidSession
+		return nil, lookupFailed(err, ErrInvalidSession)
 	}
 	now := r.Now
 	if now == nil {
@@ -102,7 +112,7 @@ func (r *StoreSessionResolver) ResolveForProxy(ctx context.Context, token, vault
 	if sess.VaultID != "" {
 		v, err := r.Store.GetVaultByID(ctx, sess.VaultID)
 		if err != nil || v == nil {
-			return nil, ErrVaultNotFound
+			return nil, lookupFailed(err, ErrVaultNotFound)
 		}
 		if vaultHint != "" && vaultHint != v.Name {
 			return nil, ErrVaultHintMismatch
@@ -125,11 +135,11 @@ func (r *StoreSessionResolver) ResolveForProxy(ctx context.Context, token, vault
 	if vaultHint != "" {
 		v, err := r.Store.GetVault(ctx, vaultHint)
 		if err != nil || v == nil {
-			return nil, ErrVaultNotFound
+			return nil, lookupFailed(err, ErrVaultNotFound)
 		}
 		role, err := r.Store.GetVaultRole(ctx, sess.AgentID, v.ID)
 		if err != nil || role == "" {
-			return nil, ErrVaultAccessDenied
+			return nil, lookupFailed(err, ErrVaultAccessDenied)
 		}
 		return &ProxyScope{
 			AgentID:   sess.AgentID,
@@ -141,7 +151,7 @@ func (r *StoreSessionResolver) ResolveForProxy(ctx context.Context, token, vault
 
 	grants, err := r.Store.ListActorGrants(ctx, sess.AgentID)
 	if err != nil {
-		return nil, ErrNoVaultContext
+		return nil, lookupFailed(err, ErrNoVaultContext)
 	}
 	switch len(grants) {
 	case 0:
@@ -157,4 +167,12 @@ func (r *StoreSessionResolver) ResolveForProxy(ctx context.Context, token, vault
 	default:
 		return nil, ErrAgentVaultAmbiguous
 	}
+}
+
+// lookupFailed is deny for a store read that failed, or a retryable refusal when the store did not answer.
+func lookupFailed(err, deny error) error {
+	if err != nil && StoreUnavailable(err) {
+		return Unavailable("store_unavailable")
+	}
+	return deny
 }

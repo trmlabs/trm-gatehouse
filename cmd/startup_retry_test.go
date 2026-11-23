@@ -168,6 +168,69 @@ func TestAuditTrailStartIsRetried(t *testing.T) {
 	}
 }
 
+// A missing, refused or malformed audit key stops startup at once, even while the probe wait would retry forever.
+func TestAuditKeyRefusalIsNotRetriedWhileWaitingForVault(t *testing.T) {
+	shortStartupRetry(t, 0)
+	t.Setenv("AGENT_VAULT_AUDIT_CHAIN", "true")
+	waitingForVault.Store(true)
+	t.Cleanup(func() { waitingForVault.Store(false) })
+	for name, answer := range map[string]func(http.ResponseWriter){
+		"missing": func(w http.ResponseWriter) { w.WriteHeader(http.StatusNotFound) },
+		"refused": func(w http.ResponseWriter) {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"errors":["permission denied"]}`))
+		},
+		"not base64": func(w http.ResponseWriter) {
+			_, _ = w.Write([]byte(`{"data":{"data":{"key":"%%%"},"metadata":{"version":1}}}`))
+		},
+		"too short": func(w http.ResponseWriter) {
+			_, _ = w.Write([]byte(`{"data":{"data":{"key":"c2hvcnQ="},"metadata":{"version":1}}}`))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var reads atomic.Int32
+			vault := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/auth/token/lookup-self" {
+					_, _ = w.Write([]byte(`{"data":{"id":"synthetic","ttl":0}}`))
+					return
+				}
+				reads.Add(1)
+				answer(w)
+			}))
+			defer vault.Close()
+			t.Setenv("VAULT_ADDR", vault.URL)
+			t.Setenv("VAULT_TOKEN", "synthetic-test-token")
+			t.Setenv("VAULT_MAX_RETRIES", "0")
+			t.Setenv("VAULT_ROLE_ID", "")
+			t.Setenv("VAULT_SECRET_ID", "")
+			t.Setenv("VAULT_JWT_ROLE", "")
+			client, err := hashicorp.NewClient(context.Background(), slog.New(slog.DiscardHandler))
+			if err != nil {
+				t.Fatal(err)
+			}
+			st, err := store.Open(filepath.Join(t.TempDir(), "audit.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			env := map[string]string{"AGENT_VAULT_AUDIT_REPLICA": "broker-0", "AGENT_VAULT_AUDIT_HMAC_PATH": "audit/hmac", "AGENT_VAULT_AUDIT_TRANSIT_KEY": "audit"}
+			done := make(chan error, 1)
+			go func() {
+				_, _, _, _, err := startAuditChain(context.Background(), client, st, func(k string) string { return env[k] }, slog.New(slog.DiscardHandler))
+				done <- err
+			}()
+			select {
+			case err = <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatalf("still retrying after %d key reads", reads.Load())
+			}
+			if !errors.Is(err, auditchain.ErrUnusable) || reads.Load() != 1 || strings.Contains(err.Error(), "permission denied") {
+				t.Fatalf("err %v after %d key reads, want one read and an unusable-key error without Vault's text", err, reads.Load())
+			}
+		})
+	}
+}
+
 func TestBrokerCatalogStartsFromTheStoredCopyWhenVaultIsDown(t *testing.T) {
 	sharedCatalog.Lock()
 	sharedCatalog.source, sharedCatalog.started = nil, false

@@ -269,7 +269,7 @@ func TestRealVault_DurableUnknownIssuanceClearsWhenVaultListsNoLease(t *testing.
 	// it is the token's expiry that revokes the lost lease.
 	m, err := NewDurableLeaseMinter(context.Background(), client, st, DurableLeaseOptions{
 		TokenTTL: 3 * time.Second, UnknownSettle: time.Second, UnknownRecheck: 200 * time.Millisecond, RetryInterval: 100 * time.Millisecond,
-		IssueTimeout: time.Second, // an orphan after 61 s
+		OrphanAge: 61 * time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)

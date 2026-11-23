@@ -279,23 +279,23 @@ func TestCatalogDatabaseRolesAndAccess(t *testing.T) {
 		mount, role, access string
 		ok                  bool
 	}{
-		"readonly default read": {"database", "staging.us.pg1.app-readonly", "", true},
-		"readwrite with write":  {"database", "staging.us.pg1.app-readwrite", "write", true},
-		"readwrite as read":     {"database", "staging.us.pg1.app-readwrite", "", false},
-		"readonly as write":     {"database", "staging.us.pg1.app-readonly", "write", false},
-		"bad access":            {"database", "staging.us.pg1.app-readonly", "admin", false},
-		"other environment":     {"database", "prod.us.pg1.app-readonly", "", false},
-		"gatehouse readonly":    {"database", "gatehouse-staging.us.pg1.app-readonly", "", true},
-		"gatehouse readwrite":   {"database", "gatehouse-staging.us.pg1.app-readwrite", "write", true},
-		"gatehouse as write":    {"database", "gatehouse-staging.us.pg1.app-readonly", "write", false},
-		"gatehouse other env":   {"database", "gatehouse-prod.us.pg1.app-readonly", "", false},
-		"gatehouse env suffix":  {"database", "gatehouse-stagingx.us.pg1.app-readonly", "", false},
-		"other prefix":          {"database", "agent-staging.us.pg1.app-readonly", "", false},
-		"doubled prefix":        {"database", "gatehouse-gatehouse-staging.us.pg1.app-readonly", "", false},
-		"no suffix":             {"database", "staging.us.pg1.app", "", false},
+		"readonly default read": {"database", "staging.us.db1.app-readonly", "", true},
+		"readwrite with write":  {"database", "staging.us.db1.app-readwrite", "write", true},
+		"readwrite as read":     {"database", "staging.us.db1.app-readwrite", "", false},
+		"readonly as write":     {"database", "staging.us.db1.app-readonly", "write", false},
+		"bad access":            {"database", "staging.us.db1.app-readonly", "admin", false},
+		"other environment":     {"database", "prod.us.db1.app-readonly", "", false},
+		"gatehouse readonly":    {"database", "gatehouse-staging.us.db1.app-readonly", "", true},
+		"gatehouse readwrite":   {"database", "gatehouse-staging.us.db1.app-readwrite", "write", true},
+		"gatehouse as write":    {"database", "gatehouse-staging.us.db1.app-readonly", "write", false},
+		"gatehouse other env":   {"database", "gatehouse-prod.us.db1.app-readonly", "", false},
+		"gatehouse env suffix":  {"database", "gatehouse-stagingx.us.db1.app-readonly", "", false},
+		"other prefix":          {"database", "agent-staging.us.db1.app-readonly", "", false},
+		"doubled prefix":        {"database", "gatehouse-gatehouse-staging.us.db1.app-readonly", "", false},
+		"no suffix":             {"database", "staging.us.db1.app", "", false},
 		"bare role":             {"database", "readonly", "", false},
-		"plus mount":            {"data+base", "staging.us.pg1.app-readonly", "", false},
-		"nested mount":          {"db/staging", "staging.us.pg1.app-readonly", "", true},
+		"plus mount":            {"data+base", "staging.us.db1.app-readonly", "", false},
+		"nested mount":          {"db/staging", "staging.us.db1.app-readonly", "", true},
 	} {
 		c, err := Parse([]byte(doc(tc.mount, tc.role, tc.access)))
 		if (err == nil) != tc.ok {
@@ -312,7 +312,7 @@ func TestCatalogDatabaseRolesAndAccess(t *testing.T) {
 	Environment.Store("")
 	rolesWithoutEnvironment = false
 	t.Cleanup(func() { rolesWithoutEnvironment = true })
-	if _, err := Parse([]byte(doc("database", "staging.us.pg1.app-readonly", ""))); err == nil || !strings.Contains(err.Error(), "AGENT_VAULT_CATALOG_ENVIRONMENT") {
+	if _, err := Parse([]byte(doc("database", "staging.us.db1.app-readonly", ""))); err == nil || !strings.Contains(err.Error(), "AGENT_VAULT_CATALOG_ENVIRONMENT") {
 		t.Fatalf("database entry loaded with no environment set: %v", err)
 	}
 	if _, err := Parse([]byte(`{"entries":[` + validEntry + `]}`)); err != nil {
@@ -321,5 +321,23 @@ func TestCatalogDatabaseRolesAndAccess(t *testing.T) {
 	rolesWithoutEnvironment = true
 	if _, err := Parse([]byte(doc("database", "readonly", ""))); err != nil {
 		t.Fatalf("e2e build refused its plain fixture role: %v", err)
+	}
+}
+
+func TestReloadFailureKeepsTheLastGoodCatalogAndReadiness(t *testing.T) {
+	v1 := `{"entries":[` + validEntry + `]}`
+	loader := &scriptedLoader{doc: v1, version: 1}
+	source, err := Open(context.Background(), loader.load)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var failures atomic.Int32
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go source.Watch(ctx, 5*time.Millisecond, loader.load, func(int, error) { failures.Add(1) })
+	loader.set("", 0, errors.New("vault unreachable"))
+	waitFor(t, "failed reloads", func() bool { return failures.Load() >= 3 })
+	if !source.Loaded() || source.Version() != 1 || !source.Current().HasHost("serpapi.com", 443) {
+		t.Fatal("a failed reload dropped the catalog in force")
 	}
 }

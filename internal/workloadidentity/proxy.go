@@ -182,7 +182,7 @@ func (p *ProxyBinding) fromSource(peer netip.Addr) bool {
 }
 
 // attestProxied admits the agent Pod a proxy attests; attest verified the proxy's token, and here the source, attestation and profile are checked and the scope is the attested Pod's.
-func (r *Resolver) attestProxied(ctx context.Context, binding *Binding, c claims, d *domain, peer netip.Addr, encoded string, renewal bool) (*brokercore.ProxyScope, error) {
+func (r *Resolver) attestProxied(ctx context.Context, binding *Binding, c claims, d *domain, peer netip.Addr, encoded string, renewal bool, known *brokercore.DenialContext) (*brokercore.ProxyScope, error) {
 	p := binding.Proxy
 	if !p.fromSource(peer) {
 		return nil, brokercore.Denied("proxy_source")
@@ -209,6 +209,7 @@ func (r *Resolver) attestProxied(ctx context.Context, binding *Binding, c claims
 	if !ok {
 		return nil, brokercore.Denied("attestation_namespace")
 	}
+	known.Pool = profile.Pool
 	if a.Profile != profile.Profile {
 		return nil, brokercore.Denied("attestation_profile")
 	}
@@ -234,7 +235,7 @@ func (r *Resolver) attestProxied(ctx context.Context, binding *Binding, c claims
 	if (c.Expires <= r.now().Unix() && !renewal) || !r.now().Before(notAfter) {
 		return nil, brokercore.Denied("deadline")
 	}
-	if ctx.Err() != nil {
+	if ended(ctx) != nil {
 		return nil, unfinished(ctx, brokercore.Denied("deadline"))
 	}
 	scope.WorkloadID, scope.NotAfter, scope.Pool, scope.IdentityKind = a.PodUID, notAfter, profile.Pool, brokercore.KindProxyAttested

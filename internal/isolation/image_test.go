@@ -19,16 +19,9 @@ func TestAssetsHash_Format(t *testing.T) {
 	}
 }
 
-// TestAssetsHash_Stable guards against unintentional asset edits that
-// would bust every user's local image cache without them realizing.
-// If an embedded asset changes, this test must be updated alongside
-// the change — forcing the PR author to acknowledge that users will
-// rebuild the image on their next `vault run --isolation=container`.
-//
-// Treat a diff on this constant as intentional. Update when changing
-// Dockerfile / init-firewall.sh / entrypoint.sh.
+// TestAssetsHash_Stable pins the embedded assets hash; update it with any asset change, since users rebuild the image on it.
 func TestAssetsHash_Stable(t *testing.T) {
-	const want = "2c2e33398cdb"
+	const want = "456b0df03eaf"
 	got, err := assetsHash()
 	if err != nil {
 		t.Fatalf("assetsHash: %v", err)
@@ -67,9 +60,7 @@ func TestUnpackAssets_WritesFilesWithModes(t *testing.T) {
 }
 
 func TestEnsureImage_OverrideSkipsBuild(t *testing.T) {
-	// With an override, EnsureImage must return it unchanged and not
-	// shell out to docker (verified implicitly — we'd fail if it did,
-	// because nothing in the Config points at a real docker).
+	// With an override, EnsureImage returns it unchanged and never runs docker.
 	var stderr bytes.Buffer
 	got, err := EnsureImage(context.Background(), "my.registry/example:v1", &stderr)
 	if err != nil {

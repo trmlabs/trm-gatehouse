@@ -469,7 +469,37 @@ func (r *relay) handshake() time.Duration {
 	return handshakeTimeout
 }
 
+// sessionWait is the configured wait for a run token, else the default, cut to leave sessionReserve of the setup budget begun at started.
+func (r *relay) sessionWait(started time.Time) time.Duration {
+	wait := sessionWait
+	if r.config.SessionWaitSeconds != 0 {
+		wait = time.Duration(r.config.SessionWaitSeconds) * time.Second
+	}
+	return max(0, min(wait, time.Until(started.Add(r.handshake()-sessionReserve))))
+}
+
 type agentIdentity struct{ pod, owner, requester string }
+
+// whileWorkerStays runs wait until it ends or the worker hangs up, and reports whether it hung up.
+func (r *relay) whileWorkerStays(conn net.Conn, deadline time.Time, read func() bool, wait func(ctx context.Context) string) (string, bool) {
+	ctx, cancel := context.WithCancel(r.ctx)
+	defer cancel()
+	var stopped, gone atomic.Bool
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if read() && !stopped.Load() {
+			gone.Store(true)
+			cancel()
+		}
+	}()
+	result := wait(ctx)
+	stopped.Store(true)
+	_ = conn.SetReadDeadline(time.Unix(1, 0))
+	<-done
+	_ = conn.SetReadDeadline(deadline)
+	return result, gone.Load()
+}
 
 // watchPeer rechecks the agent Pod every second and ends the connection once it is no longer the same admissible Pod, controller and requester.
 func (r *relay) watchPeer(peer string, admitted agentIdentity, end func()) func() {

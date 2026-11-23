@@ -139,7 +139,11 @@ func httpHeaderAdapter(ctx context.Context, srv *server.Server, getenv func(stri
 	if chain == nil {
 		return nil, fmt.Errorf("requires AGENT_VAULT_AUDIT_CHAIN")
 	}
-	keys := &httpcatalog.Keys{Vault: client.Logical()}
+	sources, err := secretsManagerSources(ctx, getenv, newSecretsManagerClient)
+	if err != nil {
+		return nil, err
+	}
+	keys := &httpcatalog.Keys{Vault: client.Logical(), Sources: sources}
 	certs := &httpcatalog.ClientCertificates{Vault: client.Logical()}
 	adapter := &mitm.HeaderAdapter{Catalog: source, Keys: keys, Audit: chain, ClientCertificates: certs}
 	if err := attachAuthorization(adapter, getenv); err != nil {
@@ -173,11 +177,17 @@ func httpHeaderAdapter(ctx context.Context, srv *server.Server, getenv func(stri
 		adapter.Injection = injection.New(injection.NewHeuristic(), chain, queue, workers, int64(budget))
 		srv.AttachShutdown(adapter.Injection.Close)
 	}
+	if adapter.GitHubBudget, err = githubGraphQLBudget(getenv); err != nil {
+		return nil, err
+	}
 	dial := netguard.SafeDialContext(netguard.AllowPrivateFromEnv())
 	browserTokens := &httpcatalog.Auth0Tokens{Keys: keys, Client: auth0Client(source, dial), AutomatedAuth: automatedAuthClient(source, dial),
 		Revoked: func(binding, outcome string, status int, took time.Duration) {
 			_ = chain.Record(auditchain.Event{Event: auditchain.EventHTTPResponse, Binding: binding + "/revoke", Outcome: outcome, Method: http.MethodPost, Status: status,
 				Duration: took.Milliseconds()})
+		},
+		SignInFailed: func(binding, stage string, status int, took time.Duration) {
+			_ = chain.Record(signInFailedEvent(binding, stage, status, took))
 		}}
 	adapter.BrowserTokens = browserTokens
 	source.OnChange(browserTokens.Prune)
@@ -189,6 +199,9 @@ func httpHeaderAdapter(ctx context.Context, srv *server.Server, getenv func(stri
 		githubEntries = githubEntries || e.Kind == "git" || e.Kind == "github-api"
 	}
 	attachGoogleMinter(adapter, source, func() *httpcatalog.GCPTokens { return googleTokens(ctx, srv.Logger()) })
+	if tokens, ok := adapter.ArtifactoryTokens.(*httpcatalog.ArtifactoryTokens); ok {
+		tokens.Logger = srv.Logger()
+	}
 	signer, err := githubAppSigner(client, getenv)
 	switch {
 	case err == nil:
@@ -216,6 +229,18 @@ func httpHeaderAdapter(ctx context.Context, srv *server.Server, getenv func(stri
 		return nil, err
 	}
 	return adapter, nil
+}
+
+// signInFailedEvent builds the row for a failed sign-in; an out-of-range status is recorded as 0, and a failure before any request names no method.
+func signInFailedEvent(binding, stage string, status int, took time.Duration) auditchain.Event {
+	if status < 100 || status > 599 {
+		status = 0
+	}
+	e := auditchain.Event{Event: auditchain.EventHTTPResponse, Binding: binding + "/signin", Outcome: "signin_" + stage, Status: status, Duration: took.Milliseconds()}
+	if status != 0 {
+		e.Method = http.MethodPost
+	}
+	return e
 }
 
 // auth0Client logs users in over the guarded dialer, to a catalog-named Auth0 domain on 443 only, never following a redirect: the login body holds a password and client secret.
@@ -328,6 +353,22 @@ func boundedSetting(getenv func(string) string, name string, def, max int) (int,
 		return 0, fmt.Errorf("%s must be a whole number from 1 to %d", name, max)
 	}
 	return n, nil
+}
+
+// githubGraphQLBudget is the per-installation GraphQL budget: nil unless AGENT_VAULT_GITHUB_GRAPHQL_BUDGET is "enforce", with its floor from AGENT_VAULT_GITHUB_GRAPHQL_BUDGET_FLOOR.
+func githubGraphQLBudget(getenv func(string) string) (*mitm.GitHubBudget, error) {
+	switch getenv("AGENT_VAULT_GITHUB_GRAPHQL_BUDGET") {
+	case "":
+		return nil, nil
+	case "enforce":
+	default:
+		return nil, fmt.Errorf("AGENT_VAULT_GITHUB_GRAPHQL_BUDGET must be unset or enforce")
+	}
+	floor, err := boundedSetting(getenv, "AGENT_VAULT_GITHUB_GRAPHQL_BUDGET_FLOOR", 500, 4000)
+	if err != nil {
+		return nil, err
+	}
+	return mitm.NewGitHubBudget(floor), nil
 }
 
 // wholeNumber reads a positive integer setting, or def when it is unset or not one.

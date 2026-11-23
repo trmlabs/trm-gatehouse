@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/Infisical/agent-vault/internal/auditchain"
+	"github.com/Infisical/agent-vault/internal/authorize"
 	"github.com/Infisical/agent-vault/internal/brokercore"
 	"github.com/Infisical/agent-vault/internal/ratelimit"
+	"github.com/Infisical/agent-vault/internal/runnerid"
 )
 
 // mitmIPKey is the per-IP flood-gate key shared by CONNECT and forward-proxy paths; only the direct peer IP is meaningful here.
@@ -30,8 +32,8 @@ func mitmIPKey(r *http.Request) string {
 		}
 	}
 	// A static-token listener keys failures on the peer the TLS front named in its PROXY header, never on anything the caller wrote, which would be a lockout lever or an unbounded set of budgets.
-	if onlyStaticToken(connKinds(r.Context())) {
-		key = "mitm:static-token"
+	if tokenListener(connKinds(r.Context())) {
+		key = "mitm:" + connKinds(r.Context())[0]
 		if peer, err := peerFromContext(r.Context()); err == nil {
 			key += "/peer:" + peer.String()
 		}
@@ -44,7 +46,7 @@ func (p *Proxy) preAuthGated(r *http.Request) bool {
 	if p.rateLimit == nil {
 		return false
 	}
-	if onlyStaticToken(connKinds(r.Context())) {
+	if tokenListener(connKinds(r.Context())) {
 		return !p.staticTokenVerifies(r)
 	}
 	return !isLoopbackPeer(r)
@@ -58,8 +60,8 @@ func (p *Proxy) staticTokenVerifies(r *http.Request) bool {
 	if err != nil || hint != "" {
 		return false
 	}
-	_, err = p.agentTokens.Verify(r.Context(), token)
-	return err == nil
+	session, err := p.agentTokens.Verify(r.Context(), token)
+	return err == nil && (!onlySignedToken(connKinds(r.Context())) || session.Source == authorize.SourceSignedToken)
 }
 
 // proxyLimitActor is the per-actor rate-limit key: the actor, plus the Pod for a verified workload, so Pods sharing one agent identity each get their own budget.
@@ -158,7 +160,7 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 			p.strictIdentityDeny(w, r, err)
 			return
 		}
-		writeAuthError(w, err)
+		p.writeAuthError(w, err)
 		return
 	}
 	if p.refuseDecoyAtProxy(w, r, target, connectScope) {
@@ -270,7 +272,7 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 					p.strictIdentityDeny(w, r, err)
 					return
 				}
-				writeAuthError(w, err)
+				p.writeAuthError(w, err)
 				return
 			}
 			r.Header.Del(SessionHeader)
@@ -292,9 +294,13 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 	}
-	// A tunnel, including a response still streaming, must not outlive the worker Pod's deadline.
-	if !connectScope.NotAfter.IsZero() {
-		deadline := time.AfterFunc(time.Until(connectScope.NotAfter), func() { _ = tlsConn.Close() })
+	// A tunnel, including a response still streaming, must not outlive the worker Pod's deadline or a Claude run token.
+	end := connectScope.NotAfter
+	if exp, ok := runnerid.ClaudeTokenExpiry(session); ok && (end.IsZero() || exp.Before(end)) {
+		end = exp
+	}
+	if !end.IsZero() {
+		deadline := time.AfterFunc(time.Until(end), func() { _ = tlsConn.Close() })
 		defer deadline.Stop()
 	}
 	defer p.trackTunnel(srv, h2)()
@@ -331,8 +337,11 @@ func writeProxyAuthChallenge(w http.ResponseWriter, msg string) {
 
 // writeAuthError maps a brokercore session-resolution error to an HTTP
 // response at tunnel admission or before forwarding a tunneled request.
-func writeAuthError(w http.ResponseWriter, err error) {
+func (p *Proxy) writeAuthError(w http.ResponseWriter, err error) {
 	switch {
+	case brokercore.DenialUnavailable(err):
+		w.Header().Set("Retry-After", strconv.Itoa(int(p.identityRetry/time.Second)))
+		http.Error(w, "session check unavailable; retry shortly", http.StatusServiceUnavailable)
 	case errors.Is(err, brokercore.ErrInvalidSession):
 		writeProxyAuthChallenge(w, "invalid or expired session")
 	case errors.Is(err, brokercore.ErrAgentVaultAmbiguous),

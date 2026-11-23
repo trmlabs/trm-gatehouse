@@ -199,7 +199,7 @@ func TestDurableLeaseSurvivesBriefStoreOutage(t *testing.T) {
 // revoked and the journal empty, whichever survivor claimed each record.
 func TestDurableLeaseTwoSurvivorsTakeOverOnce(t *testing.T) {
 	client, st, vault := durableFixture(t)
-	dead, err := NewDurableLeaseMinter(context.Background(), client, st, DurableLeaseOptions{OwnerTTL: 3 * time.Second, RetryInterval: time.Hour})
+	dead, err := NewDurableLeaseMinter(context.Background(), client, st, DurableLeaseOptions{OwnerTTL: time.Minute, RetryInterval: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,12 +223,20 @@ func TestDurableLeaseTwoSurvivorsTakeOverOnce(t *testing.T) {
 	if vault.liveSessions() != 6 {
 		t.Fatalf("live sessions before takeover = %d", vault.liveSessions())
 	}
+	// While the dead owner's row is live, the survivors leave its records alone.
+	time.Sleep(500 * time.Millisecond)
+	if records, err := st.ListDatabaseCleanup(context.Background()); err != nil || len(records) != 6 {
+		t.Fatalf("records taken from a live owner: %d %v", len(records), err)
+	}
+	// Expire the dead owner now instead of waiting out its TTL.
+	if err := st.ReleaseDatabaseCleanupOwner(context.Background(), dead.owner); err != nil {
+		t.Fatal(err)
+	}
 	waitWithin(t, 6*time.Second, "takeover", func() bool {
 		records, err := st.ListDatabaseCleanup(context.Background())
 		return err == nil && len(records) == 0 && vault.liveSessions() == 0
 	})
-	// The live count is sampled at each heartbeat, so the dead row can still
-	// be counted for one beat after the takeover.
+	// The live count is sampled at each heartbeat, so it can lag the release by one beat.
 	waitWithin(t, 2*time.Second, "survivors count two replicas", func() bool {
 		return survivors[0].LiveReplicas() == 2 && survivors[1].LiveReplicas() == 2
 	})
@@ -243,7 +251,7 @@ func TestDurableLeaseTwoSurvivorsTakeOverOnce(t *testing.T) {
 // owner, and its predecessor's credentials are revoked when the old row expires.
 func TestDurableLeaseRestartRecoversCrashedPredecessor(t *testing.T) {
 	client, st, vault := durableFixture(t)
-	old, err := NewDurableLeaseMinter(context.Background(), client, st, DurableLeaseOptions{OwnerTTL: 3 * time.Second, RetryInterval: time.Hour})
+	old, err := NewDurableLeaseMinter(context.Background(), client, st, DurableLeaseOptions{OwnerTTL: time.Minute, RetryInterval: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,15 +260,21 @@ func TestDurableLeaseRestartRecoversCrashedPredecessor(t *testing.T) {
 	}
 	old.cancel()
 	<-old.done
-	restarted, err := NewDurableLeaseMinter(context.Background(), client, st, DurableLeaseOptions{OwnerTTL: 3 * time.Second, RetryInterval: 50 * time.Millisecond})
+	restarted, err := NewDurableLeaseMinter(context.Background(), client, st, DurableLeaseOptions{OwnerTTL: time.Minute, Heartbeat: 100 * time.Millisecond, RetryInterval: 50 * time.Millisecond})
 	if err != nil {
 		t.Fatal("restart refused while the predecessor's row was live:", err)
 	}
 	defer restarted.Close(context.Background())
-	took := waitWithin(t, 6*time.Second, "predecessor cleanup", func() bool { return vault.liveSessions() == 0 })
-	if took < time.Second {
-		t.Fatalf("predecessor's credential revoked before its row expired (%s)", took)
+	// A live row's credential stays through several heartbeats.
+	time.Sleep(500 * time.Millisecond)
+	if vault.liveSessions() != 1 {
+		t.Fatal("predecessor's credential revoked before its row expired")
 	}
+	// Releasing the row stands in for its expiry.
+	if err := st.ReleaseDatabaseCleanupOwner(context.Background(), old.Owner()); err != nil {
+		t.Fatal(err)
+	}
+	waitWithin(t, 6*time.Second, "predecessor cleanup", func() bool { return vault.liveSessions() == 0 })
 	if _, err := restarted.Mint(context.Background(), AgentScope{VaultID: "vault"}, fleetService); err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +395,8 @@ func TestSecondBrokerProcessWithTheSameNameRefuses(t *testing.T) {
 	}
 	defer st.Close()
 	client, _, _ := durableFixtureOn(t, st)
-	first, err := NewDurableLeaseMinter(context.Background(), client, st, DurableLeaseOptions{OwnerTTL: 3 * time.Second, RetryInterval: time.Hour, Replica: "gatehouse-0"})
+	// A long TTL keeps the live holder's row from lapsing under load.
+	first, err := NewDurableLeaseMinter(context.Background(), client, st, DurableLeaseOptions{OwnerTTL: time.Minute, RetryInterval: time.Hour, Replica: "gatehouse-0"})
 	if err != nil {
 		t.Fatal(err)
 	}

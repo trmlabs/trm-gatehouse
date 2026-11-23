@@ -6,9 +6,11 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -121,5 +123,47 @@ func TestVaultAdaptersFailWithoutDisclosure(t *testing.T) {
 	}
 	if _, err := (TransitSigner{Vault: client.Logical(), Mount: "transit", Key: "other"}).Sign(context.Background(), []byte("x")); err == nil {
 		t.Fatal("denied signing succeeded")
+	}
+	if _, err := (TransitSigner{Vault: client.Logical(), Mount: "transit", Key: "other"}).PublicKeys(context.Background()); !errors.Is(err, ErrUnusable) || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("denied public key read: %v, want a final error naming the status", err)
+	}
+}
+
+// Refusals and malformed keys are final; an outage stays retryable. Neither carries Vault's response text.
+func TestVaultAdapterErrorsSayWhetherARetryCanHelp(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		body   string
+		final  bool
+	}{
+		"sealed":     {http.StatusServiceUnavailable, `{"errors":["synthetic sealed"]}`, false},
+		"refused":    {http.StatusForbidden, `{"errors":["synthetic denied"]}`, true},
+		"missing":    {http.StatusNotFound, ``, true},
+		"incomplete": {http.StatusOK, `{"data":{"data":{},"metadata":{"version":1}}}`, true},
+		"not base64": {http.StatusOK, `{"data":{"data":{"key":"%%%"},"metadata":{"version":1}}}`, true},
+		"too short":  {http.StatusOK, `{"data":{"data":{"key":"c3ludGhldGlj"},"metadata":{"version":1}}}`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			config := vaultapi.DefaultConfig()
+			config.Address = srv.URL
+			config.MaxRetries = 0
+			client, err := vaultapi.NewClient(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.SetToken("synthetic-test-token")
+			_, err = KVKeys{Vault: client.Logical(), Mount: "secret", Path: "example-audit-hmac", Field: "key"}.Current(context.Background())
+			if err == nil || errors.Is(err, ErrUnusable) != tc.final || strings.Contains(err.Error(), "synthetic") {
+				t.Fatalf("err %v, want final=%v without Vault's text", err, tc.final)
+			}
+			if tc.status != http.StatusOK && tc.status != http.StatusNotFound && !strings.Contains(err.Error(), strconv.Itoa(tc.status)) {
+				t.Fatalf("err %v does not name status %d", err, tc.status)
+			}
+		})
 	}
 }

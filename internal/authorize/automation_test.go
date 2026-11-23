@@ -241,6 +241,9 @@ func TestPersonPoolRefusesAutomationRunsUnlessItOptsIn(t *testing.T) {
 	if refusal != "" || who.Kind != "person" || who.Subject != "alice@example.com" || who.AutomationName != "" || who.Source != "AUTOMATIONS" || who.Automation != "auto-1" {
 		t.Fatalf("opted in: %q %+v", refusal, who)
 	}
+	if user, agent := who.Identities(); user != "alice@example.com" || agent != "auto-1" {
+		t.Fatalf("opted in identities: %q %q", user, agent)
+	}
 	// Opting in serves a person, never a run that names none.
 	if _, refusal := Resolve(ctx, optedIn, "svc", Claims{Pod: "pod-svc", ClaimedRun: "bc-14"}, automationRuns, &authorizetest.MemBinder{}); refusal != "no_person" {
 		t.Fatalf("service account opted in: %q", refusal)

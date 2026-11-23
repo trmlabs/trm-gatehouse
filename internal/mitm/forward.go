@@ -138,7 +138,7 @@ func (p *Proxy) handleForward(w http.ResponseWriter, r *http.Request) {
 			p.strictIdentityDeny(w, r, err)
 			return
 		}
-		writeAuthError(w, err)
+		p.writeAuthError(w, err)
 		return
 	}
 

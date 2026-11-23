@@ -3,6 +3,7 @@ package pgproxy
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/Infisical/agent-vault/internal/runtimestatus"
 )
@@ -15,10 +16,17 @@ func CleanupSnapshot(b *Broker, m *DurableLeaseMinter) runtimestatus.Snapshot {
 		if b == nil || m == nil || m.ctx == nil || b.opts.Leases != m {
 			return result, fmt.Errorf("cleanup observer unavailable")
 		}
-		if err := m.lock(ctx); err != nil {
+		// Wait for idle holding nothing, then detect database work that starts during the read.
+		if err := m.waitIdle(ctx); err != nil {
 			return result, err
 		}
-		defer m.mu.Unlock()
+		// The shared side only keeps Close out.
+		if err := lockGate(ctx, m.gate.tryRLock); err != nil {
+			return result, err
+		}
+		defer m.gate.rUnlock()
+		workBefore := m.workGen.Load()
+		busy := m.inflight.Load() > 0
 		if m.closed || m.ctx.Err() != nil {
 			return result, fmt.Errorf("cleanup authority unavailable")
 		}
@@ -74,7 +82,7 @@ func CleanupSnapshot(b *Broker, m *DurableLeaseMinter) runtimestatus.Snapshot {
 			return result, err
 		}
 		b.mu.Lock()
-		consistent := before == b.connectionGeneration && !b.closed && b.IsListening()
+		consistent := before == b.connectionGeneration && !b.closed && b.IsListening() && !busy && m.inflight.Load() == 0 && m.workGen.Load() == workBefore
 		b.mu.Unlock()
 		if ctx.Err() != nil || m.ctx.Err() != nil {
 			return result, fmt.Errorf("cleanup authority unavailable")
@@ -82,4 +90,18 @@ func CleanupSnapshot(b *Broker, m *DurableLeaseMinter) runtimestatus.Snapshot {
 		return runtimestatus.Observation{Initialized: true, Healthy: true, Consistent: consistent, ActiveConnections: active, UnfinishedCleanup: len(records), UnknownCleanup: unknown,
 			Attributed: attributed, Unattributed: unattributed}, nil
 	}
+}
+
+// waitIdle returns once no database work is under way, or when ctx ends; it blocks no one.
+func (m *DurableLeaseMinter) waitIdle(ctx context.Context) error {
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for m.inflight.Load() > 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+	return nil
 }

@@ -170,7 +170,21 @@ func pass(t *testing.T, admin string, idle time.Duration) *janitorFixture {
 
 func passOver(t *testing.T, idle time.Duration, admins ...string) *janitorFixture {
 	t.Helper()
+	return passOverAt(t, idle, time.Time{}, admins...)
+}
+
+// passAt runs a pass whose clock reads at, so a slow runner cannot age the replica's recent use.
+func passAt(t *testing.T, admin string, idle time.Duration, at time.Time) *janitorFixture {
+	t.Helper()
+	return passOverAt(t, idle, at, admin)
+}
+
+func passOverAt(t *testing.T, idle time.Duration, at time.Time, admins ...string) *janitorFixture {
+	t.Helper()
 	jf := newJanitor(t, nil)
+	if !at.IsZero() {
+		jf.j.now = func() time.Time { return at }
+	}
 	byIP := map[string]string{}
 	for i, admin := range admins {
 		ip := fmt.Sprintf("10.9.9.%d", i+1)
@@ -202,13 +216,14 @@ func TestJanitorFirstPassAfterARestore(t *testing.T) {
 	rig.exec(t, `UPDATE proxy_activity_scope SET history_started_ms = history_started_ms - 7200000`)
 	time.Sleep(idle + time.Second)
 
+	usedAt := time.Now()
 	rig.use(t, sf)
 	rig.exec(t, `DELETE FROM proxy_activity WHERE owner_uid = 'uid-sb-00007'`)
 	time.Sleep(2 * time.Second) // two report intervals: nothing puts the row back
 	if rig.int64(t, `SELECT COUNT(*) FROM proxy_activity WHERE owner_uid = 'uid-sb-00007'`) != 0 {
 		t.Fatal("the lost row came back before the pass; the test would prove nothing")
 	}
-	jf := pass(t, admin, idle)
+	jf := passAt(t, admin, idle, usedAt.Add(2*time.Second))
 	if jf.api.deleted["sb-00007"] || !jf.api.deleted["sb-00001"] {
 		t.Fatalf("restore of a row: deleted %v", jf.api.deleted)
 	}

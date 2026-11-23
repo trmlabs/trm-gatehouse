@@ -19,12 +19,7 @@ web-dev:
 build: web
 	GOFIPS140=v1.0.0 go build -trimpath -ldflags '$(LDFLAGS)' -o agent-vault .
 
-# Hot-reload dev: Go backend (air) + React frontend (Vite HMR)
-# Env vars can come from .env file OR `infisical run -- make dev`.
-# Open http://localhost:5173/app/ in browser
-# Precedence for AGENT_VAULT_LOG_LEVEL: shell env > .env file > default (debug).
-# The shell value is captured before sourcing .env so a plain assignment in
-# .env cannot overwrite an explicit `AGENT_VAULT_LOG_LEVEL=... make dev`.
+# Hot-reload dev: Go backend (air) plus Vite frontend; a shell AGENT_VAULT_LOG_LEVEL beats .env, which beats the default (debug).
 dev: web
 	@echo ""
 	@echo "  ➜ Open http://localhost:5173 in your browser (not 14321)"

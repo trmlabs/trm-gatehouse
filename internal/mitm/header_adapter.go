@@ -49,6 +49,8 @@ type HeaderAdapter struct {
 	}
 	// Injection screens responses that carry outside text; nil screens nothing.
 	Injection *injection.Flagger
+	// GitHubBudget refuses GraphQL requests when an installation's remaining points fall below its floor; nil turns it off.
+	GitHubBudget *GitHubBudget
 	// GitTokens mints repository-scoped installation tokens for git and
 	// github-api entries. Without it, those requests are refused.
 	GitTokens interface {
@@ -64,6 +66,11 @@ type HeaderAdapter struct {
 	GCPTokens interface {
 		Token(context.Context, *httpcatalog.Entry) (httpcatalog.GCPToken, error)
 		Invalidate(*httpcatalog.Entry)
+	}
+	// ArtifactoryTokens exchanges the broker's Google identity for per-entry JFrog tokens; without it, artifactory entries are refused.
+	ArtifactoryTokens interface {
+		Token(context.Context, *httpcatalog.Entry) (httpcatalog.ArtifactoryToken, error)
+		InvalidateIf(*httpcatalog.Entry, httpcatalog.ArtifactoryToken)
 	}
 	// Decoys are the decoy credentials planted in worker sessions (see package decoy), read per request.
 	Decoys interface{ Current() *decoy.Set }
@@ -161,12 +168,13 @@ func (p *Proxy) refuseDecoyAtProxy(w http.ResponseWriter, r *http.Request, targe
 
 // adapterUnauthenticatedDeny puts refusals that happen before identity is known into the signed trail.
 func (p *Proxy) adapterUnauthenticatedDeny(w http.ResponseWriter, r *http.Request, a requestlog.Attempt, status int, wait time.Duration) {
-	p.adapterIdentityDeny(w, r, a, status, "refused", "", nil, wait)
+	p.adapterIdentityDeny(w, r, a, status, "refused", "", nil, nil, wait)
 }
 
-// adapterIdentityDeny records the identity check that refused as a fixed code in the decision field, plus a signing-key refusal's kid and the connection's peer.
-func (p *Proxy) adapterIdentityDeny(w http.ResponseWriter, r *http.Request, a requestlog.Attempt, status int, outcome, reason string, key *brokercore.KeyDenial, wait time.Duration) {
+// adapterIdentityDeny records the refusing identity check as a fixed code in decision, a signing-key refusal's kid and peer, and what the broker knew of the caller.
+func (p *Proxy) adapterIdentityDeny(w http.ResponseWriter, r *http.Request, a requestlog.Attempt, status int, outcome, reason string, key *brokercore.KeyDenial, known *brokercore.DenialContext, wait time.Duration) {
 	event := auditchain.Event{Agent: a.ActorID, PodUID: a.WorkloadID, Method: auditMethod(r.Method), Path: p.unauthenticatedPath(r), Decision: reason}
+	known.Fill(&event)
 	if key != nil {
 		event.Kid, event.KidSHA256, event.Peer = key.Kid, key.KidSHA256, key.Peer
 	}
@@ -395,6 +403,18 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 		}
 		return
 	}
+	if art, ok, err := catalog.ArtifactoryMatch(host, port, r.Method, r.URL.Path, scope.Pool); ok {
+		if err == nil {
+			matched()
+		}
+		if err != nil {
+			attribute()
+		}
+		if !refused(art, err) {
+			p.forwardArtifactory(w, r, target, scope, event, art, err)
+		}
+		return
+	}
 	entry, err := catalog.Match(host, port, r.Method, r.URL.Path, scope.Pool)
 	if entry != nil {
 		event.Binding, event.Operation = entry.Name, entry.Operation(r.URL.Path)
@@ -408,6 +428,9 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 	switch {
 	case errors.Is(err, httpcatalog.ErrUnlisted):
 		deny(http.StatusForbidden, "unlisted")
+		return
+	case errors.Is(err, httpcatalog.ErrExpired):
+		deny(http.StatusForbidden, "expired")
 		return
 	case errors.Is(err, httpcatalog.ErrMethod):
 		deny(http.StatusMethodNotAllowed, "method")
@@ -645,8 +668,8 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 	}
 	needles := secretRepresentations(values)
 	var screen responseHook
-	if injectionOperation(event.Operation) {
-		screen = p.screenResponse(event.Operation, event)
+	if route, ok := screenRoute(entry, event.Operation); ok {
+		screen = p.screenResponse(route, event)
 	}
 	p.relayScreenedAs(w, out, needles, entry.MaxResponseBytes, finish, func(*http.Response) {
 		// The vendor may have rotated or revoked the key or certificate; read the newest next.
@@ -685,6 +708,13 @@ func (p *Proxy) relayScreenedAs(w http.ResponseWriter, out *http.Request, needle
 		}
 		finish(http.StatusBadGateway, upstreamFailed(err))
 		http.Error(w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
+		return
+	}
+	if tooLarge != nil && tooLarge() {
+		// A vendor's answer to a truncated body is not the request's result.
+		_ = resp.Body.Close()
+		finish(http.StatusRequestEntityTooLarge, "request_too_large")
+		refuseWith(w, http.StatusRequestEntityTooLarge, "request_too_large")
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()

@@ -24,9 +24,7 @@ const settingsCatalog = `{"pools":[{"name":"automations","namespace":"n","servic
   {"id":"auto-1","name":"explorer","owner":"platform-team","entries":["open"],"settings":{"API_BASE":"https://api.example.com/v1","AGENT_USER_IDS":"agent-1"}},
   {"id":"auto-2","name":"auditor","owner":"platform-team","entries":["open"]}]}`
 
-// settingsRuns are Cursor run tokens: each Automation's run, a person's run
-// from the web, an unlisted Automation's run, and a run started for another
-// Pod than the one presenting it.
+// settingsRuns are Cursor run tokens for the listed, person, unlisted and wrong-Pod cases.
 var settingsRuns = cursorRunner{
 	"run-1":     {Kind: runnerid.KindPerson, Subject: "owner@example.com", Owner: "user:1", Run: "bc-1", Source: "AUTOMATIONS", Automation: "auto-1"},
 	"run-2":     {Kind: runnerid.KindAgent, Subject: "service_account:4", Owner: "service_account:4", Run: "bc-2", Source: "AUTOMATIONS", Automation: "auto-2"},
@@ -40,9 +38,7 @@ type settingsFixture struct {
 	audit *adapterAudit
 }
 
-// newSettingsFixture serves the settings route. A worker proves its Pod with
-// "<pool>/<pod>/<claimed run>", as the broker's attestation would read it
-// from the live Pod.
+// newSettingsFixture serves the settings route to a worker that proves its Pod as <pool>/<pod>/<claimed run>.
 func newSettingsFixture(t *testing.T) *settingsFixture {
 	t.Helper()
 	catalog, err := httpcatalog.Parse([]byte(settingsCatalog))
@@ -53,6 +49,10 @@ func newSettingsFixture(t *testing.T) *settingsFixture {
 	pods := &fakeSessionResolver{resolve: func(token, _ string) (*brokercore.ProxyScope, error) {
 		if token == "store-down" {
 			return nil, brokercore.Unavailable("store_unavailable")
+		}
+		if token == "image-refused" {
+			return nil, brokercore.WithDenialContext(brokercore.Denied("image_not_allowed"),
+				brokercore.DenialContext{Pool: "pool-a", Namespace: "agents", PodName: "runner-1", PodUID: "pod-uid", ClaimedAccount: "acct-1", ClaimedSession: "session_01"})
 		}
 		parts := strings.Split(token, "/")
 		if len(parts) != 3 {
@@ -90,9 +90,7 @@ func (f *settingsFixture) get(t *testing.T, method, path, proof, run string) (in
 	return resp.StatusCode, string(body), resp.Header.Get(RefusalHeader)
 }
 
-// A run's sidecar gets exactly its own Automation's settings, an Automation
-// without settings and a pool that names no Automation get an empty set, and
-// each answer's audit row names the settings and never a value.
+// A run's sidecar gets exactly its own Automation's settings, other cases get an empty set, and audit rows never hold a value.
 func TestSettingsServedForTheRunsOwnAutomation(t *testing.T) {
 	f := newSettingsFixture(t)
 	for _, c := range []struct {
@@ -108,22 +106,19 @@ func TestSettingsServedForTheRunsOwnAutomation(t *testing.T) {
 			continue
 		}
 		row := f.audit.last()
-		if row.Event != auditchain.EventSettings || row.Outcome != "served" || row.Settings != c.names || row.Automation != c.automation || row.Path != httpcatalog.SettingsPath {
+		if row.Event != auditchain.EventSettings || row.Outcome != "served" || row.Settings != c.names || row.Automation != c.automation || row.AgentIdentity != c.automation || row.Path != httpcatalog.SettingsPath {
 			t.Errorf("%s: row %+v", c.name, row)
 		}
 		if strings.Contains(strings.Join([]string{row.Settings, row.Decision, row.Target, row.Path}, " "), "api.example.com") {
 			t.Errorf("%s: a value reached the row: %+v", c.name, row)
 		}
 	}
-	if row := f.audit.all()[0]; row.AutomationName != "explorer" || row.AutomationOwner != "platform-team" || row.Requester != "owner@example.com" || row.Pool != "automations" || row.PodUID != "pod-1" {
+	if row := f.audit.all()[0]; row.AutomationName != "explorer" || row.AutomationOwner != "platform-team" || row.Requester != "owner@example.com" || row.Pool != "automations" || row.PodUID != "pod-1" || row.Run != "bc-1" {
 		t.Errorf("first row %+v", row)
 	}
 }
 
-// Every refusal is a bare 403, no body and no refusal code, and its audit row
-// names why: a run started for another Pod, a person's run on the
-// Automation pool, an Automation the catalog does not list, a run token on a
-// pool that takes none, and a Pod the broker does not admit.
+// Every settings refusal is a bare 403 with no body or code, and its audit row names why.
 func TestSettingsRefusalsAreBare(t *testing.T) {
 	f := newSettingsFixture(t)
 	for _, c := range []struct {
@@ -144,6 +139,9 @@ func TestSettingsRefusalsAreBare(t *testing.T) {
 		row := f.audit.last()
 		if row.Event != auditchain.EventDenied || row.Decision != c.decision || row.Outcome != "refused" || row.Operation != "automation.settings" || row.Settings != "" {
 			t.Errorf("%s: row %+v", c.name, row)
+		}
+		if c.name == "unlisted automation" && row.AgentIdentity != "auto-9" {
+			t.Errorf("%s: agent identity %q", c.name, row.AgentIdentity)
 		}
 	}
 }
@@ -166,6 +164,29 @@ func TestSettingsUnfinishedIdentityCheckIsRetryable(t *testing.T) {
 	}
 	if row := f.audit.last(); row.Event != auditchain.EventDenied || row.Outcome != "broker_unavailable" || row.Decision != "identity_store_unavailable" || row.Status != 503 {
 		t.Fatalf("row %+v", row)
+	}
+}
+
+// A refused settings request's row carries the context the refusal knew, and no requester.
+func TestSettingsRefusalRowCarriesKnownContext(t *testing.T) {
+	f := newSettingsFixture(t)
+	r, err := http.NewRequest(http.MethodGet, "http://"+f.proxy.Host+httpcatalog.SettingsPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Proxy-Authorization", "Bearer image-refused")
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	e := f.audit.last()
+	if e.Event != auditchain.EventDenied || e.Decision != "identity_image_not_allowed" || e.Pool != "pool-a" || e.PodUID != "pod-uid" || e.PodNamespace != "agents" ||
+		e.PodName != "runner-1" || e.ClaimedAccount != "acct-1" || e.ClaimedSession != "session_01" {
+		t.Fatalf("row %+v", e)
+	}
+	if e.Requester != "" || e.RequesterKind != "" || e.RequesterOID != "" || e.User != "" {
+		t.Fatalf("a claim reached a requester field: %+v", e)
 	}
 }
 

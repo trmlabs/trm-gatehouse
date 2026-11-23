@@ -4,10 +4,12 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Infisical/agent-vault/internal/auditchain"
+	"github.com/Infisical/agent-vault/internal/authorize"
 	"github.com/Infisical/agent-vault/internal/authorize/authorizetest"
 	"github.com/Infisical/agent-vault/internal/brokercore"
 	"github.com/Infisical/agent-vault/internal/entitlement"
@@ -69,16 +71,17 @@ func TestAutomationAuditRowsNameTheAutomation(t *testing.T) {
 			event.RequesterOID != "" || event.Groups != "" || event.RequesterDepartment != "" || who.BranchSegment() != c.segment {
 			t.Errorf("%s on %s: %q %+v, branch segment %q", c.token, c.entry.Name, got, event, who.BranchSegment())
 		}
+		wantAgent := runner[c.token].Automation
+		if event.User != c.requester || event.AgentIdentity != wantAgent {
+			t.Errorf("%s on %s: user %q agent %q, want %q and %q", c.token, c.entry.Name, event.User, event.AgentIdentity, c.requester, wantAgent)
+		}
 		if err := event.Validate(); err != nil {
 			t.Errorf("%s: audit row refused: %v", c.token, err)
 		}
 	}
 }
 
-// A refusal before any entry is authorized (a path no entry lists) still names
-// the run's Automation when its token verifies, as an authorized row does: the
-// id always, the catalog's name and owner when the pool lists it. A token that
-// does not verify, or no token, names nothing.
+// A refusal before any entry is authorized still names the run's Automation when its token verifies, and names nothing otherwise.
 func TestAutomationUnlistedRefusalsNameTheAutomation(t *testing.T) {
 	catalog, err := httpcatalog.Parse([]byte(`{"pools":[{"name":"automations","namespace":"n","serviceAccount":"worker","identity":"cursor-automation"}],
 	 "entries":[{"name":"open","host":"api.vendor.example","pathPrefixes":["/open/"],"methods":["GET"],"header":"Authorization","placeholder":"__vault_KEY__","key":{"mount":"gatehouse","path":"vendors/p","field":"f"},"pools":["automations"]}],
@@ -113,5 +116,59 @@ func TestAutomationUnlistedRefusalsNameTheAutomation(t *testing.T) {
 			t.Errorf("%q: source %q automation %q name %q owner %q, want %q %q %q %q", c.token,
 				row.Source, row.Automation, row.AutomationName, row.AutomationOwner, c.source, c.id, c.name, c.owner)
 		}
+	}
+}
+
+// An early refusal names the Automation and person a verified run token names.
+func TestAttributeNamesListedRunTokenAutomations(t *testing.T) {
+	catalog, err := httpcatalog.Parse([]byte(`{"pools":[{"name":"automations","namespace":"n","serviceAccount":"worker","identity":"cursor-automation"}],"entries":[{"name":"open","host":"api.vendor.example","pathPrefixes":["/open/"],"methods":["GET"],"header":"Authorization","placeholder":"__vault_KEY__","key":{"mount":"gatehouse","path":"vendors/p","field":"f"},"pools":["automations"]}],"automations":[{"id":"auto-1","name":"explorer","owner":"platform-team","entries":["open"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := cursorRunner{"listed": {Kind: runnerid.KindPerson, Subject: "owner@example.com", Owner: "user:1", Run: "bc-1", Source: "AUTOMATIONS", Automation: "auto-1"}}
+	p := &Proxy{adapter: &HeaderAdapter{Catalog: catalog, Runner: runner}}
+	var event auditchain.Event
+	p.attribute(withSessionToken(context.Background(), "listed"), &brokercore.ProxyScope{Pool: "automations"}, &event)
+	if event.Automation != "auto-1" || event.AgentIdentity != "auto-1" || event.User != "owner@example.com" {
+		t.Fatalf("attributed row %+v", event)
+	}
+	runner["unlisted"] = runnerid.Session{Kind: runnerid.KindPerson, Subject: "owner@example.com", Owner: "user:1", Run: "bc-2", Source: "AUTOMATIONS", Automation: "auto-9"}
+	event = auditchain.Event{}
+	p.attribute(withSessionToken(context.Background(), "unlisted"), &brokercore.ProxyScope{Pool: "automations"}, &event)
+	if event.AgentIdentity != "auto-9" || event.AutomationName != "" {
+		t.Fatalf("unlisted Automation attributed: %+v", event)
+	}
+}
+
+// An early refusal for a listed token agent names the agent and its person.
+func TestAttributeNamesAListedTokenAgent(t *testing.T) {
+	catalog, err := httpcatalog.Parse([]byte(`{"harnesses":[{"name":"token-agents","identity":{"kind":"static-token"},"path":{"kind":"direct"},
+	  "authorization":{"mode":"automation","poolName":"automations"},"client":{"proxyEnv":"EXAMPLE_PROXY","caFileEnv":"EXAMPLE_CA_FILE"}}],
+	 "pools":[{"name":"automations","namespace":"n","serviceAccount":"worker","identity":"cursor-automation"}],
+	 "entries":[{"name":"open","host":"api.vendor.example","pathPrefixes":["/open/"],"methods":["GET"],"header":"Authorization","placeholder":"__vault_KEY__","key":{"mount":"gatehouse","path":"vendors/p","field":"f"},"pools":["automations"]}],
+	 "automations":[{"id":"agent-1","name":"agent-one","owner":"platform-team","entries":["open"],"tokenSHA256":["` + strings.Repeat("a", 64) + `"],"expires":"` + time.Now().Add(24*time.Hour).UTC().Format(time.RFC3339) + `"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Proxy{adapter: &HeaderAdapter{Catalog: catalog}}
+	scope := &brokercore.ProxyScope{Pool: "automations", IdentityKind: brokercore.KindStaticToken, Automation: "agent-1", TokenSource: authorize.SourceSignedToken, TokenRun: "run-1", TokenActor: "alice@example.com"}
+	var event auditchain.Event
+	p.attribute(context.Background(), scope, &event)
+	if event.Automation != "agent-1" || event.AgentIdentity != "agent-1" || event.User != "alice@example.com" || event.Run != "run-1" {
+		t.Fatalf("attributed row %+v", event)
+	}
+	gumloop := *scope
+	gumloop.TokenSource, gumloop.TokenRun, gumloop.TokenActor, gumloop.TokenOwner = authorize.SourceGumloopOIDC, "", "", "owner-1"
+	event = auditchain.Event{}
+	p.attribute(context.Background(), &gumloop, &event)
+	if event.AgentIdentity != "agent-1" || event.User != "owner-1" || event.Requester != "" {
+		t.Fatalf("Gumloop token agent: %+v", event)
+	}
+	unlisted := *scope
+	unlisted.Automation = "agent-9"
+	event = auditchain.Event{}
+	p.attribute(context.Background(), &unlisted, &event)
+	if event.AgentIdentity != "" || event.User != "" {
+		t.Fatalf("unlisted token agent attributed: %+v", event)
 	}
 }

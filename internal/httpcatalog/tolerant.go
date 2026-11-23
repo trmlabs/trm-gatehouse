@@ -370,6 +370,9 @@ func entryClaims(e Entry) []claim {
 		{key: "host " + hostKey, kind: e.Kind, shareable: e.Kind != "browser-session"},
 		{key: "http2 " + hostKey, kind: strconv.FormatBool(e.HTTP2), shareable: true, reason: "disagrees on http2 with another entry on its host"},
 	}
+	if e.Artifactory != nil {
+		claims = append(claims, claim{key: "artifactory address " + hostKey, kind: e.Artifactory.Address, shareable: true, reason: "names a different address than another artifactory entry on its host"})
+	}
 	if e.BrowserSession != nil {
 		claims = append(claims,
 			claim{key: "host " + fmt.Sprintf("%s:%d", e.BrowserSession.AppHost, e.Port), kind: "browser-session-app"},

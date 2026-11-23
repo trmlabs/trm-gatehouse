@@ -59,6 +59,9 @@ type DurableLeaseOptions struct {
 	// IssueTimeout bounds one issuance from child token to journaled lease.
 	// Neither its caller leaving nor a graceful Close cuts it short.
 	IssueTimeout time.Duration
+	// OrphanAge is how old an unaccounted lease must be, by Vault's clock, to be revoked as an orphan.
+	// At least IssueTimeout plus 30s, so clock skew between Vault and the broker never makes an issuance under way look like one. Default IssueTimeout plus a minute.
+	OrphanAge time.Duration
 	// UnknownSettle is how long an unknown issuance's child token must have been dead, by the database clock,
 	// before Vault's lease list is read to clear it.
 	UnknownSettle time.Duration
@@ -74,6 +77,7 @@ type DurableLeaseOptions struct {
 
 type durableLease struct {
 	accessor string
+	binding  string
 	expires  time.Time
 	session  *hashicorp.DatabaseSession // revokes itself while this process holds it
 }
@@ -81,14 +85,21 @@ type durableLease struct {
 // DurableLeaseMinter journals a child-token accessor before credential issuance.
 // Only an orphan lease Vault refuses to revoke on two checks in a row closes the binding, fleet-wide.
 type DurableLeaseMinter struct {
-	client   *hashicorp.Client
-	journal  CleanupJournal
-	opts     DurableLeaseOptions
-	owner    string
-	ctx      context.Context
-	cancel   context.CancelFunc
-	done     chan struct{}
-	mu       sync.Mutex
+	client  *hashicorp.Client
+	journal CleanupJournal
+	opts    DurableLeaseOptions
+	owner   string
+	ctx     context.Context
+	cancel  context.CancelFunc
+	done    chan struct{}
+	// keys serializes work per database; gate is shared by that work and exclusive for Close.
+	gate     workGate
+	keys     keyedLocks
+	inflight atomic.Int64  // database work under way
+	workGen  atomic.Uint64 // bumped each time database work ends
+	// endedMu guards ended: per database, the work generation its last work ended at; pruned once a pass lists past it.
+	endedMu  sync.Mutex
+	ended    map[string]uint64
 	activeMu sync.Mutex
 	active   map[string]durableLease
 	closed   bool
@@ -146,7 +157,8 @@ func NewDurableLeaseMinter(ctx context.Context, client *hashicorp.Client, journa
 		opts.UnknownRecheck = 30 * time.Second
 	}
 	if opts.OwnerTTL < 3*time.Second || opts.TokenTTL < time.Second || opts.TokenTTL > 24*time.Hour ||
-		opts.Heartbeat >= opts.FenceAfter || opts.FenceAfter >= opts.OwnerTTL {
+		opts.Heartbeat >= opts.FenceAfter || opts.FenceAfter >= opts.OwnerTTL ||
+		(opts.OrphanAge > 0 && opts.OrphanAge < opts.IssueTimeout+orphanAgeMargin) {
 		return nil, fmt.Errorf("invalid database lifecycle timing")
 	}
 	var random [16]byte
@@ -273,31 +285,82 @@ func (m *DurableLeaseMinter) heartbeat() bool {
 	return true
 }
 
-func (m *DurableLeaseMinter) lock(ctx context.Context) error {
-	ticker := time.NewTicker(5 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if m.mu.TryLock() {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-ticker.C:
+// lockAll waits for every database's work to finish and holds all of it off until the returned unlock.
+func (m *DurableLeaseMinter) lockAll(ctx context.Context) (func(), error) {
+	// A waiting caller holds off new shared takers, so overlapping database work cannot starve it.
+	if err := m.gate.lock(ctx); err != nil {
+		return nil, err
+	}
+	return m.gate.unlock, nil
+}
+
+// lockDatabase serializes work on one binding, beside work on any other.
+func (m *DurableLeaseMinter) lockDatabase(ctx context.Context, binding string) (func(), error) {
+	// The key comes first so a caller queued behind a busy binding holds no share of the gate.
+	unlock, err := m.keys.lock(ctx, binding)
+	if err != nil {
+		return nil, err
+	}
+	if err := lockGate(ctx, m.gate.tryRLock); err != nil {
+		unlock()
+		return nil, err
+	}
+	end := m.beginWork()
+	return func() { end(); m.noteEnded(binding); m.gate.rUnlock(); unlock() }, nil
+}
+
+// noteEnded records that work on binding ended, before its key is released.
+func (m *DurableLeaseMinter) noteEnded(binding string) {
+	m.endedMu.Lock()
+	defer m.endedMu.Unlock()
+	if m.ended == nil {
+		m.ended = map[string]uint64{}
+	}
+	m.ended[binding] = m.workGen.Load()
+}
+
+// endedSince reports whether work on binding ended after generation gen, and forgets every database's work at or before it.
+func (m *DurableLeaseMinter) endedSince(binding string, gen uint64) bool {
+	m.endedMu.Lock()
+	defer m.endedMu.Unlock()
+	for b, at := range m.ended {
+		if at <= gen {
+			delete(m.ended, b)
 		}
 	}
+	_, ok := m.ended[binding]
+	return ok
+}
+
+// beginWork marks database work under way; the returned func ends it and bumps the work generation.
+func (m *DurableLeaseMinter) beginWork() func() {
+	m.inflight.Add(1)
+	return func() { m.workGen.Add(1); m.inflight.Add(-1) }
 }
 
 // ConfirmDatabaseCleanup serializes operator attestation with issuance and reconciliation.
 // A response that arrived while the operator was investigating must remain a known lease.
 func (m *DurableLeaseMinter) ConfirmDatabaseCleanup(ctx context.Context, accessor, evidence string) error {
-	if err := m.lock(ctx); err != nil {
+	// The record names its binding, and only issuance and cleanup under that binding can race it.
+	found, err := m.journal.ListDatabaseCleanup(ctx)
+	if err != nil {
 		return err
 	}
-	defer m.mu.Unlock()
+	binding := ""
+	for _, record := range found {
+		if record.Accessor == accessor {
+			binding = record.Binding
+			break
+		}
+	}
+	if binding == "" {
+		return fmt.Errorf("unknown-issuance record not found")
+	}
+	unlock, err := m.lockDatabase(ctx, binding)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if m.ctx.Err() != nil || m.closed || m.untilFence(time.Now()) <= 0 {
 		return fmt.Errorf("database cleanup authority unavailable")
 	}
@@ -362,8 +425,7 @@ func (m *DurableLeaseMinter) run() {
 					defer cleanup.Done()
 					defer func() { <-busy }()
 					m.reconcilePass()
-					// Unknown issuances are checked outside m.mu, so a slow
-					// Vault never holds up an issuance.
+					// Unknown issuances are checked outside the gate so a slow Vault never holds up issuance.
 					m.checkUnknowns()
 				}()
 			default:
@@ -372,21 +434,79 @@ func (m *DurableLeaseMinter) run() {
 	}
 }
 
-// reconcilePass revokes known leases no session holds, when no issuance is
-// under way.
+// reconcilePass revokes unheld known leases per database, skipping any database that is busy.
 func (m *DurableLeaseMinter) reconcilePass() {
-	if !m.mu.TryLock() {
+	if !m.gate.tryRLock() {
 		return
 	}
-	defer m.mu.Unlock()
+	defer m.gate.rUnlock()
 	ctx, cancel := context.WithTimeout(m.ctx, leaseRevokeTimeout)
 	defer cancel()
-	// Claim on every pass, not only on heartbeats, so a dead replica's records
-	// move within a second of its expiry.
+	// Claim on every pass so a dead replica's records move soon after it expires.
 	if m.untilFence(time.Now()) > 0 {
 		_, _ = m.journal.ClaimOrphanedDatabaseCleanup(ctx, m.owner)
 	}
-	_ = m.reconcile(ctx, "")
+	_ = m.reconcileDatabases(ctx, func(binding string) (func(), bool) { return m.keys.tryLock(binding) })
+}
+
+// reconcileDatabases reconciles each binding with records under its lock, skipping refused ones; the caller holds the gate.
+func (m *DurableLeaseMinter) reconcileDatabases(ctx context.Context, lock func(binding string) (func(), bool)) error {
+	byBinding := map[string][]store.DatabaseCleanup{}
+	var listedAt uint64
+	list := func() error {
+		gen := m.workGen.Load()
+		records, err := m.journal.ListOwnedDatabaseCleanup(ctx, m.owner)
+		if err != nil {
+			return err
+		}
+		listedAt = gen
+		clear(byBinding)
+		for _, record := range records {
+			byBinding[record.Binding] = append(byBinding[record.Binding], record)
+		}
+		return nil
+	}
+	if err := list(); err != nil {
+		return err
+	}
+	m.endedSince("", listedAt)
+	if err := m.journal.CheckDatabaseCleanupOwner(ctx, m.owner); err != nil {
+		return err
+	}
+	var order []string
+	for binding := range byBinding {
+		order = append(order, binding)
+	}
+	slices.Sort(order)
+	var failure error
+	relisted := false
+	for _, binding := range order {
+		unlock, ok := lock(binding)
+		if !ok {
+			continue
+		}
+		// Work on this database since the list may have cleared some of its records: re-read once per pass, and leave a later busy database to the next pass.
+		if m.endedSince(binding, listedAt) {
+			if relisted {
+				unlock()
+				continue
+			}
+			relisted = true
+			if err := list(); err != nil {
+				unlock()
+				failure = err
+				continue
+			}
+		}
+		end := m.beginWork()
+		err := m.reconcileRecords(ctx, binding, byBinding[binding], false)
+		end()
+		unlock()
+		if err != nil {
+			failure = err
+		}
+	}
+	return failure
 }
 
 func databaseBinding(vaultID string, svc *DatabaseService) string {
@@ -398,6 +518,11 @@ func databaseBinding(vaultID string, svc *DatabaseService) string {
 // reconcile revokes this replica's records that no live session holds, including records claimed from dead
 // replicas.
 func (m *DurableLeaseMinter) reconcile(ctx context.Context, binding string) error {
+	return m.reconcileBinding(ctx, binding, true)
+}
+
+// reconcileBinding is reconcile for one binding; checkQuarantine also fails it while an unrevocable orphan is held.
+func (m *DurableLeaseMinter) reconcileBinding(ctx context.Context, binding string, checkQuarantine bool) error {
 	if err := m.journal.CheckDatabaseCleanupOwner(ctx, m.owner); err != nil {
 		return err
 	}
@@ -405,6 +530,11 @@ func (m *DurableLeaseMinter) reconcile(ctx context.Context, binding string) erro
 	if err != nil {
 		return err
 	}
+	return m.reconcileRecords(ctx, binding, records, checkQuarantine)
+}
+
+// reconcileRecords is reconcileBinding over records the caller already listed; each revoke still checks ownership first.
+func (m *DurableLeaseMinter) reconcileRecords(ctx context.Context, binding string, records []store.DatabaseCleanup, checkQuarantine bool) error {
 	m.activeMu.Lock()
 	active := make(map[string]bool, len(m.active))
 	for _, lease := range m.active {
@@ -432,7 +562,7 @@ func (m *DurableLeaseMinter) reconcile(ctx context.Context, binding string) erro
 			failure = fmt.Errorf("database binding cleanup incomplete: %w", err)
 		}
 	}
-	if failure == nil && binding != "" {
+	if failure == nil && checkQuarantine && binding != "" {
 		// An unknown issuance whose orphan Vault cannot revoke, held by any
 		// replica, closes the binding.
 		if quarantined, err := m.journal.DatabaseBindingQuarantined(ctx, binding); err != nil || quarantined {
@@ -459,8 +589,16 @@ const (
 	unknownStuck
 )
 
+// orphanAgeMargin is the least OrphanAge may exceed IssueTimeout by, for clock skew between Vault and the broker.
+const orphanAgeMargin = 30 * time.Second
+
 // orphanAge is how old an unaccounted lease must be, by Vault's clock.
-func (m *DurableLeaseMinter) orphanAge() time.Duration { return m.opts.IssueTimeout + time.Minute }
+func (m *DurableLeaseMinter) orphanAge() time.Duration {
+	if m.opts.OrphanAge > 0 {
+		return m.opts.OrphanAge
+	}
+	return m.opts.IssueTimeout + time.Minute
+}
 
 // credentialPath is one mount and role whose unknown issuances share a check.
 type credentialPath struct{ mount, role string }
@@ -772,20 +910,21 @@ func (m *DurableLeaseMinter) Mint(ctx context.Context, scope AgentScope, svc *Da
 	defer cancel()
 	stop := context.AfterFunc(m.ctx, cancel)
 	defer stop()
-	if err := m.lock(ctx); err != nil {
+	binding := databaseBinding(scope.VaultID, svc)
+	unlock, err := m.lockDatabase(ctx, binding)
+	if err != nil {
 		if m.draining.Load() {
 			return nil, errDraining
 		}
 		return nil, err
 	}
-	defer m.mu.Unlock()
+	defer unlock()
 	if m.draining.Load() {
 		return nil, errDraining
 	}
 	if m.ctx.Err() != nil || m.untilFence(time.Now()) <= 0 {
 		return nil, fmt.Errorf("database cleanup authority unavailable")
 	}
-	binding := databaseBinding(scope.VaultID, svc)
 	m.adoptLegacy(ctx, binding, svc)
 	if err := m.reconcile(ctx, binding); err != nil {
 		return nil, err
@@ -856,7 +995,17 @@ func (m *DurableLeaseMinter) issue(caller context.Context, scope AgentScope, svc
 		_ = m.reconcile(cleanupCtx, binding)
 		return nil, err
 	}
+	// Active before the journal row names the lease, so reconcile never revokes it as a dead session's.
+	m.activeMu.Lock()
+	m.active[credential.LeaseID] = durableLease{accessor: session.Accessor, binding: binding, expires: session.ExpiresAt, session: session}
+	m.activeMu.Unlock()
+	dropActive := func() {
+		m.activeMu.Lock()
+		delete(m.active, credential.LeaseID)
+		m.activeMu.Unlock()
+	}
 	if err := m.journal.SetDatabaseCleanupLease(ctx, m.owner, session.Accessor, credential.LeaseID); err != nil {
+		dropActive()
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), leaseRevokeTimeout)
 		defer cleanupCancel()
 		_ = m.client.RevokeDatabaseLeaseConfirmed(cleanupCtx, credential.LeaseID)
@@ -864,6 +1013,7 @@ func (m *DurableLeaseMinter) issue(caller context.Context, scope AgentScope, svc
 		return nil, fmt.Errorf("persist issued database lease: %w", err)
 	}
 	if err := caller.Err(); err != nil {
+		dropActive()
 		// The lease is journaled, so a failed revoke here is retried by path.
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), leaseRevokeTimeout)
 		defer cleanupCancel()
@@ -877,9 +1027,6 @@ func (m *DurableLeaseMinter) issue(caller context.Context, scope AgentScope, svc
 	if expiry.After(session.ExpiresAt) {
 		expiry = session.ExpiresAt
 	}
-	m.activeMu.Lock()
-	m.active[credential.LeaseID] = durableLease{accessor: session.Accessor, expires: session.ExpiresAt, session: session}
-	m.activeMu.Unlock()
 	return &Lease{ID: credential.LeaseID, Username: credential.Username, Password: credential.Password, ExpiresAt: expiry, Renewable: credential.Renewable}, nil
 }
 
@@ -909,18 +1056,30 @@ func (m *DurableLeaseMinter) Renew(ctx context.Context, id string, increment tim
 func (m *DurableLeaseMinter) Revoke(ctx context.Context, id string) error {
 	m.activeMu.Lock()
 	lease, ok := m.active[id]
+	m.activeMu.Unlock()
 	if !ok {
-		m.activeMu.Unlock()
 		return fmt.Errorf("database session is not active")
 	}
-	delete(m.active, id)
-	m.activeMu.Unlock()
-	// Retirement cannot wait for external cleanup: even a timed-out caller must
-	// leave this durable record visible to reconciliation and binding admission.
-	if err := m.lock(ctx); err != nil {
+	drop := func() bool {
+		m.activeMu.Lock()
+		defer m.activeMu.Unlock()
+		if _, held := m.active[id]; !held {
+			return false
+		}
+		delete(m.active, id)
+		return true
+	}
+	// The lease stays active until its key is held, so reconciliation never revokes it under this caller.
+	unlock, err := m.lockDatabase(ctx, lease.binding)
+	if err != nil {
+		// A timed-out caller still leaves the record to reconciliation.
+		drop()
 		return err
 	}
-	defer m.mu.Unlock()
+	defer unlock()
+	if !drop() {
+		return fmt.Errorf("database session is not active")
+	}
 	if err := m.client.RevokeDatabaseLeaseConfirmed(ctx, id); err != nil {
 		return err
 	}
@@ -941,8 +1100,8 @@ func (m *DurableLeaseMinter) Close(ctx context.Context) error {
 	defer func() { _ = m.release() }()
 	// Drain: no new issuance starts, and one under way finishes and journals its lease before authority ends.
 	m.BeginDrain()
-	if err := m.lock(ctx); err == nil {
-		m.mu.Unlock()
+	if unlock, err := m.lockAll(ctx); err == nil {
+		unlock()
 	}
 	m.cancel()
 	select {
@@ -950,10 +1109,11 @@ func (m *DurableLeaseMinter) Close(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	if err := m.lock(ctx); err != nil {
+	unlock, err := m.lockAll(ctx)
+	if err != nil {
 		return err
 	}
-	defer m.mu.Unlock()
+	defer unlock()
 	if m.closed {
 		return m.closeErr
 	}
@@ -961,7 +1121,7 @@ func (m *DurableLeaseMinter) Close(ctx context.Context) error {
 	m.activeMu.Lock()
 	m.active = make(map[string]durableLease)
 	m.activeMu.Unlock()
-	err := m.reconcile(ctx, "")
+	err = m.reconcileDatabases(ctx, func(string) (func(), bool) { return func() {}, true })
 	if releaseErr := m.release(); err == nil {
 		err = releaseErr
 	}

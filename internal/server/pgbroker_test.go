@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -250,5 +252,26 @@ func TestAgentAuthAdapter(t *testing.T) {
 	failing := NewAgentAuthAdapter(fakeSessionResolver{err: fmt.Errorf("invalid session")})
 	if _, err := failing.Authenticate(context.Background(), "bad", ""); err == nil {
 		t.Fatal("expected error passthrough")
+	}
+}
+
+type attestingResolver struct {
+	brokercore.SessionResolver
+	scope *brokercore.ProxyScope
+}
+
+func (r attestingResolver) Attest(context.Context, string, netip.Addr) (*brokercore.ProxyScope, error) {
+	return r.scope, nil
+}
+
+// A vault hint that does not match an attested workload is refused with what the attestation proved, and still matches its sentinel.
+func TestAuthenticatePeerHintMismatchCarriesAttestedContext(t *testing.T) {
+	scope := &brokercore.ProxyScope{AgentID: "agent", VaultID: "vault", VaultName: "allowed", Pool: "pool-a", WorkloadID: "pod-uid",
+		Pod: brokercore.PodRef{Namespace: "agents", Name: "runner-1", UID: "pod-uid"}}
+	peer := netip.MustParseAddr("10.244.0.9")
+	_, err := agentAuthAdapter{resolver: attestingResolver{scope: scope}}.AuthenticatePeer(context.Background(), "tok", "other", peer, false)
+	want := brokercore.DenialContext{Pool: "pool-a", Namespace: "agents", PodName: "runner-1", PodUID: "pod-uid", Peer: peer.String(), Verified: true, Agent: "agent"}
+	if got := brokercore.DenialKnown(err); got == nil || *got != want || !errors.Is(err, brokercore.ErrVaultHintMismatch) || errors.Is(err, brokercore.ErrInvalidSession) {
+		t.Fatalf("err %v known %+v, want %+v", err, brokercore.DenialKnown(err), want)
 	}
 }

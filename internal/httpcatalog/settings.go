@@ -12,30 +12,14 @@ import (
 	"unicode/utf8"
 )
 
-// Settings are an Automation's plain configuration: environment values its
-// runs need, such as an API's base URL, that are not credentials. The broker
-// serves them to the sidecar of the Automation's own worker (GET
-// SettingsPath), which writes them where the agent's shells read them, so a
-// team needs neither a vendor's secret sync, which would copy every team
-// secret onto the worker, nor defaults in its own code.
-//
-// They are never secrets, and the catalog refuses what looks like one: a name
-// that reads as a credential's, a value holding a Gatehouse placeholder, or a
-// value shaped like a known credential. A name the worker's own runtime sets,
-// or one that changes how a shell, a loader, git or a proxy behaves, is
-// refused too, so a setting can only add configuration.
+// Settings are an Automation's plain configuration, never credentials; the catalog refuses secret-looking and runtime-owned names and values.
 const (
-	// SettingsMaxBytesEnv names the setting for how many bytes one
-	// Automation's settings may hold, names and values together (validate
-	// --settings-max-bytes). Empty means DefaultSettingsMaxBytes.
+	// SettingsMaxBytesEnv sets how many bytes one Automation's settings may hold; empty means DefaultSettingsMaxBytes.
 	SettingsMaxBytesEnv = "AGENT_VAULT_CATALOG_SETTINGS_MAX_BYTES"
 	// DefaultSettingsMaxBytes is far above what configuration needs: a few
 	// hundred bytes is typical.
 	DefaultSettingsMaxBytes = 64 << 10
-	// MaxSettingsMaxBytes is the highest limit the setting takes. The values
-	// become environment variables, and Linux caps a process's arguments and
-	// environment together at a few MiB, so one Automation's settings stay
-	// well under it.
+	// MaxSettingsMaxBytes is the highest limit the setting takes, since the values become environment variables.
 	MaxSettingsMaxBytes = 1 << 20
 	minSettingsMaxBytes = 1 << 10
 	// SettingsPath is the broker's route for a sidecar to read its run's
@@ -94,9 +78,7 @@ var reservedSettings = map[string]bool{
 // reservedPrefixes cover whole families: Gatehouse's, the runtime's, the shell's, the loader's, git's, TLS trust, the cluster's, and package managers' and interpreters'.
 var reservedPrefixes = []string{"GATEHOUSE_", "AGENT_VAULT_", "CURSOR_", "BASH_", "LD_", "DYLD_", "GIT_", "SSL_", "KUBERNETES_", "PIP_", "UV_", "NPM_CONFIG_", "NODE_TLS_", "XDG_", "PYTHON"}
 
-// credentialValue matches a value shaped like a known credential: a PEM
-// block, a GitHub, Slack, AWS or API key, a JWT, or a URL carrying a
-// password.
+// credentialValue matches a value shaped like a known credential.
 var credentialValue = regexp.MustCompile(`-----BEGIN|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\bxox[abposre]-[A-Za-z0-9-]{10,}|\bA[KS]IA[0-9A-Z]{16}\b|\bsk-[A-Za-z0-9_-]{20,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.|://[^/\s@:]*:[^/\s@]+@`)
 
 // CheckSetting checks one setting. Its error names the setting when the name

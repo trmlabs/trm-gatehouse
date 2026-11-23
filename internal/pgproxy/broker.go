@@ -41,10 +41,12 @@ type Options struct {
 	LedgerTimeout         time.Duration
 	AuthorizationInterval time.Duration // recheck identity and binding (default 30s)
 	AuthorizationTimeout  time.Duration // fail closed if recheck stalls (default 5s)
-	HandshakeTimeout      time.Duration
-	StartupTimeout        time.Duration // bound on the pre-auth phase (default 5s)
-	MinRenewInterval      time.Duration // floor on the renew cadence (default 5s)
-	MaxConns              int           // cap on concurrent SERVING connections = upstream DB connections, all databases (default 10,000)
+	// AuthorizationGrace keeps a session open through unanswered rechecks; zero reads the environment, negative is off.
+	AuthorizationGrace time.Duration
+	HandshakeTimeout   time.Duration
+	StartupTimeout     time.Duration // bound on the pre-auth phase (default 5s)
+	MinRenewInterval   time.Duration // floor on the renew cadence (default 5s)
+	MaxConns           int           // cap on concurrent SERVING connections = upstream DB connections, all databases (default 10,000)
 	// DefaultDatabaseConns is a database's ceiling when its catalog entry
 	// sets no maxConns (default 50).
 	DefaultDatabaseConns int
@@ -137,6 +139,11 @@ func New(addr string, opts Options) *Broker {
 	}
 	if opts.AuthorizationTimeout <= 0 {
 		opts.AuthorizationTimeout = 5 * time.Second
+	}
+	if opts.AuthorizationGrace == 0 {
+		opts.AuthorizationGrace = recheckGraceFromEnv(opts.Logger)
+	} else if opts.AuthorizationGrace < 0 {
+		opts.AuthorizationGrace = 0
 	}
 	if opts.HandshakeTimeout <= 0 {
 		opts.HandshakeTimeout = defaultHandshakeTimeout
@@ -724,7 +731,7 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 		b.logger.Warn("pgproxy: decoy credential presented; refusing session")
 		if b.decoyDenied.allow(time.Now(), b.logger) {
 			b.auditDenied(auditchain.Event{Binding: "decoy/" + presented.match.Label, Decision: presented.match.Surface,
-				Database: auditchain.DatabaseField(requestedDB)}, outcomeDecoy)
+				Database: auditchain.DatabaseField(requestedDB), Operation: "pg.session"}, outcomeDecoy)
 		}
 		writeClientError(backend, "28000", "authentication", "Agent Vault: authentication failed")
 		return
@@ -733,19 +740,26 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 		if err == nil {
 			err = fmt.Errorf("incomplete agent scope")
 		}
-		b.logger.Warn("pgproxy: agent authentication failed", slog.String("error", err.Error()))
+		var unanswered *unansweredError
+		transient := errors.As(err, &unanswered)
+		b.logger.Warn("pgproxy: agent authentication failed", slog.String("error", err.Error()), slog.Bool("transient", transient))
 		// Anyone can reach this point, so these rows are rate-limited.
 		if b.denied.allow(time.Now(), b.logger) {
 			// The refusing check, and for a signing-key refusal the token's
 			// kid and the peer; never the token.
-			event := auditchain.Event{}
+			event := auditchain.Event{Operation: "pg.session"}
 			if reason := brokercore.DenialReason(err); reason != "" {
 				event.Decision = "identity_" + reason
 			}
 			if key := brokercore.DenialKey(err); key != nil {
 				event.Kid, event.KidSHA256, event.Peer = key.Kid, key.KidSHA256, key.Peer
 			}
-			b.auditDenied(event, "authentication")
+			brokercore.DenialKnown(err).Fill(&event)
+			b.auditDenied(event, refusalOutcome(transient, "authentication"))
+		}
+		if transient {
+			writeClientError(backend, sqlStateRetry, outcomeStoreUnavailable, messageRetry)
+			return
 		}
 		writeClientError(backend, "28000", "authentication", "Agent Vault: authentication failed")
 		return
@@ -902,6 +916,11 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 		current.ActorID == scope.ActorID && current.VaultID == scope.VaultID && current.WorkloadID == scope.WorkloadID
 	checkCancel()
 	if !valid {
+		if !identityChanged(current, checkErr, scope) && unconfirmed(checkErr, checkCtx) {
+			b.logger.Warn("pgproxy: identity recheck unanswered; asking the client to retry", slog.String("error", errString(checkErr)))
+			refuse(outcomeStoreUnavailable, sqlStateRetry, messageRetry)
+			return
+		}
 		refuse("authentication", "28000", "Agent Vault: authentication failed")
 		return
 	}
@@ -917,7 +936,13 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 	event.Tier, event.Decision, event.Groups, event.CacheAgeSec = who.Tier, who.Decision, who.Groups, who.CacheAgeSec
 	event.RequesterDepartment = auditchain.DepartmentField(who.Department)
 	event.Source, event.Automation, event.AutomationName, event.AutomationOwner = who.Source, who.Automation, who.AutomationName, who.AutomationOwner
-	event.Run, event.ParentRun = who.Run, who.ParentRun
+	event.Run, event.ParentRun, event.TokenID = who.Run, who.ParentRun, who.TokenID
+	// Every path below, pooled or not, ends the session by the run token's expiry as well as the Pod's deadline.
+	// The authenticator's scope may be shared, so this connection caps its own copy.
+	capped := *scope
+	capped.NotAfter = sessionEnd(scope.NotAfter, who.NotAfter)
+	scope = &capped
+	event.User, event.AgentIdentity = who.User, who.AgentIdentity
 	if who.Kind == "person" || who.Kind == "agent" || who.Kind == "automation" {
 		event.Requester = who.Subject
 	}
@@ -927,7 +952,16 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 		event.Binding = databaseBinding(scope.VaultID, &DatabaseService{Name: requestedDB})
 		b.logger.Warn("pgproxy: database refused by the authorization model",
 			slog.String("vault", scope.VaultID), slog.String("database", requestedDB), slog.String("decision", refused.Outcome))
+		if refused.Transient() {
+			refuse(refused.Outcome, sqlStateRetry, fmt.Sprintf("Agent Vault: could not confirm access just now (%s); retry shortly", refused.Outcome))
+			return
+		}
 		refuse(refused.Outcome, "42501", fmt.Sprintf("Agent Vault: not authorized for database %q (%s)", requestedDB, refused.Outcome))
+		return
+	}
+	if err != nil && brokercore.StoreUnavailable(err) {
+		b.logger.Warn("pgproxy: database service resolution unanswered; asking the client to retry", slog.String("database", requestedDB), slog.String("error", err.Error()))
+		refuse(outcomeStoreUnavailable, sqlStateRetry, messageRetry)
 		return
 	}
 	if err != nil {
@@ -1122,7 +1156,7 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 	}()
 	defer func() { relayCancel(); <-authorizationDone }()
 	if !scope.NotAfter.IsZero() {
-		// A pool Pod's session ends at its deadline, independent of any recheck.
+		// A pool Pod's session ends at its deadline or its run token's expiry, independent of any recheck.
 		deadline := time.AfterFunc(time.Until(scope.NotAfter), func() { endWith(&noticeDeadline) })
 		defer deadline.Stop()
 	}

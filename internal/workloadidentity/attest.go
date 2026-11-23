@@ -122,10 +122,14 @@ func (r *Resolver) fetchSigningKeys(ctx context.Context, d *domain, flight chan 
 		}
 		j.keys, j.fetched = keys, r.now()
 	}
-	j.flight = nil
 	j.mu.Unlock()
-	// Log before releasing waiters so a returned waiter has seen the line.
-	defer close(flight)
+	// The fetch stays in flight until its line is logged, so an idle set has already logged.
+	defer func() {
+		j.mu.Lock()
+		j.flight = nil
+		j.mu.Unlock()
+		close(flight)
+	}()
 	name := d.name
 	if name == "" {
 		name = "in-cluster"
@@ -391,6 +395,20 @@ func (r *Resolver) attest(ctx context.Context, token string, peer netip.Addr, re
 	if err != nil {
 		return nil, brokercore.WithPeer(err, peer)
 	}
+	// The token is verified, so its Pod and namespace are facts; the rest is added as it is learned.
+	known := brokercore.DenialContext{Namespace: c.Kubernetes.Namespace, PodName: c.Kubernetes.Pod.Name, PodUID: c.Kubernetes.Pod.UID}
+	if peer.IsValid() {
+		known.Peer = peer.Unmap().String()
+	}
+	scope, err := r.attestVerified(ctx, c, d, token, peer, renewal, &known)
+	if err != nil {
+		return nil, brokercore.WithDenialContext(err, known)
+	}
+	return scope, nil
+}
+
+// attestVerified is attest after the token verifies; it fills known as the binding and the live Pod are read.
+func (r *Resolver) attestVerified(ctx context.Context, c claims, d *domain, token string, peer netip.Addr, renewal bool, known *brokercore.DenialContext) (*brokercore.ProxyScope, error) {
 	k := c.Kubernetes
 	var binding *Binding
 	for i := range r.config.Bindings {
@@ -403,9 +421,12 @@ func (r *Resolver) attest(ctx context.Context, token string, peer netip.Addr, re
 	if binding == nil {
 		return nil, brokercore.Denied("no_binding")
 	}
+	known.Pool = binding.Pool
 	attestation := brokercore.AttestationFrom(ctx)
 	if binding.Proxy != nil {
-		return r.attestProxied(ctx, binding, c, d, peer, attestation, renewal)
+		// The token is the proxy's own, so its Pod is not the caller's.
+		known.Namespace, known.PodName, known.PodUID = "", "", ""
+		return r.attestProxied(ctx, binding, c, d, peer, attestation, renewal, known)
 	}
 	// Only a proxy binding may vouch for another Pod, and a remote cluster's sidecar only where the broker reads that cluster's Pods.
 	if attestation != "" || (d.remote && d.pods == nil) {
@@ -424,6 +445,10 @@ func (r *Resolver) attest(ctx context.Context, token string, peer netip.Addr, re
 			return nil, errPodLookupUnavailable
 		}
 		return nil, brokercore.Denied("pod_unreadable")
+	}
+	if pod.Metadata.UID == k.Pod.UID && pod.Metadata.Name == k.Pod.Name && !binding.Service {
+		known.ClaimedAccount = pod.Metadata.Annotations[brokercore.ClaudeAccountAnnotation]
+		known.ClaimedSession = pod.Metadata.Annotations[brokercore.ClaudeSessionAnnotation]
 	}
 	var notAfter time.Time
 	var refusedContainer string
@@ -455,7 +480,8 @@ func (r *Resolver) attest(ctx context.Context, token string, peer netip.Addr, re
 	if binding.Service {
 		kind = IdentityServiceToken
 	}
-	if !r.profileAdmits(binding.Pool, d, kind, k.Namespace, pod.controllerKind(), pod.images()) {
+	claude := !binding.Service && pod.Metadata.Annotations[brokercore.ClaudeAccountAnnotation] != ""
+	if !r.profileAdmits(binding.Pool, d, kind, k.Namespace, pod.controllerKind(), pod.images(), claude) {
 		return nil, brokercore.Denied("catalog_profile")
 	}
 	scope, err := r.grant(ctx, binding, "")
@@ -465,7 +491,7 @@ func (r *Resolver) attest(ctx context.Context, token string, peer netip.Addr, re
 	if (c.Expires <= r.now().Unix() && !renewal) || !r.now().Before(notAfter) {
 		return nil, brokercore.Denied("deadline")
 	}
-	if ctx.Err() != nil {
+	if ended(ctx) != nil {
 		return nil, unfinished(ctx, brokercore.Denied("deadline"))
 	}
 	scope.WorkloadID, scope.Pool, scope.IdentityKind, scope.NotAfter = k.Pod.UID, binding.Pool, brokercore.KindPodToken, notAfter
@@ -474,6 +500,7 @@ func (r *Resolver) attest(ctx context.Context, token string, peer netip.Addr, re
 		scope.IdentityKind = brokercore.KindServiceToken
 	} else {
 		scope.ClaimedRun = pod.Metadata.Annotations[brokercore.CursorRunAnnotation]
+		scope.ClaimedAccount = pod.Metadata.Annotations[brokercore.ClaudeAccountAnnotation]
 	}
 	scope.Pod = brokercore.PodRef{Domain: d.name, Namespace: k.Namespace, Name: k.Pod.Name, UID: k.Pod.UID, Container: binding.ContainerName}
 	return scope, nil

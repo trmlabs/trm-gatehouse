@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"time"
 )
 
 // sessionPreamble opens the line an in-Pod sidecar sends, inside its TLS stream and before the PostgreSQL
@@ -109,6 +110,11 @@ type Requester struct {
 	Source, Automation, AutomationName, AutomationOwner string
 	// Run and ParentRun (the registering Automation run for a subagent) are for audit only.
 	Run, ParentRun string
+	// User and AgentIdentity are the person and agent the audit row names; audit only.
+	User, AgentIdentity string
+	// TokenID is a Claude session token's jti, audit only; NotAfter is when the run token expires, which ends the session.
+	TokenID  string
+	NotAfter time.Time
 }
 
 type requesterKey struct{}
@@ -132,3 +138,20 @@ func RecordRequester(ctx context.Context, r Requester) {
 type RefusedError struct{ Outcome string }
 
 func (e *RefusedError) Error() string { return "not authorized: " + e.Outcome }
+
+// Transient reports a refusal made because a dependency gave no answer, so the login is worth retrying.
+func (e *RefusedError) Transient() bool {
+	switch e.Outcome {
+	case "entitlement_unavailable", "entitlement_rate_limited", "subagent_unavailable", "session_missing", "session_bind_unavailable":
+		return true
+	}
+	return false
+}
+
+// sessionEnd is the earlier of a Pod's deadline and its run token's expiry, either of which may be zero.
+func sessionEnd(deadline, token time.Time) time.Time {
+	if deadline.IsZero() || (!token.IsZero() && token.Before(deadline)) {
+		return token
+	}
+	return deadline
+}

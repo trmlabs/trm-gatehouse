@@ -34,6 +34,10 @@ type durableVaultFixture struct {
 	journal        *store.SQLStore
 	mintStarted    chan struct{}
 	mintRelease    chan struct{}
+	// slowRole holds credential reads for that role until slowRelease closes, without holding the fixture lock.
+	slowRole    string
+	slowStarted chan struct{}
+	slowRelease chan struct{}
 	// Vault's lease store as the lease list shows it: the lease each live
 	// child token issued, plus leases other Vault clients hold.
 	leases   map[string]string
@@ -42,6 +46,8 @@ type durableVaultFixture struct {
 	foreign  []string
 	lists    int
 	denyList bool
+	// leaseRevokes counts lease revokes Vault answered.
+	leaseRevokes int
 	// revokeStatus, when set, answers every lease revoke with this status.
 	revokeStatus int
 	// credsStatus, when set, answers every credential read with this status
@@ -110,6 +116,18 @@ func durableFixtureOn(t *testing.T, st *store.SQLStore) (*hashicorp.Client, *sto
 				write(map[string]any{"errors": f.credsErrors})
 				return
 			}
+			if f.slowRole != "" && strings.Contains(r.URL.Path, "/creds/"+f.slowRole) {
+				f.mu.Unlock()
+				select {
+				case f.slowStarted <- struct{}{}:
+				default:
+				}
+				select {
+				case <-f.slowRelease:
+				case <-r.Context().Done():
+				}
+				f.mu.Lock()
+			}
 			f.issued++
 			f.live[ref] = true
 			f.leases[ref] = strings.TrimPrefix(r.URL.Path, "/v1/") + "/lease-" + ref
@@ -163,6 +181,7 @@ func durableFixtureOn(t *testing.T, st *store.SQLStore) (*hashicorp.Client, *sto
 			if body["sync"] != true {
 				t.Error("database revoke was not synchronous")
 			}
+			f.leaseRevokes++
 			delete(f.live, leaseRef(strings.TrimPrefix(r.URL.Path, "/v1/sys/leases/revoke/")))
 			w.WriteHeader(204)
 		case strings.HasPrefix(r.URL.Path, "/v1/sys/leases/lookup/") && r.URL.Query().Get("list") == "true":
@@ -538,5 +557,107 @@ func TestDurableLeaseVaultRefusalClosesItsRecord(t *testing.T) {
 	}
 	if err = m.Revoke(ctx, lease.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// An orphan age within the margin of the issuance bound could revoke an issuance still under way.
+func TestDurableLeaseOrphanAgeMustExceedIssueTimeout(t *testing.T) {
+	client, st, _ := durableFixture(t)
+	for _, age := range []time.Duration{time.Second, 10 * time.Second, 11 * time.Second, 39 * time.Second} {
+		if _, err := NewDurableLeaseMinter(context.Background(), client, st, DurableLeaseOptions{RetryInterval: time.Hour, IssueTimeout: 10 * time.Second, OrphanAge: age}); err == nil {
+			t.Fatalf("orphan age %v within the margin of the issue timeout was accepted", age)
+		}
+	}
+	m, err := NewDurableLeaseMinter(context.Background(), client, st, DurableLeaseOptions{RetryInterval: time.Hour, IssueTimeout: 10 * time.Second, OrphanAge: 40 * time.Second})
+	if err != nil {
+		t.Fatalf("orphan age past the margin: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_ = m.Close(ctx)
+}
+
+// A reconcile pass that holds the database while Revoke waits must not revoke the lease out from under it.
+func TestDurableLeaseRevokeWaitingForKeyKeepsLeaseActive(t *testing.T) {
+	client, st, f := durableFixture(t)
+	m := newDurableForTest(t, client, st)
+	svc := &DatabaseService{Name: "db", Mount: "database", Role: "r"}
+	ctx := context.Background()
+	lease, err := m.Mint(ctx, AgentScope{VaultID: "vault"}, svc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := databaseBinding("vault", svc)
+	f.mu.Lock()
+	before := f.leaseRevokes
+	f.mu.Unlock()
+	unlock, err := m.keys.lock(ctx, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revoked := make(chan error, 1)
+	go func() { revoked <- m.Revoke(ctx, lease.ID) }()
+	// Wait until Revoke is queued on the key this test holds.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		m.keys.mu.Lock()
+		e := m.keys.entries[binding]
+		queued := e != nil && e.refs > 1
+		m.keys.mu.Unlock()
+		if queued {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Revoke never queued on the database key")
+		}
+	}
+	if err := m.reconcileBinding(ctx, binding, false); err != nil {
+		t.Fatalf("reconcile while Revoke waits: %v", err)
+	}
+	unlock()
+	if err := <-revoked; err != nil {
+		t.Fatalf("Revoke after a reconcile pass held its database: %v", err)
+	}
+	f.mu.Lock()
+	n := f.leaseRevokes - before
+	f.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("lease revoked %d times, want once by its own Revoke", n)
+	}
+}
+
+// A record a Revoke cleared after the pass listed it is not revoked a second time.
+func TestDurableLeaseReconcileSkipsRecordClearedSinceList(t *testing.T) {
+	client, st, f := durableFixture(t)
+	m := newDurableForTest(t, client, st)
+	ctx := context.Background()
+	lease, err := m.Mint(ctx, AgentScope{VaultID: "vault"}, &DatabaseService{Name: "db", Mount: "database", Role: "r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	before := f.leaseRevokes
+	f.mu.Unlock()
+	if !m.gate.tryRLock() {
+		t.Fatal("gate unavailable")
+	}
+	defer m.gate.rUnlock()
+	first := true
+	err = m.reconcileDatabases(ctx, func(binding string) (func(), bool) {
+		if first {
+			first = false
+			if err := m.Revoke(ctx, lease.ID); err != nil {
+				t.Fatalf("Revoke between list and lock: %v", err)
+			}
+		}
+		return m.keys.tryLock(binding)
+	})
+	if err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	f.mu.Lock()
+	n := f.leaseRevokes - before
+	f.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("lease revoked %d times, want once", n)
 	}
 }

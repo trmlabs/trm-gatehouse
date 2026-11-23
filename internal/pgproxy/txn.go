@@ -203,7 +203,7 @@ func (b *Broker) servePooled(ctx context.Context, conn net.Conn, backend *pgprot
 	}()
 	defer func() { relayCancel(); <-authorizationDone }()
 	if !scope.NotAfter.IsZero() {
-		// A pool Pod's session ends at its deadline, as on the unpooled path.
+		// A pool Pod's session ends at its deadline or run token's expiry, as on the unpooled path.
 		deadline := time.AfterFunc(time.Until(scope.NotAfter), func() { s.killWith(&noticeDeadline) })
 		defer deadline.Stop()
 	}

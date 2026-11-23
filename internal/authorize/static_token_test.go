@@ -189,6 +189,21 @@ func TestSignedTokenAgentIsDecidedForItsBlockAndHarness(t *testing.T) {
 	if refusal != "" || who.Kind != "automation" || who.Subject != "signed-1" || who.Source != SourceSignedToken || who.Automation != "signed-1" || who.RunPerson != "" {
 		t.Fatalf("%q %+v", refusal, who)
 	}
+	// The run and the actor a signed token carries are the row's run and requester; a static token's are not read.
+	who, _ = Resolve(context.Background(), pool, "", Claims{TokenAgent: "signed-1", TokenSource: SourceSignedToken, TokenRun: "42:refs/heads/x", TokenActor: "octo-cat"}, nil, nil)
+	if who.Run != "42:refs/heads/x" || who.Audited() != "octo-cat" {
+		t.Errorf("run and actor: %+v", who)
+	}
+	if who, _ = Resolve(context.Background(), pool, "", Claims{TokenAgent: "signed-1", TokenRun: "42", TokenActor: "x"}, nil, nil); who.Run != "" || who.RunPerson != "" {
+		t.Errorf("a token with no signed source: %+v", who)
+	}
+	// A refusal made before any entry is authorized still names the signed token's run and actor.
+	if got := Attribute(context.Background(), pool, "", Claims{TokenAgent: "signed-1", TokenSource: SourceSignedToken, TokenRun: "42:1", TokenActor: "octo-cat"}, nil); got.Automation != "signed-1" || got.Run != "42:1" || got.RunPerson != "octo-cat" {
+		t.Errorf("attribute: %+v", got)
+	}
+	if got := Attribute(context.Background(), pool, "", Claims{TokenAgent: "signed-1", TokenRun: "42", TokenActor: "x"}, nil); got.Run != "" || got.RunPerson != "" {
+		t.Errorf("attribute for a token with no signed source: %+v", got)
+	}
 	// A Cursor run token may not name a signed-token block's id, and a Cursor Automation is not reachable by a signed token.
 	if _, refusal := Resolve(context.Background(), pool, "", Claims{TokenAgent: "auto-1", TokenSource: SourceSignedToken}, nil, nil); refusal != "automation_unlisted" {
 		t.Errorf("a block with no identity of its own: %q", refusal)

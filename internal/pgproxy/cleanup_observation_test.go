@@ -78,22 +78,22 @@ func TestCleanupSnapshotTransitions(t *testing.T) {
 	if err := st.DeleteDatabaseCleanup(context.Background(), "synthetic"); err != nil {
 		t.Fatal(err)
 	}
-	m.mu.Lock()
+	_ = m.gate.lock(context.Background())
 	m.journal = observationJournal{CleanupJournal: st, onRead: func() { b.mu.Lock(); b.connectionGeneration++; b.mu.Unlock() }}
-	m.mu.Unlock()
+	m.gate.unlock()
 	got, err = snapshot(context.Background())
 	if err != nil || got.Consistent {
 		t.Fatal("connection race reported consistent")
 	}
-	m.mu.Lock()
+	_ = m.gate.lock(context.Background())
 	m.journal = observationJournal{CleanupJournal: st, fail: true}
-	m.mu.Unlock()
+	m.gate.unlock()
 	if _, err := snapshot(context.Background()); err == nil {
 		t.Fatal("journal error ignored")
 	}
-	m.mu.Lock()
+	_ = m.gate.lock(context.Background())
 	m.journal = st
-	m.mu.Unlock()
+	m.gate.unlock()
 	vault.mu.Lock()
 	vault.denyLookup = true
 	vault.mu.Unlock()

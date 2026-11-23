@@ -44,6 +44,8 @@ export interface InstanceStatus {
   allowed_email_domains?: string[];
   invite_only?: boolean;
   base_url?: string;
+  oidc_sign_in?: boolean;
+  password_sign_in?: boolean;
 }
 
 export interface CredentialStoreInfo {
@@ -69,14 +71,15 @@ const rootRoute = createRootRoute({
 
 // --- Helpers ---
 
-async function requireInitializedOrRedirect() {
+async function requireInitializedOrRedirect(): Promise<InstanceStatus> {
   const resp = await apiFetch("/v1/status");
-  if (resp.ok) {
-    const status = await resp.json();
-    if (!status.initialized) {
-      throw redirect({ to: "/register" });
-    }
+  if (!resp.ok) return {};
+  const status: InstanceStatus = await resp.json();
+  // With local passwords off, the first owner signs in through the identity provider.
+  if (!status.initialized && status.password_sign_in !== false) {
+    throw redirect({ to: "/register" });
   }
+  return status;
 }
 
 // --- Public Routes ---
@@ -111,7 +114,10 @@ const forgotPasswordRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/forgot-password",
   beforeLoad: async () => {
-    await requireInitializedOrRedirect();
+    const status = await requireInitializedOrRedirect();
+    if (status.password_sign_in === false) {
+      throw redirect({ to: "/login" });
+    }
     const resp = await apiFetch("/v1/auth/me");
     if (resp.ok) {
       throw redirect({ to: "/" });
@@ -195,7 +201,7 @@ const authLayoutRoute = createRoute({
     let status: InstanceStatus = {};
     if (statusResp.ok) {
       status = await statusResp.json();
-      if (!status.initialized) throw redirect({ to: "/register" });
+      if (!status.initialized) throw redirect({ to: status.password_sign_in === false ? "/login" : "/register" });
     }
     if (!meResp.ok) {
       throw redirect({ to: "/login" });

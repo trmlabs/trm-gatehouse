@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -151,7 +152,7 @@ func TestIdentityRefusalCodes(t *testing.T) {
 		p := &Proxy{adapter: &HeaderAdapter{Audit: audit}}
 		rec := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodGet, "https://api.vendor.example/", nil)
-		p.adapterIdentityDeny(rec, r, strictAttempt(nil, nil, r.Method, "", "", "deny"), status, "refused", "", nil, 0)
+		p.adapterIdentityDeny(rec, r, strictAttempt(nil, nil, r.Method, "", "", "deny"), status, "refused", "", nil, nil, 0)
 		if rec.Code != status || rec.Header().Get(RefusalHeader) != code || audit.last().Outcome != "refused" {
 			t.Errorf("%d: got %d %q, row %q", status, rec.Code, rec.Header().Get(RefusalHeader), audit.last().Outcome)
 		}
@@ -339,5 +340,37 @@ func TestOversizedStreamedBodyNamesItsRefusal(t *testing.T) {
 	if rec.Code != http.StatusRequestEntityTooLarge || rec.Header().Get(RefusalHeader) != "request_too_large" || finished != "request_too_large" ||
 		!strings.HasPrefix(rec.Body.String(), "request_too_large: ") {
 		t.Fatalf("got %d %q %q, row %q", rec.Code, rec.Header().Get(RefusalHeader), rec.Body.String(), finished)
+	}
+}
+
+// A body that reaches its limit streams through; one byte over is refused.
+func TestStreamedBodyAtItsLimitIsNotRefused(t *testing.T) {
+	var got atomic.Int64
+	vendor := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n, _ := io.Copy(io.Discard, r.Body)
+		got.Store(n)
+	}))
+	defer vendor.Close()
+	p := &Proxy{upstream: vendor.Client().Transport.(*http.Transport)}
+	for name, c := range map[string]struct {
+		size int
+		code int
+	}{"at the limit": {1 << 10, http.StatusOK}, "one byte over": {1<<10 + 1, http.StatusRequestEntityTooLarge}} {
+		t.Run(name, func(t *testing.T) {
+			body := &limitedBody{reader: strings.NewReader(strings.Repeat("x", c.size)), remaining: 1 << 10}
+			out, err := http.NewRequest(http.MethodPost, vendor.URL+"/example/repo.git/git-receive-pack", body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got.Store(-1)
+			rec := httptest.NewRecorder()
+			p.relayScreened(rec, out, nil, 1<<20, func(int, string) {}, func(*http.Response) {}, body.exceeded.Load)
+			if rec.Code != c.code {
+				t.Fatalf("got %d, want %d", rec.Code, c.code)
+			}
+			if c.code == http.StatusOK && (got.Load() != int64(c.size) || body.exceeded.Load()) {
+				t.Fatalf("vendor read %d of %d bytes, exceeded %v", got.Load(), c.size, body.exceeded.Load())
+			}
+		})
 	}
 }

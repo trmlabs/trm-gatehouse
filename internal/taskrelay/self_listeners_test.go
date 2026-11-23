@@ -224,7 +224,7 @@ func TestSelfModeRoutedListenersReachTheirOwnBroker(t *testing.T) {
 				t.Fatal("relay never listened")
 			}
 		}
-		defer conn.Close()
+		t.Cleanup(func() { _ = conn.Close() }) // held open
 		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 		if sslFirst {
 			_, _ = conn.Write(binary.BigEndian.AppendUint32([]byte{0, 0, 0, 8}, sslRequestCode))

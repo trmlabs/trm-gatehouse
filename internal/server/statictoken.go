@@ -19,8 +19,8 @@ func (s *Server) EnableStaticToken(addr string) error {
 	if err != nil || host != "127.0.0.1" {
 		return errors.New("the static-token listener binds 127.0.0.1 only, behind its TLS front")
 	}
-	if addr == s.crossClusterAddr {
-		return errors.New("the static-token listener needs its own port, apart from the cross-cluster listener")
+	if addr == s.crossClusterAddr || addr == s.serviceTokenAddr || addr == s.signedTokenAddr {
+		return errors.New("the static-token listener needs its own port, apart from the cross-cluster, service-token and signed-token listeners")
 	}
 	s.staticTokenAddr = addr
 	return nil

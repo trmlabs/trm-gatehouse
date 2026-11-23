@@ -1,4 +1,4 @@
-// Package runnerid verifies the Claude runner's session token locally and derives who is behind an agent session: act.sub is user:<id> or agent:<id>, and act.email names a person (as an Entra UPN) only in a configured domain; act.attested_by is reserved and not read.
+// Package runnerid verifies the Claude runner's session token locally and derives who is behind an agent session: act.sub is user:<id> or agent:<id>, and act.email (else account_email) names a person (as an Entra UPN) only in a configured domain; act.attested_by is reserved and not read.
 // CursorVerifier does the same for Cursor run tokens (cursor.go). The token is never stored or logged; callers keep only its SHA-256.
 package runnerid
 
@@ -40,7 +40,9 @@ type Session struct {
 	Kind        Kind
 	Subject     string   // the lower-cased email for a person (an Entra object ID for a mapped Cursor user); the owner for an agent
 	Owner       string   // the vendor's stable owner (user:, agent: or service_account:), or ""
-	Run         string   // the Cursor run (cloud_agent_id); "" for Claude
+	Run         string   // the Cursor run (cloud_agent_id) or the Claude session (ccr:session_id)
+	TokenID     string   // Claude: the token's jti, for the audit row; "" for Cursor
+	Account     string   // Claude: the account the session runs for (ccr:account_id); "" for Cursor
 	Source      string   // Cursor: how the run started, upper-cased (AUTOMATIONS for an Automation); "" for Claude
 	Automation  string   // Cursor: the Automation that started the run (automation_id), or ""
 	Team        string   // Cursor: the run's team (team_id), one the verifier is configured for; "" for Claude
@@ -85,6 +87,10 @@ type claims struct {
 	Issued   int64           `json:"iat"`
 	NotBefor int64           `json:"nbf"`
 	Role     string          `json:"ccr:role"`
+	Session  string          `json:"ccr:session_id"`
+	Account  string          `json:"ccr:account_id"`
+	TokenID  string          `json:"jti"`
+	Email    string          `json:"account_email"`
 	Act      struct {
 		Sub   string `json:"sub"`
 		Email string `json:"email"`
@@ -142,7 +148,7 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Session, error) {
 		return Session{}, ErrInvalid
 	}
 	sum := sha256.Sum256([]byte(raw))
-	session := Session{Kind: KindNone, Pools: pools, Expires: expires, TokenSHA256: hex.EncodeToString(sum[:])}
+	session := Session{Kind: KindNone, Pools: pools, Run: c.Session, TokenID: c.TokenID, Account: c.Account, Expires: expires, TokenSHA256: hex.EncodeToString(sum[:])}
 	if strings.HasPrefix(c.Act.Sub, "agent:") || strings.HasPrefix(c.Act.Sub, "user:") {
 		session.Owner = c.Act.Sub
 	}
@@ -151,12 +157,17 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Session, error) {
 		// No person behind it, whatever else the token says.
 		session.Kind, session.Subject = KindAgent, c.Act.Sub
 	case strings.HasPrefix(c.Act.Sub, "user:") && len(c.Act.Sub) > len("user:"):
-		// A person only with a recorded email in a configured domain; otherwise no person and T0 at most.
-		if email, ok := personEmail(c.Act.Email, v.PersonDomains); ok {
+		// A person only with an email in a configured domain; otherwise no person, which a person pool refuses.
+		// account_email names the account's holder, so it stands in only when the session's creator is that account.
+		recorded := c.Act.Email
+		if recorded == "" && c.Account != "" && c.Act.Sub == "user:"+c.Account {
+			recorded = c.Email
+		}
+		if email, ok := personEmail(recorded, v.PersonDomains); ok {
 			session.Kind, session.Subject = KindPerson, email
 		}
 	}
-	if !plainSubject(session.Subject) || !plainSubject(session.Owner) {
+	if !plainSubject(session.Subject) || !plainSubject(session.Owner) || !plainSubject(session.Run) || !plainSubject(session.TokenID) || !plainSubject(session.Account) {
 		return Session{}, ErrInvalid
 	}
 	return session, nil
@@ -204,4 +215,24 @@ func audience(raw json.RawMessage) []string {
 func (v *Verifier) key(ctx context.Context, kid string) *ecdsa.PublicKey {
 	k, _ := v.cache.key(ctx, kid, v.JWKSURL, v.Client, v.now).(*ecdsa.PublicKey)
 	return k
+}
+
+// ClaudeTokenExpiry reads exp from a Claude runner token without verifying it; callers use it only to end something sooner.
+func ClaudeTokenExpiry(token string) (time.Time, bool) {
+	jwt, ok := strings.CutPrefix(token, tokenPrefix)
+	if !ok || len(token) > 16384 {
+		return time.Time{}, false
+	}
+	parts := strings.Split(jwt, ".")
+	if len(parts) != 3 {
+		return time.Time{}, false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	var c struct {
+		Expires int64 `json:"exp"`
+	}
+	if err != nil || json.Unmarshal(payload, &c) != nil || c.Expires <= 0 {
+		return time.Time{}, false
+	}
+	return time.Unix(c.Expires, 0), true
 }

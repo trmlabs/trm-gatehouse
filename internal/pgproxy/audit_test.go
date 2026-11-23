@@ -125,7 +125,7 @@ func TestBrokerAuditsDenials(t *testing.T) {
 	if got := audit.recorded(); len(got) != 1 || got[0].Outcome != "credential" || got[0].Binding != "vault-1/analytics" {
 		t.Fatalf("mint denial: %+v", got)
 	}
-	if got := unauth.recorded(); len(got) != 1 || got[0].Outcome != "authentication" || got[0].Pool != "" || got[0].PodUID != "" {
+	if got := unauth.recorded(); len(got) != 1 || got[0].Outcome != "authentication" || got[0].Operation != "pg.session" || got[0].Pool != "" || got[0].PodUID != "" {
 		t.Fatalf("authentication denial: %+v", got)
 	} // A signing-key refusal's row names the check, the token's kid and the peer.
 	keyed := &recordingAudit{}
@@ -135,6 +135,31 @@ func TestBrokerAuditsDenials(t *testing.T) {
 	if got := keyed.recorded(); len(got) != 1 || got[0].Decision != "identity_token_keys_pinned_mismatch" || got[0].Kid != "invalid" ||
 		len(got[0].KidSHA256) != 12 || got[0].Peer != "10.20.30.40" {
 		t.Fatalf("key refusal row: %+v", got)
+	}
+}
+
+var testKnown = brokercore.DenialContext{Pool: "pool-a", Namespace: "agents", PodName: "runner-1", PodUID: "pod-uid", ClaimedAccount: "acct-1", ClaimedSession: "session_01"}
+
+func checkKnownRow(t *testing.T, e auditchain.Event) {
+	t.Helper()
+	if e.Decision != "identity_image_not_allowed" || e.Pool != "pool-a" || e.PodUID != "pod-uid" || e.PodNamespace != "agents" || e.PodName != "runner-1" ||
+		e.ClaimedAccount != "acct-1" || e.ClaimedSession != "session_01" {
+		t.Fatalf("refusal row lacks its context: %+v", e)
+	}
+	if e.Requester != "" || e.RequesterKind != "" || e.RequesterOID != "" || e.User != "" {
+		t.Fatalf("a claim reached a requester field: %+v", e)
+	}
+}
+
+// A refused Postgres login's row carries the context the refusal knew, and no requester.
+func TestBrokerDenialRowCarriesKnownContext(t *testing.T) {
+	audit := &recordingAudit{}
+	addr := auditedBroker(t, audit, &fakeMinter{}, "unused:5432", brokercore.WithDenialContext(brokercore.Denied("image_not_allowed"), testKnown))
+	_, _ = runAgentQuery(t, addr, "token", "appdb", "SELECT 1")
+	if got := audit.recorded(); len(got) != 1 {
+		t.Fatalf("rows %+v", got)
+	} else {
+		checkKnownRow(t, got[0])
 	}
 }
 

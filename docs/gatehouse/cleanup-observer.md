@@ -23,7 +23,7 @@ Send `GET /v1/runtime/cleanup-status` with `Authorization: Bearer <projected obs
 | `unknownCleanup` | Records whose credential-issuance outcome remains unknown. |
 | `observedAt` | Server observation time, not a substitute for a fresh authenticated request. |
 
-`ready` requires initialized, healthy cleanup authority, valid parent Vault authorization, consistent connection counts and zero records. `pending` means active connections or known cleanup records remain. `unknown` and HTTP 503 mean the manager must not admit a replacement. Authentication failure returns 401 without state. Without configuration, no observer listener opens. The owner listener never serves this route.
+`ready` requires initialized, healthy cleanup authority, valid parent Vault authorization, consistent connection counts and zero records. `pending` means active connections or known cleanup records remain. While a credential issuance or cleanup pass is under way the observer waits for it up to its own deadline, then answers `unknown`; it never holds database work off while it waits. `unknown` and HTTP 503 mean the manager must not admit a replacement. Authentication failure returns 401 without state. Without configuration, no observer listener opens. The owner listener never serves this route.
 
 Before checking, withdraw the old relay and confirm its Pod is gone so existing connections cannot continue or create new work. Keep new admission stopped through the handover. Fetch a fresh observation from the expected broker after withdrawal; a previous zero-count response cannot authorize a later replacement.
 

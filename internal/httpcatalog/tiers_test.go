@@ -32,7 +32,8 @@ func TestTierGrantRules(t *testing.T) {
 		"Cursor pool with a ceiling":           {`{"name":"p","namespace":"n","serviceAccount":"s","ceiling":"T1"}`, ``, false},
 		"T2 to Cursor person pool":             {`{"name":"p","namespace":"n","serviceAccount":"s","identity":"cursor-session","ceiling":"T2"}`, `,"tier":"T2","requires":["` + group + `"]`, true},
 		"T1 to Cursor person pool":             {`{"name":"p","namespace":"n","serviceAccount":"s","identity":"cursor-session","ceiling":"T1"}`, `,"tier":"T1","requires":["` + group + `"]`, true},
-		"Cursor person pool with a ccpool":     {`{"name":"p","namespace":"n","serviceAccount":"s","identity":"cursor-session","ccpoolID":"ccpool_abc","ceiling":"T1"}`, ``, false},
+		"Cursor person pool with a ccpool":     {`{"name":"p","namespace":"n","serviceAccount":"s","identity":"cursor-session","ccpoolID":"ccpool_abc","ceiling":"T1"}`, ``, true},
+		"Cursor person pool, bad ccpool":       {`{"name":"p","namespace":"n","serviceAccount":"s","identity":"cursor-session","ccpoolID":"pool_abc","ceiling":"T1"}`, ``, false},
 		"Cursor person pool with a base group": {`{"name":"p","namespace":"n","serviceAccount":"s","identity":"cursor-session","baseGroup":"` + group + `","ceiling":"T1"}`, ``, false},
 		"Cursor person pool with fixed groups": {`{"name":"p","namespace":"n","serviceAccount":"s","identity":"cursor-session","entitlements":["` + group + `"],"ceiling":"T1"}`, ``, false},
 	}

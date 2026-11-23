@@ -467,6 +467,44 @@ func TestSignedVerifierRequiredClaims(t *testing.T) {
 	}
 }
 
+func TestSignedVerifierRequiredClaimsAnyOf(t *testing.T) {
+	r := newSignedRig(t)
+	cfg := r.config()
+	cfg.RequiredClaimsAnyOf = []map[string]string{
+		{"repository_id": "1", "repository_owner_id": "9"},
+		{"repository_id": "2", "repository_owner_id": "9"},
+		{"repository_id": "3", "repository_owner_id": "9"},
+	}
+	v := r.verifier(cfg)
+	with := func(repo, owner string) string {
+		c := r.claims()
+		c["repository_id"], c["repository_owner_id"] = repo, owner
+		return r.es(c)
+	}
+	for _, repo := range []string{"1", "2", "3"} {
+		if _, err := v.Verify(context.Background(), with(repo, "9")); err != nil {
+			t.Errorf("listed repository %s: %v", repo, err)
+		}
+	}
+	for name, token := range map[string]string{
+		"an unlisted repository":     with("4", "9"),
+		"a listed repo, other owner": with("1", "8"),
+		"claims from two sets":       with("1", "7"),
+	} {
+		if _, err := v.Verify(context.Background(), token); reasonOf(err) != "oidc_claim_missing" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	mixed := []map[string]string{{"repository_id": "1", "repository_owner_id": "9"}, {"repository_id": "2", "repository_owner_id": "8"}}
+	mv := r.verifier(func() SignedConfig { c := r.config(); c.RequiredClaimsAnyOf = mixed; return c }())
+	if _, err := mv.Verify(context.Background(), with("1", "8")); reasonOf(err) != "oidc_claim_missing" {
+		t.Errorf("repository of one set with owner of another: %v", err)
+	}
+	if _, err := mv.Verify(context.Background(), with("2", "8")); err != nil {
+		t.Errorf("second set: %v", err)
+	}
+}
+
 func TestSignedVerifierRefusesAKeySetWithNoUsableKey(t *testing.T) {
 	small, _ := rsa.GenerateKey(rand.Reader, 1024) // #nosec G403 -- the weak key under test
 	if small == nil {
@@ -566,5 +604,82 @@ func TestSignedVerifierFetchErrorsNameTheIssuer(t *testing.T) {
 	cfg.JWKSURL = ""
 	if _, err := r.verifier(cfg).cache.fetch(context.Background()); err == nil || !strings.Contains(err.Error(), r.srv.URL) {
 		t.Errorf("discovery fetch error: %v", err)
+	}
+}
+
+func TestSignedVerifierRunAndActorClaims(t *testing.T) {
+	r := newSignedRig(t)
+	cfg := r.config()
+	cfg.RunClaims, cfg.ActorClaim = []string{"run_id", "ref"}, "actor"
+	v := r.verifier(cfg)
+	good := func(mutate func(map[string]any)) string {
+		c := r.claims()
+		c["run_id"], c["ref"], c["actor"] = "123456", "refs/heads/feature-x", "octo-cat"
+		mutate(c)
+		return r.es(c)
+	}
+	id, err := v.Verify(context.Background(), good(func(map[string]any) {}))
+	if err != nil || id.Run != "123456:refs/heads/feature-x" || id.Actor != "octo-cat" {
+		t.Fatalf("%+v %v", id, err)
+	}
+	// A number is read as its text, and a byte an audit row refuses becomes an underscore.
+	id, err = v.Verify(context.Background(), good(func(c map[string]any) { c["run_id"], c["actor"] = 77, "a b\"c" }))
+	if err != nil || id.Run != "77:refs/heads/feature-x" || id.Actor != "a_b_c" {
+		t.Fatalf("%+v %v", id, err)
+	}
+	for name, mutate := range map[string]func(map[string]any){
+		"no run claim":   func(c map[string]any) { delete(c, "run_id") },
+		"an empty claim": func(c map[string]any) { c["ref"] = "" },
+		"no actor":       func(c map[string]any) { delete(c, "actor") },
+		"a list claim":   func(c map[string]any) { c["actor"] = []string{"x"} },
+	} {
+		if _, err := v.Verify(context.Background(), good(mutate)); reasonOf(err) != "oidc_claim_missing" {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	long := strings.Repeat("a", 300)
+	if id, err := v.Verify(context.Background(), good(func(c map[string]any) { c["actor"] = long })); err != nil || len(id.Actor) != 100 {
+		t.Errorf("long actor: %d %v", len(id.Actor), err)
+	}
+	// With neither set, the identity names no run and no actor.
+	plain, err := r.verifier(r.config()).Verify(context.Background(), r.es(r.claims()))
+	if err != nil || plain.Run != "" || plain.Actor != "" {
+		t.Errorf("unset: %+v %v", plain, err)
+	}
+}
+
+func TestSignedVerifierAdmitsAListedRepositoryCallingASharedWorkflow(t *testing.T) {
+	r := newSignedRig(t)
+	cfg := r.config()
+	cfg.SubjectClaim = "job_workflow_ref"
+	cfg.RequiredClaimsAnyOf = []map[string]string{{"repository_id": "1"}, {"repository_id": "2"}}
+	v := r.verifier(cfg)
+	c := r.claims()
+	c["repository_id"], c["job_workflow_ref"] = "2", "example/repo-a/.github/workflows/ci.yml@refs/heads/main"
+	if id, err := v.Verify(context.Background(), r.es(c)); err != nil || id.Subject != c["job_workflow_ref"] {
+		t.Errorf("a listed caller of another listed repository's workflow: %+v %v", id, err)
+	}
+	c["repository_id"] = "3"
+	if _, err := v.Verify(context.Background(), r.es(c)); reasonOf(err) != "oidc_claim_missing" {
+		t.Errorf("an unlisted caller of a listed workflow: %v", err)
+	}
+}
+
+func TestSignedVerifierRunClaimValuesCannotContainTheSeparator(t *testing.T) {
+	r := newSignedRig(t)
+	cfg := r.config()
+	cfg.RunClaims = []string{"a", "b"}
+	v := r.verifier(cfg)
+	run := func(a, b string) string {
+		c := r.claims()
+		c["a"], c["b"] = a, b
+		id, err := v.Verify(context.Background(), r.es(c))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id.Run
+	}
+	if x, y := run("x:y", "z"), run("x", "y:z"); x == y || x != "x_y:z" {
+		t.Errorf("runs %q and %q", x, y)
 	}
 }

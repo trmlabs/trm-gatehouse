@@ -93,7 +93,7 @@ func TestRolePatternSetting(t *testing.T) {
 		"staging-app":                 {"", false},
 		"prod-app-readonly":           {"", false},
 		"stagingx-app-readonly":       {"", false},
-		"staging.us.pg1.app-readonly": {"", false},
+		"staging.us.db1.app-readonly": {"", false},
 	} {
 		if _, err := Parse(doc(role, tc.access)); (err == nil) != tc.ok {
 			t.Errorf("%q: err=%v, want ok=%v", role, err, tc.ok)
@@ -121,7 +121,7 @@ func TestRolePatternSetting(t *testing.T) {
 	if err := SetRolePattern(""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Parse(doc("gatehouse-staging.us.pg1.app-readonly", "")); err != nil {
+	if _, err := Parse(doc("gatehouse-staging.us.db1.app-readonly", "")); err != nil {
 		t.Errorf("empty pattern restores the default: %v", err)
 	}
 }

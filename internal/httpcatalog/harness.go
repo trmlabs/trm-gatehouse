@@ -37,14 +37,14 @@ type HarnessTrustDomain struct {
 	Audience string `json:"audience"`
 }
 
-// HarnessIdentity says how an agent proves who it is: "pod-token" (the Pod's projected token), "session-jwt" (Pod check plus a runner session token naming the person), "proxy-attested" (a shared proxy attests the Pod), or "static-token" (a per-agent bearer token with no Kubernetes identity; see validateStaticToken).
-// OwnerKind is the Kubernetes kind of the controller that must own the Pod; ImageDigests are the images every container must run.
+// HarnessIdentity says how an agent proves who it is.
+// OwnerKind is the controller kind that must own the Pod (none for service-token); ImageDigests pin every container.
 type HarnessIdentity struct {
 	Kind         string   `json:"kind"`
 	OwnerKind    string   `json:"ownerKind"`
 	Namespaces   []string `json:"namespaces"`
 	ImageDigests []string `json:"imageDigests,omitempty"`
-	// ImagePrefix, proxy-attested only, admits any image under this registry path; ImageDigests then holds only the platform's own containers.
+	// ImagePrefix admits any image under this path (proxy-attested and service-token only).
 	ImagePrefix string            `json:"imagePrefix,omitempty"`
 	Requester   *HarnessRequester `json:"requester,omitempty"` // optional
 	// Token, signed-token only, is the platform's signed-token rules; see HarnessSignedToken.
@@ -67,6 +67,11 @@ type HarnessSignedToken struct {
 	GroupsClaim      string `json:"groupsClaim,omitempty"`
 	// RequiredClaims, optional, are claims whose string value a token must carry exactly, checked together with the subject.
 	RequiredClaims map[string]string `json:"requiredClaims,omitempty"`
+	// RequiredClaimsAnyOf, never with RequiredClaims, lists up to 8 claim sets; a token must match one whole set.
+	RequiredClaimsAnyOf []map[string]string `json:"requiredClaimsAnyOf,omitempty"`
+	// RunClaims, optional, are joined with ":" as the audit row's run; ActorClaim, optional, is recorded as the actor.
+	RunClaims  []string `json:"runClaims,omitempty"`
+	ActorClaim string   `json:"actorClaim,omitempty"`
 	// KeyMaxAgeSeconds (default 3600) and RefreshBackoffSeconds (default 30), optional, tune the signing-key cache.
 	KeyMaxAgeSeconds      int `json:"keyMaxAgeSeconds,omitempty"`
 	RefreshBackoffSeconds int `json:"refreshBackoffSeconds,omitempty"`
@@ -93,6 +98,7 @@ const (
 	IdentityPodToken      = "pod-token"
 	IdentitySessionJWT    = "session-jwt"
 	IdentityProxyAttested = "proxy-attested"
+	IdentityServiceToken  = "service-token"
 	IdentityStaticToken   = "static-token"
 	IdentitySignedToken   = "signed-token"
 
@@ -148,11 +154,15 @@ func (h Harness) validate() error {
 	}
 	id := h.Identity
 	switch id.Kind {
-	case IdentityPodToken, IdentitySessionJWT, IdentityProxyAttested:
+	case IdentityPodToken, IdentitySessionJWT, IdentityProxyAttested, IdentityServiceToken:
 	default:
-		return fmt.Errorf("identity.kind %q: pod-token, session-jwt or proxy-attested", id.Kind)
+		return fmt.Errorf("identity.kind %q: pod-token, session-jwt, proxy-attested or service-token", id.Kind)
 	}
-	if !kubernetesKind.MatchString(id.OwnerKind) {
+	if id.Kind == IdentityServiceToken {
+		if id.OwnerKind != "" {
+			return errors.New("a service-token harness takes no ownerKind: a service Pod has no approved controller")
+		}
+	} else if !kubernetesKind.MatchString(id.OwnerKind) {
 		return errors.New("identity.ownerKind must be a Kubernetes kind")
 	}
 	// One harness may serve a namespace per tenant; the bound only guards against a malformed catalog.
@@ -166,8 +176,8 @@ func (h Harness) validate() error {
 		}
 		seen[ns] = true
 	}
-	if id.ImagePrefix != "" && (id.Kind != IdentityProxyAttested || !imagerule.ValidPrefix(id.ImagePrefix)) {
-		return errors.New("identity.imagePrefix is for proxy-attested harnesses: a repository or tenant path under AGENT_VAULT_IMAGE_REGISTRY, ending in /")
+	if id.ImagePrefix != "" && ((id.Kind != IdentityProxyAttested && id.Kind != IdentityServiceToken) || !imagerule.ValidPrefix(id.ImagePrefix)) {
+		return errors.New("identity.imagePrefix is for proxy-attested and service-token harnesses: a repository or tenant path under AGENT_VAULT_IMAGE_REGISTRY, ending in /")
 	}
 	if id.ImagePrefix == "" && len(id.ImageDigests) == 0 {
 		return errors.New("identity.imageDigests needs at least one digest unless an image prefix is set")
@@ -186,6 +196,10 @@ func (h Harness) validate() error {
 	}
 	switch h.Path.Kind {
 	case PathSidecar, PathSharedProxy:
+	case PathDirect:
+		if id.Kind != IdentityServiceToken {
+			return fmt.Errorf("path.kind %q: sidecar or shared-proxy", h.Path.Kind)
+		}
 	default:
 		return fmt.Errorf("path.kind %q: sidecar or shared-proxy", h.Path.Kind)
 	}
@@ -204,6 +218,10 @@ func (h Harness) validate() error {
 	case IdentityPodToken:
 		if h.Path.Kind != PathSidecar || requester != "" || h.Authorization.Mode != AuthorizePool {
 			return errors.New("pod-token identity runs a sidecar, names no requester and authorizes the pool")
+		}
+	case IdentityServiceToken:
+		if h.Path.Kind != PathDirect || h.Path.CrossCluster || requester != "" || h.Authorization.Mode != AuthorizePool {
+			return errors.New("service-token identity reaches the broker directly from its own cluster, names no requester and authorizes the pool")
 		}
 	case IdentitySessionJWT:
 		if h.Authorization.Mode == AuthorizeAutomation {
@@ -350,13 +368,35 @@ func (t *HarnessSignedToken) validate() error {
 	if t.GroupsClaim != "" && (!claimName.MatchString(t.GroupsClaim) || reserved[t.GroupsClaim] || t.GroupsClaim == t.SubjectClaim) {
 		return errors.New("identity.token.groupsClaim must name a claim other than the subject claim")
 	}
-	if len(t.RequiredClaims) > 8 {
-		return errors.New("identity.token.requiredClaims takes at most 8 claims")
+	if len(t.RequiredClaims) > 0 && len(t.RequiredClaimsAnyOf) > 0 {
+		return errors.New("identity.token takes requiredClaims or requiredClaimsAnyOf, not both")
 	}
-	for name, want := range t.RequiredClaims {
-		if !claimName.MatchString(name) || reserved[name] || name == t.SubjectClaim || name == t.GroupsClaim || want == "" || len(want) > 256 || strings.ContainsAny(want, " \t\r\n") {
-			return fmt.Errorf("identity.token.requiredClaims %q must name a claim other than the reserved, subject and groups claims, with a plain non-empty value", name)
+	if len(t.RequiredClaimsAnyOf) > 8 {
+		return errors.New("identity.token.requiredClaimsAnyOf takes at most 8 sets")
+	}
+	if err := checkClaimSet(t, "requiredClaims", t.RequiredClaims, reserved); err != nil {
+		return err
+	}
+	for _, set := range t.RequiredClaimsAnyOf {
+		if len(set) == 0 {
+			return errors.New("identity.token.requiredClaimsAnyOf sets must each name at least one claim")
 		}
+		if err := checkClaimSet(t, "requiredClaimsAnyOf", set, reserved); err != nil {
+			return err
+		}
+	}
+	if len(t.RunClaims) > 4 {
+		return errors.New("identity.token.runClaims takes at most 4 claims")
+	}
+	runSeen := map[string]bool{}
+	for _, name := range t.RunClaims {
+		if !claimName.MatchString(name) || reserved[name] || name == t.SubjectClaim || name == t.GroupsClaim || runSeen[name] {
+			return fmt.Errorf("identity.token.runClaims %q must name a claim other than the reserved, subject and groups claims, once each", name)
+		}
+		runSeen[name] = true
+	}
+	if t.ActorClaim != "" && (!claimName.MatchString(t.ActorClaim) || reserved[t.ActorClaim] || t.ActorClaim == t.SubjectClaim || t.ActorClaim == t.GroupsClaim) {
+		return errors.New("identity.token.actorClaim must name a claim other than the reserved, subject and groups claims")
 	}
 	if t.KeyMaxAgeSeconds != 0 && (t.KeyMaxAgeSeconds < 60 || t.KeyMaxAgeSeconds > 86400) {
 		return errors.New("identity.token.keyMaxAgeSeconds must be from 60 to 86400")
@@ -389,8 +429,13 @@ func harnessClass(h Harness) string {
 	return "kubernetes"
 }
 
-// sharePool allows a pool that decides per Automation to have its Kubernetes harness, one static-token harness and any signed-token harnesses; any other pool belongs to one harness.
+// sharePool allows a pool that decides per Automation to have its Kubernetes harness, one static-token harness and any signed-token harnesses,
+// and a person pool one Cursor and one Claude runner harness; any other pool belongs to one harness.
 func sharePool(a, b Harness) bool {
+	if a.Authorization.Mode == AuthorizePerson && b.Authorization.Mode == AuthorizePerson && harnessClass(a) == "kubernetes" && harnessClass(b) == "kubernetes" {
+		ra, rb := (Profile{Harness: a}).RequesterKind(), (Profile{Harness: b}).RequesterKind()
+		return (ra == RequesterCursorOIDC && rb == RequesterSessionJWT) || (ra == RequesterSessionJWT && rb == RequesterCursorOIDC)
+	}
 	if a.Authorization.Mode != AuthorizeAutomation || b.Authorization.Mode != AuthorizeAutomation {
 		return false
 	}
@@ -443,7 +488,7 @@ func validateHarnesses(harnesses []Harness, pools map[string]Pool) (map[string][
 			return nil, fmt.Errorf("harness %q authorizes the %s, but pool %q has identity %q", h.Name, h.Authorization.Mode, pool.Name, pool.Identity)
 		}
 		requester := (Profile{Harness: h}).RequesterKind()
-		if person && requester != personPool {
+		if person && requester != personPool && !claudeOnCursorPool(pool, h) {
 			return nil, fmt.Errorf("harness %q takes its person from %q, but pool %q has identity %q", h.Name, requester, pool.Name, pool.Identity)
 		}
 		if harnessClass(h) == "kubernetes" && pool.Namespace != "" && !contains(h.Identity.Namespaces, pool.Namespace) {
@@ -479,6 +524,25 @@ func validateHarnesses(harnesses []Harness, pools map[string]Pool) (map[string][
 		}
 	}
 	return byPool, nil
+}
+
+// claudeOnCursorPool reports whether h is a Claude runner harness a cursor-session pool may carry beside its Cursor one: the pool names its ccpool_ ID.
+func claudeOnCursorPool(p Pool, h Harness) bool {
+	return p.Identity == "cursor-session" && p.CCPoolID != "" && harnessClass(h) == "kubernetes" &&
+		h.Authorization.Mode == AuthorizePerson && (Profile{Harness: h}).RequesterKind() == RequesterSessionJWT
+}
+
+// ClaudeProfile is a cursor-session pool's Claude runner harness, which admits its runner Pods beside the Cursor harness Profile returns.
+func (p Pool) ClaudeProfile() (Profile, bool) {
+	if p.claudeHarness == nil {
+		return Profile{}, false
+	}
+	return Profile{Harness: *p.claudeHarness, Explicit: true}, true
+}
+
+// TakesClaudeSessions reports whether the pool verifies Claude runner session tokens: a claude-session pool, or a cursor-session pool with a Claude harness.
+func (p Pool) TakesClaudeSessions() bool {
+	return p.claudeHarness != nil || p.Profile().RequesterKind() == RequesterSessionJWT
 }
 
 // Profile is the harness a pool's agents are admitted under; Explicit is false when no harnesses are declared and it is derived from the pool's identity alone.
@@ -665,4 +729,17 @@ func (p Pool) AdmitsToken(a Automation) bool {
 	}
 	_, ok := p.StaticToken()
 	return ok
+}
+
+// checkClaimSet validates one set of exact-match claims.
+func checkClaimSet(t *HarnessSignedToken, field string, set map[string]string, reserved map[string]bool) error {
+	if len(set) > 8 {
+		return fmt.Errorf("identity.token.%s takes at most 8 claims per set", field)
+	}
+	for name, want := range set {
+		if !claimName.MatchString(name) || reserved[name] || name == t.SubjectClaim || name == t.GroupsClaim || want == "" || len(want) > 256 || strings.ContainsAny(want, " \t\r\n") {
+			return fmt.Errorf("identity.token.%s %q must name a claim other than the reserved, subject and groups claims, with a plain non-empty value", field, name)
+		}
+	}
+	return nil
 }

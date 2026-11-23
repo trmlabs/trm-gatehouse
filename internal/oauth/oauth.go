@@ -16,6 +16,7 @@ import (
 type TokenResponse struct {
 	AccessToken  string    `json:"access_token"`
 	RefreshToken string    `json:"refresh_token"`
+	IDToken      string    `json:"id_token"`
 	TokenType    string    `json:"token_type"`
 	Scope        string    `json:"scope"`
 	ExpiresIn    int       `json:"expires_in"`
@@ -30,7 +31,8 @@ type ExchangeConfig struct {
 	Code            string
 	RedirectURI     string
 	CodeVerifier    string
-	TokenAuthMethod string // "client_secret_post" (default) or "client_secret_basic"
+	TokenAuthMethod string       // "client_secret_post" (default) or "client_secret_basic"
+	Client          *http.Client // nil uses TokenClient
 }
 
 // RefreshConfig configures a refresh-token grant.
@@ -93,7 +95,7 @@ func Exchange(ctx context.Context, cfg ExchangeConfig) (*TokenResponse, error) {
 		req.SetBasicAuth(cfg.ClientID, cfg.ClientSecret)
 	}
 
-	return doTokenRequest(req)
+	return doTokenRequestWith(cfg.Client, req)
 }
 
 // Refresh performs a refresh_token grant per RFC 6749 §6.
@@ -161,13 +163,20 @@ var defaultTokenClient = func() *http.Client {
 var TokenClient = defaultTokenClient
 
 func doTokenRequest(req *http.Request) (*TokenResponse, error) {
-	resp, err := TokenClient.Do(req)
+	return doTokenRequestWith(nil, req)
+}
+
+func doTokenRequestWith(client *http.Client, req *http.Request) (*TokenResponse, error) {
+	if client == nil {
+		client = TokenClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("oauth: sending token request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return nil, fmt.Errorf("oauth: reading token response: %w", err)
 	}

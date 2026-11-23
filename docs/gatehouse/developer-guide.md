@@ -29,6 +29,7 @@ agent-vault broker-catalog validate --require-pools --environment staging catalo
 | A GitHub repository (clone, push) | `git` | A GitHub App, installed on the repository |
 | Opening and commenting on GitHub pull requests | `github-api` | The same App |
 | A Cloud Storage prefix, a BigQuery dataset, or a service of your own that verifies Google ID tokens | `gcp` | Google Cloud access grants for the broker. See [Google Cloud tokens](gcp-tokens.md). |
+| Package installs from JFrog Artifactory, read-only | `artifactory` | An Artifactory OIDC integration that trusts the broker's Google identity. See [Artifactory reads](artifactory.md). |
 | A web app as a test user | `browser-session` | A test user and an Auth0 login client. See [browser sessions](browser-session.md). |
 
 A catalog defines its pools, then its entries. This example passes
@@ -95,7 +96,8 @@ The table covers person and workload pools. A Cursor Automation, on a
 any tier up to that pool's ceiling, with no group check, whoever's run it is.
 See [broker catalog](broker-catalog.md).
 
-`gcp` entries are always T1 or T2. Gatehouse looks up a person's groups in
+`gcp` entries are always T1 or T2; an `artifactory` entry is read-only and may be T0.
+Gatehouse looks up a person's groups in
 Microsoft Entra ID once a deployment turns that lookup on, and caches them for
 at most 5 minutes, so adding or removing someone takes effect within 5 minutes.
 
@@ -181,6 +183,7 @@ find the audit row.
 | Postgres 53300 "Gatehouse is at capacity; retry shortly" | Gatehouse's overall connection cap is reached | Retry shortly |
 | Postgres 53300 "no session-mode database connection is free for session state (SET, temp tables, LISTEN, advisory locks); retry shortly" | The query needs session state and no dedicated connection is free | Retry, or avoid session state |
 | Postgres 57P03 "Gatehouse is starting; retry in a few seconds" | The Gatehouse replica you reached is not ready yet | Retry; another replica answers |
+| Postgres 57P03 "Gatehouse could not confirm access just now; retry shortly" (graph databases: a TransientError.General.Unavailable failure) | Gatehouse could not reach its store or the directory while checking your identity or entitlement | Retry shortly |
 | Postgres 3D000 "this database isn't in the Gatehouse catalog for your pool" | No catalog entry for that database, or it is not granted to your pool | Add the entry or the grant |
 | Postgres 28000 "Gatehouse could not verify this worker" | Gatehouse refused the worker's Pod identity, or the sidecar could not read its identity proof | Retry; tell the Gatehouse operators if it persists |
 | Postgres 42501 "Gatehouse: this session's person is not authorized for this database" | The tier check refused this database for this session | Request the group, or use a pool with a person behind it |

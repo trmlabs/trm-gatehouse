@@ -248,6 +248,8 @@ type automatedFake struct {
 	aud       atomic.Value                  // the access token's aud, as JSON
 	lifetime  atomic.Int64                  // seconds
 	jwt       atomic.Bool                   // the access token is a JWT
+	big       atomic.Bool                   // the answer exceeds the size cap
+	badID     atomic.Bool                   // the ID token is not a JWT
 	kept      atomic.Int32                  // sign-in and revoke requests that left their connection open
 	hold      atomic.Pointer[chan struct{}] // sign-ins wait for it to close, when set
 }
@@ -292,6 +294,10 @@ func fakeAutomatedAuth(t *testing.T) (*automatedFake, *http.Client) {
 			_, _ = fmt.Fprintf(w, `{"error":{"code":"token_extraction_failed","message":"no token for %s","details":{"finalUrl":"https://app.example.com/"}}}`, automatedSecrets["email"])
 			return
 		}
+		if f.big.Load() {
+			_, _ = w.Write(bytes.Repeat([]byte(" "), maxAutomatedAuthResponse+10))
+			return
+		}
 		n := f.logins.Load()
 		exp := time.Now().Add(time.Duration(f.lifetime.Load()) * time.Second)
 		access := fmt.Sprintf("synthetic-access-token-%d", n)
@@ -306,7 +312,11 @@ func fakeAutomatedAuth(t *testing.T) (*automatedFake, *http.Client) {
 				"localStorageEntries": []map[string]string{{"key": "@@auth0spajs@@::spaClient1::@@user@@", "value": `{"id_token":"seed-only"}`}}}}
 		if org, _ := f.idOrg.Load().(string); org != "" {
 			claims, _ := json.Marshal(map[string]any{"sub": "auth0|qa-user", "org_id": org, "email": automatedSecrets["email"], "nonce": "n", "sid": "s"})
-			out["idToken"] = "eyJhbGciOiJSUzI1NiJ9." + base64.RawURLEncoding.EncodeToString(claims) + ".signature"
+			if f.badID.Load() {
+				out["idToken"] = "not-a-jwt"
+			} else {
+				out["idToken"] = "eyJhbGciOiJSUzI1NiJ9." + base64.RawURLEncoding.EncodeToString(claims) + ".signature"
+			}
 		}
 		_ = json.NewEncoder(w).Encode(out)
 	}))
@@ -722,5 +732,79 @@ func TestPruneDropsRemovedEntries(t *testing.T) {
 		if strings.Contains(s, "synthetic-access-token") {
 			t.Fatal("removed entry's token still reachable")
 		}
+	}
+}
+
+type signInFailures struct {
+	mu   sync.Mutex
+	rows []string
+	took time.Duration
+}
+
+func (r *signInFailures) record(binding, stage string, status int, took time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.rows = append(r.rows, fmt.Sprintf("%s %s %d", binding, stage, status))
+	r.took = took
+}
+
+type failingTransport struct{}
+
+func (failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("dial refused for qa-user@example.test")
+}
+
+func TestAutomatedAuthFailureReportsItsStage(t *testing.T) {
+	for name, tc := range map[string]struct {
+		setup func(*automatedFake, *Entry, *Auth0Tokens)
+		want  string
+	}{
+		"config": {func(_ *automatedFake, e *Entry, _ *Auth0Tokens) { e.BrowserSession.AutomatedAuth.OrgID = "" }, "staging-app config 0"},
+		"vault":  {func(_ *automatedFake, _ *Entry, a *Auth0Tokens) { a.Keys = &Keys{Vault: automatedVault{down: true}} }, "staging-app vault 0"},
+		"request": {func(_ *automatedFake, _ *Entry, a *Auth0Tokens) {
+			a.AutomatedAuth = &http.Client{Transport: failingTransport{}}
+		}, "staging-app request 0"},
+		"status":    {func(f *automatedFake, _ *Entry, _ *Auth0Tokens) { f.status.Store(http.StatusServiceUnavailable) }, "staging-app status 503"},
+		"too_large": {func(f *automatedFake, _ *Entry, _ *Auth0Tokens) { f.big.Store(true) }, "staging-app too_large 200"},
+		"decode":    {func(f *automatedFake, _ *Entry, _ *Auth0Tokens) { f.jwt.Store(false) }, "staging-app decode 200"},
+		"id_token":  {func(f *automatedFake, _ *Entry, _ *Auth0Tokens) { f.badID.Store(true) }, "staging-app id_token 200"},
+		"org":       {func(f *automatedFake, _ *Entry, _ *Auth0Tokens) { f.org.Store("org_other") }, "staging-app org 200"},
+		"id org":    {func(f *automatedFake, _ *Entry, _ *Auth0Tokens) { f.idOrg.Store("org_other") }, "staging-app org 200"},
+		"audience":  {func(f *automatedFake, _ *Entry, _ *Auth0Tokens) { f.aud.Store(`"https://other.example.com"`) }, "staging-app audience 200"},
+		"expiry":    {func(f *automatedFake, _ *Entry, _ *Auth0Tokens) { f.lifetime.Store(60) }, "staging-app expiry 200"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake, client := fakeAutomatedAuth(t)
+			entry := automatedEntry(t)
+			failures := &signInFailures{}
+			tokens := &Auth0Tokens{Keys: &Keys{Vault: automatedVault{}}, Client: client, AutomatedAuth: client, SignInFailed: failures.record}
+			tc.setup(fake, entry, tokens)
+			_, err := tokens.Token(context.Background(), entry)
+			if !errors.Is(err, ErrBrowserLogin) || err.Error() != ErrBrowserLogin.Error() {
+				t.Fatalf("err=%v", err)
+			}
+			if !reflect.DeepEqual(failures.rows, []string{tc.want}) {
+				t.Fatalf("reported %v, want %q", failures.rows, tc.want)
+			}
+			// A failed sign-in inside the retry interval is refused without a second report.
+			_, _ = tokens.Token(context.Background(), entry)
+			if len(failures.rows) != 1 {
+				t.Fatalf("repeat reported: %v", failures.rows)
+			}
+			for _, secret := range []string{syntheticRefresh, "app.example.com", automatedSecrets["email"], automatedSecrets["password"], automatedSecrets["private_key"], "org_synthetic", "org_other"} {
+				if strings.Contains(strings.Join(failures.rows, " "), secret) {
+					t.Fatalf("report carries %s", secret)
+				}
+			}
+		})
+	}
+}
+
+func TestAutomatedAuthSuccessReportsNoFailure(t *testing.T) {
+	_, client := fakeAutomatedAuth(t)
+	failures := &signInFailures{}
+	tokens := &Auth0Tokens{Keys: &Keys{Vault: automatedVault{}}, Client: client, AutomatedAuth: client, SignInFailed: failures.record}
+	if _, err := tokens.Token(context.Background(), automatedEntry(t)); err != nil || len(failures.rows) != 0 {
+		t.Fatalf("err=%v reported=%v", err, failures.rows)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -86,7 +87,7 @@ func (p *Proxy) forwardGit(w http.ResponseWriter, r *http.Request, target string
 			for _, ref := range refs {
 				if !hasAnyPrefix(ref, git.RefPrefixes) {
 					event.Branch = auditchain.BranchField(ref)
-					p.refusePush(w, event, target, body, capabilities, refs, git.RefPrefixes)
+					p.refusePush(w, event, target, body, capabilities, refs, git.RefPrefixes, git.OwnRefPrefixes, runnerHarness(scope))
 					return
 				}
 			}
@@ -273,7 +274,7 @@ const maxBranchField = 255
 
 // refusePush refuses a push that would change a ref outside the run's branches, with git's own report: GitHub never sees the push, and each ref is rejected with the reason and the allowed branches.
 // The rest of the push is read and dropped first, so git reads the report and not a broken connection.
-func (p *Proxy) refusePush(w http.ResponseWriter, event auditchain.Event, target string, body *limitedBody, capabilities, refs, prefixes []string) {
+func (p *Proxy) refusePush(w http.ResponseWriter, event auditchain.Event, target string, body *limitedBody, capabilities, refs, prefixes []string, own int, harness string) {
 	reporting := containsString(capabilities, "report-status") || containsString(capabilities, "report-status-v2")
 	if _, err := io.Copy(io.Discard, body); err != nil || !reporting {
 		p.adapterDeny(w, event, target, http.StatusForbidden, "ref_outside_binding")
@@ -289,17 +290,44 @@ func (p *Proxy) refusePush(w http.ResponseWriter, event auditchain.Event, target
 	w.Header().Set("Content-Type", "application/x-git-receive-pack-result")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(receivePackRefusal(capabilities, refs, prefixes))
+	_, _ = w.Write(receivePackRefusal(capabilities, refs, prefixes, own, harness))
+}
+
+// runnerHarness is "claude" for a Pod carrying the Claude account annotation, "cursor" for one carrying a Cursor run, else "".
+func runnerHarness(scope *brokercore.ProxyScope) string {
+	switch {
+	case scope == nil:
+		return ""
+	case scope.ClaimedAccount != "":
+		return "claude"
+	case scope.ClaimedRun != "":
+		return "cursor"
+	}
+	return ""
 }
 
 // receivePackRefusal is a receive-pack report rejecting every ref of a push, naming the allowed branches for refs outside prefixes.
-func receivePackRefusal(capabilities, refs, prefixes []string) []byte {
+// The requester's own branches lead, then the rest; within each group the runner's harness branches come first.
+func receivePackRefusal(capabilities, refs, prefixes []string, own int, harness string) []byte {
 	var branches []string
 	for _, prefix := range prefixes {
 		if branch, ok := strings.CutPrefix(prefix, "refs/heads/"); ok && branch != "" {
 			branches = append(branches, branch)
 		}
 	}
+	own = min(own, len(branches))
+	lead := func(group []string) []string {
+		var first, rest []string
+		for _, branch := range group {
+			if harness != "" && strings.HasPrefix(branch, harness+"/") {
+				first = append(first, branch)
+			} else {
+				rest = append(rest, branch)
+			}
+		}
+		return slices.Concat(first, rest)
+	}
+	branches = slices.Concat(lead(branches[:own]), lead(branches[own:]))
 	reason := "outside the branches this run may push to"
 	switch {
 	case len(branches) > 3:
@@ -328,7 +356,8 @@ func receivePackRefusal(capabilities, refs, prefixes []string) []byte {
 	}
 	message := "Gatehouse refused this push: it changes a ref outside the branches this run may push to.\n"
 	if len(branches) > 0 {
-		message += "Push to a branch under " + branches[0] + ", for example: git switch -c " + branches[0] + "<topic> && git push -u origin HEAD\n"
+		example := branches[0]
+		message += "Push to a branch under " + example + ", for example: git switch -c " + example + "<topic> && git push -u origin HEAD\n"
 	}
 	var out strings.Builder
 	for _, part := range []struct {

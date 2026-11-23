@@ -2,9 +2,10 @@ package authorize
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Infisical/agent-vault/internal/authorize/authorizetest"
 	"github.com/Infisical/agent-vault/internal/httpcatalog"
@@ -13,17 +14,25 @@ import (
 
 type oneToken struct{}
 
+var tokenExpiry = time.Now().Add(time.Hour)
+
 func (oneToken) Verify(_ context.Context, token string) (runnerid.Session, error) {
 	if token != "alice" {
 		return runnerid.Session{}, runnerid.ErrInvalid
 	}
-	return runnerid.Session{Kind: runnerid.KindPerson, Subject: "sso|alice", Pools: []string{"ccpool_abc"}, TokenSHA256: "aa", Expires: time.Now().Add(time.Hour)}, nil
+	return runnerid.Session{Kind: runnerid.KindPerson, Subject: "sso|alice", Pools: []string{"ccpool_abc"}, TokenSHA256: "aa", Expires: tokenExpiry}, nil
 }
 
 type failingBinder struct{}
 
 func (failingBinder) BindRunnerSession(context.Context, string, string, time.Time) (string, error) {
-	return "", errors.New("store down")
+	return "", context.DeadlineExceeded
+}
+
+type brokenBinder struct{}
+
+func (brokenBinder) BindRunnerSession(context.Context, string, string, time.Time) (string, error) {
+	return "", &pgconn.PgError{Code: "42P01"}
 }
 
 var claude = httpcatalog.Pool{Identity: "claude-session", CCPoolID: "ccpool_abc"}
@@ -46,15 +55,17 @@ func TestSessionIsPinnedToItsFirstPod(t *testing.T) {
 func TestSessionWithoutABindingIsRefused(t *testing.T) {
 	ctx := context.Background()
 	for name, c := range map[string]struct {
-		pod string
-		b   Binder
+		pod  string
+		b    Binder
+		want string
 	}{
-		"no binder":      {"pod-a", nil},
-		"no pod":         {"", &authorizetest.MemBinder{}},
-		"binder failing": {"pod-a", failingBinder{}},
+		"no binder":         {"pod-a", nil, "session_unbindable"},
+		"no pod":            {"", &authorizetest.MemBinder{}, "session_unbindable"},
+		"binder timing out": {"pod-a", failingBinder{}, "session_bind_unavailable"},
+		"binder broken":     {"pod-a", brokenBinder{}, "session_unbindable"},
 	} {
-		if _, refusal := Resolve(ctx, claude, "alice", Claims{Pod: c.pod}, oneToken{}, c.b); refusal != "session_unbindable" {
-			t.Errorf("%s: %q, want session_unbindable", name, refusal)
+		if _, refusal := Resolve(ctx, claude, "alice", Claims{Pod: c.pod}, oneToken{}, c.b); refusal != c.want {
+			t.Errorf("%s: %q, want %s", name, refusal, c.want)
 		}
 	}
 	// No session at all needs no binding: no person, T0 only.

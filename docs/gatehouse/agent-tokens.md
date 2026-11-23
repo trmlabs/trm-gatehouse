@@ -114,13 +114,43 @@ automations:
 | `clockSkewSeconds` | Optional, 0 to 300 (60 when unset; an explicit 0 means no skew). Forgives a fast clock for `iat`, `nbf` and how far ahead `exp` may be, never for `exp` itself. |
 | `subjectClaim`, `groupsClaim` | The claims that name the agent and, optionally, its groups: a string, or for groups a string or list of strings. The subject is matched to one Automation's `signedToken.subject`; a block's `groups` then gate it. The subject must be assigned by the issuer and unique across every tenant and audience it serves: `audiences` is not a tenant boundary, so a platform that lets a tenant choose its own subject lets that tenant claim another's. |
 | `requiredClaims` | Optional, at most 8: claim name to a plain string a token must carry exactly, checked together with the subject, for example `tenant: example-tenant`. A missing, non-string or different value is refused as `oidc_claim_missing`. Use it when the issuer serves several tenants. |
+| `requiredClaimsAnyOf` | Optional instead of `requiredClaims` (setting both is refused at load): at most 8 sets, each of at most 8 claims. A token must match every claim of one whole set exactly; a token mixing claims from two sets, or matching none, is refused as `oidc_claim_missing`. Use it when one issuer serves several repositories you pin one by one. |
+| `runClaims`, `actorClaim` | Optional, at most 4 claim names and one, none of them the subject or groups claim. A token must carry each as a string or number, or it is refused as `oidc_claim_missing`. The values joined with `:` become the audit row's run, and the actor value its requester; bytes an audit row refuses, and a `:` inside a run claim value, become `_` and each value is cut at 100 bytes. With neither set the row names no run and no requester. |
 | `keyMaxAgeSeconds`, `refreshBackoffSeconds` | Optional key cache settings (3600 and 30 by default); twice the backoff may not exceed the key age, so a cached key set cannot expire before a refetch is allowed. Keys are fetched once and shared by every request; an unknown key id triggers at most one refetch per backoff, and an issuer outage keeps serving the last good keys until their age runs out. |
 
 The harness shares its pool with that pool's other harnesses, and a pool may host any number of signed-token harnesses. The pool's grants and ceiling, and the block's `entries` and `write`, decide access exactly as for any Automation. A signed-token block cannot also set `tokenSHA256`, `gumloop` or `googleServiceAccount`, or `subagents`.
 
-Tokens arrive on the same listener as agent tokens, so the platform's network must reach it over the same private link. The audit row's source is `SIGNED_TOKEN` and its Automation is the block's id.
+Signed tokens are accepted on the static-token listener, which also admits static, Gumloop and Google tokens, and on the signed-token-only listener (see [A listener for signed tokens only](#a-listener-for-signed-tokens-only)). A network that must never reach static tokens, such as CI runners, should use `AGENT_VAULT_SIGNED_TOKEN_PORT`; either way the platform's network must reach it over a private link. The audit row's source is `SIGNED_TOKEN` and its Automation is the block's id.
 
-Everything unproven is refused and recorded with a reason code, never admitted by default: `oidc_signature`, `oidc_key_unknown`, `oidc_keys_unavailable` (the key set could not be fetched), `oidc_issuer`, `oidc_audience`, `oidc_expired`, `oidc_lifetime`, `oidc_not_yet_valid`, `oidc_algorithm`, `oidc_claim_missing` (no `exp`, `iat` or subject, or a `requiredClaims` mismatch), `oidc_subject_unlisted` (no block names the subject), `oidc_group_missing` and `oidc_malformed`.
+### Example: a GitHub Actions run
+
+GitHub Actions signs a token per job (issuer `https://token.actions.githubusercontent.com`, audience chosen by the job). One harness covers the issuer, so the catalog adds it with `discovery: true`, pins each repository by immutable ID with `requiredClaims` (`repository_id`, `repository_owner_id`) or, for several repositories, `requiredClaimsAnyOf`, reads the workflow and ref as the subject, and names the run and actor for the audit row:
+
+```yaml
+harnesses:
+  - name: github-actions
+    identity:
+      kind: signed-token
+      token:
+        issuer: https://token.actions.githubusercontent.com
+        discovery: true
+        audiences: [gatehouse]
+        algorithms: [RS256]
+        maxLifetimeSeconds: 900
+        subjectClaim: job_workflow_ref        # workflow file and ref, matched exactly
+        requiredClaimsAnyOf:                  # each set pins one repository; a token must match one whole set
+          - {repository_id: "<numeric id of repo A>", repository_owner_id: "<numeric owner id>"}
+          - {repository_id: "<numeric id of repo B>", repository_owner_id: "<numeric owner id>"}
+        runClaims: [run_id, run_attempt, ref]
+        actorClaim: actor
+    path: {kind: direct}
+    authorization: {mode: automation, poolName: example-automations}
+    client: {proxyEnv: GATEHOUSE_HTTPS_PROXY, caFileEnv: GATEHOUSE_CA_FILE}
+```
+
+The block's `signedToken.subject` is then one `owner/repo/.github/workflows/file.yml@refs/heads/main`, so a run on any other ref or workflow is refused as `oidc_subject_unlisted`. The audit row's run reads `<run_id>:<run_attempt>:<ref>`, so a re-run is a different run. Its requester is the `actor` claim: the login that started the first attempt, which can differ from whoever re-ran it, and a login can be renamed. Add `actor_id` to `runClaims` to keep an immutable ID next to it. One harness serves an issuer, so every repository it admits is one set in `requiredClaimsAnyOf`; the block's `signedToken.subject` then names a workflow, and the repository claim sets only say which callers are admitted. Trust contract: the subject alone selects the Automation, so any admitted repository that can call a listed reusable workflow (`on: workflow_call`) receives that workflow's Automation grants. Pin each repository you list as one you trust with every listed workflow's grants; where repositories must not share grants, restrict who may call each reusable workflow in GitHub's workflow access settings. The job must also reach the broker's private listener, which a GitHub-hosted runner cannot.
+
+Everything unproven is refused and recorded with a reason code, never admitted by default: `oidc_signature`, `oidc_key_unknown`, `oidc_keys_unavailable` (the key set could not be fetched), `oidc_issuer`, `oidc_audience`, `oidc_expired`, `oidc_lifetime`, `oidc_not_yet_valid`, `oidc_algorithm`, `oidc_claim_missing` (no `exp`, `iat` or subject, or a `requiredClaims` or `requiredClaimsAnyOf` mismatch), `oidc_subject_unlisted` (no block names the subject), `oidc_group_missing` and `oidc_malformed`.
 
 Not covered: a platform whose token names a person rather than an agent. A signed-token harness authorizes the Automation only. The Cursor and Gumloop verifiers keep their own settings and paths.
 
@@ -176,6 +206,10 @@ Renewal always mints a new token. A catalog change that moves `expires` on a blo
 ## The listener
 
 Set `AGENT_VAULT_STATIC_TOKEN_PORT` (for example 14326). The broker listens on 127.0.0.1 only, behind a TLS front in the same Pod that sends a PROXY header (for example on 16444), and needs the credential proxy and `AGENT_VAULT_MITM_PROXY_PROTOCOL`. It carries HTTP CONNECT only: after the PROXY header, any other start is closed within 5 seconds, and a later request on a connection that is not a CONNECT is refused and ends the connection. Each connection is tagged `static-token`, and the HTTP proxy admits that kind only there. The cross-cluster listener keeps admitting `proxy-attested` only, and no listener admits both. An accept error that clears by itself (the process out of file descriptors, a connection dropped before it was accepted) is logged and retried with a growing wait of up to a second; any other accept error is logged and stops the broker, so the Pod restarts instead of refusing every agent with the port still open. The cross-cluster listener behaves the same. The front and its link must admit only the platform's network.
+
+### A listener for signed tokens only
+
+Set `AGENT_VAULT_SIGNED_TOKEN_PORT` (for example 14328) to open a second listener with the same shape: 127.0.0.1 only, behind its own TLS front that sends a PROXY header, HTTP CONNECT only. Each connection is tagged `signed-token`, and it admits only an ID token that a `signed-token` harness verified. A static token, a Gumloop token and a Google token are refused there as `listener_kind`, before any credential is read. Point a network that must never reach static tokens, such as CI runners, at this port; the static-token listener is unchanged and keeps admitting every source. The port must differ from the cross-cluster and static-token ports.
 
 The TLS front's certificate must be one the agent trusts for the front's name or address, apart from the broker's interception CA, which the agent also trusts for the hosts it reaches through the tunnel.
 

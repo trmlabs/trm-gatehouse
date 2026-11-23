@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -251,13 +252,13 @@ func TestRefsField(t *testing.T) {
 func TestReceivePackRefusalFormat(t *testing.T) {
 	refs := []string{"refs/heads/main", "refs/heads/cursor/p/alice@example.com/x"}
 	prefixes := []string{"refs/heads/cursor/p/alice@example.com/", "refs/tags/x/"}
-	bare := string(receivePackRefusal([]string{"report-status"}, refs, prefixes))
+	bare := string(receivePackRefusal([]string{"report-status"}, refs, prefixes, 0, ""))
 	want := pktLine("unpack ok\n") + pktLine("ng refs/heads/main outside the branches this run may push to; push to a branch under cursor/p/alice@example.com/\n") +
 		pktLine("ng refs/heads/cursor/p/alice@example.com/x not pushed: another ref in this push is outside the branches this run may push to\n") + "0000"
 	if bare != want {
 		t.Fatalf("bare report:\n%q\nwant\n%q", bare, want)
 	}
-	banded := string(receivePackRefusal([]string{"report-status-v2", "side-band-64k"}, refs, prefixes))
+	banded := string(receivePackRefusal([]string{"report-status-v2", "side-band-64k"}, refs, prefixes, 0, ""))
 	message := "Gatehouse refused this push: it changes a ref outside the branches this run may push to.\n" +
 		"Push to a branch under cursor/p/alice@example.com/, for example: git switch -c cursor/p/alice@example.com/<topic> && git push -u origin HEAD\n"
 	if banded != pktLine("\x02"+message)+pktLine("\x01"+want)+"0000" {
@@ -267,13 +268,82 @@ func TestReceivePackRefusalFormat(t *testing.T) {
 	for i := range many {
 		many[i] = "refs/heads/" + strings.Repeat("x", 30) + strconv.Itoa(i)
 	}
-	small := receivePackRefusal([]string{"report-status", "side-band"}, many, prefixes)
+	small := receivePackRefusal([]string{"report-status", "side-band"}, many, prefixes, 0, "")
 	for rest := string(small); rest != "0000"; {
 		n, err := strconv.ParseUint(rest[:4], 16, 16)
 		if err != nil || n > 1000 || n < 5 {
 			t.Fatalf("side-band packet of %d bytes: %v", n, err)
 		}
 		rest = rest[n:]
+	}
+}
+
+func TestReceivePackRefusalExampleFollowsHarness(t *testing.T) {
+	refs := []string{"refs/heads/main"}
+	both := []string{"refs/heads/cursor/pool-a/", "refs/heads/claude/pool-a/"}
+	one := []string{"refs/heads/cursor/pool-a/"}
+	for _, tc := range []struct {
+		name, harness string
+		prefixes      []string
+		want          string
+	}{
+		{"claude on both", "claude", both, "claude/pool-a/"},
+		{"cursor on both", "cursor", both, "cursor/pool-a/"},
+		{"unknown on both", "", both, "cursor/pool-a/"},
+		{"claude on one", "claude", one, "cursor/pool-a/"},
+		{"cursor on one", "cursor", one, "cursor/pool-a/"},
+		{"unknown on one", "", one, "cursor/pool-a/"},
+	} {
+		out := string(receivePackRefusal([]string{"report-status", "side-band-64k"}, refs, tc.prefixes, 0, tc.harness))
+		line := "Push to a branch under " + tc.want + ", for example: git switch -c " + tc.want + "<topic> && git push -u origin HEAD\n"
+		if !strings.Contains(out, line) {
+			t.Errorf("%s: no %q in %q", tc.name, line, out)
+		}
+	}
+}
+
+func TestReceivePackRefusalReasonLeadsWithHarness(t *testing.T) {
+	prefixes := []string{"refs/heads/cursor/a/", "refs/heads/cursor/b/", "refs/heads/cursor/c/", "refs/heads/claude/d/"}
+	snapshot := append([]string(nil), prefixes...)
+	for _, tc := range []struct{ harness, want string }{
+		{"claude", "push to a branch under claude/d/, cursor/a/, cursor/b/ or another of yours"},
+		{"cursor", "push to a branch under cursor/a/, cursor/b/, cursor/c/ or another of yours"},
+		{"", "push to a branch under cursor/a/, cursor/b/, cursor/c/ or another of yours"},
+	} {
+		out := string(receivePackRefusal([]string{"report-status"}, []string{"refs/heads/main"}, prefixes, 0, tc.harness))
+		if !strings.Contains(out, "this run may push to; "+tc.want+"\n") {
+			t.Errorf("%q: %q", tc.harness, out)
+		}
+	}
+	own := []string{"refs/heads/cursor/p/alice@x/", "refs/heads/cursor/q/", "refs/heads/cursor/r/", "refs/heads/claude/shared/"}
+	out := string(receivePackRefusal([]string{"report-status"}, []string{"refs/heads/main"}, own, 1, "claude"))
+	if !strings.Contains(out, "push to a branch under cursor/p/alice@x/, claude/shared/, cursor/q/ or another of yours\n") {
+		t.Errorf("own prefix not first: %q", out)
+	}
+	both := []string{"refs/heads/cursor/p/alice@x/", "refs/heads/claude/p/alice@x/", "refs/heads/cursor/s/", "refs/heads/claude/s/"}
+	out = string(receivePackRefusal([]string{"report-status", "side-band-64k"}, []string{"refs/heads/main"}, both, 2, "claude"))
+	if !strings.Contains(out, "push to a branch under claude/p/alice@x/, cursor/p/alice@x/, claude/s/ or another of yours\n") ||
+		!strings.Contains(out, "Push to a branch under claude/p/alice@x/, for example") {
+		t.Errorf("own claude prefix not first: %q", out)
+	}
+	if !slices.Equal(prefixes, snapshot) {
+		t.Errorf("prefixes mutated: %v", prefixes)
+	}
+}
+
+func TestRunnerHarness(t *testing.T) {
+	for _, tc := range []struct {
+		scope *brokercore.ProxyScope
+		want  string
+	}{
+		{nil, ""},
+		{&brokercore.ProxyScope{}, ""},
+		{&brokercore.ProxyScope{ClaimedAccount: "acct"}, "claude"},
+		{&brokercore.ProxyScope{ClaimedRun: "run"}, "cursor"},
+	} {
+		if got := runnerHarness(tc.scope); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.scope, got, tc.want)
+		}
 	}
 }
 

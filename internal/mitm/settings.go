@@ -22,21 +22,7 @@ func (p *Proxy) isSettingsRequest(r *http.Request) bool {
 	return p.adapter.valid() && r.URL.Host == "" && r.URL.Path == httpcatalog.SettingsPath
 }
 
-// handleSettings serves GET httpcatalog.SettingsPath: the plain settings the
-// catalog lists for the Automation behind the calling worker's run, which its
-// sidecar writes where the agent's shells read them.
-//
-// The caller proves its Pod as on a CONNECT (Proxy-Authorization) and relays
-// the run's token (Gatehouse-Session), and the requester is resolved exactly
-// as for a request through the proxy (authorize.Resolve): the token must be
-// for the run the live Pod was started for, pinned to that Pod, and the Pod
-// to one run owner. Nothing in the request names an Automation, so a worker
-// can read only its own run's. A run whose requester is not an Automation, on
-// any pool, gets an empty set.
-//
-// Every refusal is a bare 403: no body and no reason, which its audit row
-// records instead. The sidecar treats any other status as the broker being
-// unavailable and asks again.
+// handleSettings serves GET httpcatalog.SettingsPath: the plain settings for the Automation behind the calling worker's run, and every refusal is a bare 403.
 func (p *Proxy) handleSettings(w http.ResponseWriter, r *http.Request) {
 	a := p.adapter
 	bare := func(status int) {
@@ -77,6 +63,7 @@ func (p *Proxy) handleSettings(w http.ResponseWriter, r *http.Request) {
 		if key := brokercore.DenialKey(err); key != nil {
 			event.Kid, event.KidSHA256, event.Peer = key.Kid, key.KidSHA256, key.Peer
 		}
+		brokercore.DenialKnown(err).Fill(&event)
 		decision := ""
 		if reason := brokercore.DenialReason(err); reason != "" {
 			decision = "identity_" + reason
@@ -103,9 +90,11 @@ func (p *Proxy) handleSettings(w http.ResponseWriter, r *http.Request) {
 		verifier = a.Runner
 	}
 	who, refusal := authorize.Resolve(r.Context(), pool, r.Header.Get(SessionHeader),
-		authorize.Claims{Pod: scope.WorkloadID, ClaimedRun: scope.ClaimedRun, AttestedRequester: scope.AttestedRequester}, verifier, a.Sessions)
-	event.TokenSHA256, event.RequesterKind = who.TokenSHA256, who.Kind
+		authorize.Claims{Pod: scope.WorkloadID, ClaimedRun: scope.ClaimedRun, ClaimedAccount: scope.ClaimedAccount, AttestedRequester: scope.AttestedRequester}, verifier, a.Sessions)
+	event.TokenSHA256, event.TokenID, event.RequesterKind = who.TokenSHA256, who.TokenID, who.Kind
+	event.Run, event.ParentRun = who.Run, who.ParentRun
 	event.Source, event.Automation, event.AutomationName, event.AutomationOwner = who.Source, who.Automation, who.AutomationName, who.AutomationOwner
+	event.User, event.AgentIdentity = who.Identities()
 	if refusal != "" {
 		deny(refusal)
 		return

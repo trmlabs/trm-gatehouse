@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// RequesterToken, as the last segment of a push prefix, confines each requester of a pool to its own branches (refs/heads/cursor/<pool>/{requester}/); a prefix without it is shared by the whole pool.
+// RequesterToken, as the last segment of a push prefix, confines each requester of a pool to its own branches (refs/heads/cursor/<pool>/{requester}/, refs/heads/claude/<pool>/{requester}/); a prefix without it is shared by the whole pool.
 // It is valid only at the end of a push prefix, for pools that name who runs each request (see grantable); an un-narrowed prefix matches no branch, so a check that skips ForRequester refuses rather than shares.
 const RequesterToken = "{requester}"
 
@@ -55,6 +55,13 @@ func RequesterSegment(kind, subject string) string {
 
 // ForRequester narrows each {requester}/ push prefix to the requester's own segment, or drops it when segment is ""; every other prefix stays after the requester's own.
 func (g GitRequest) ForRequester(segment string) GitRequest {
+	if segment != "" {
+		for _, prefix := range g.RefPrefixes {
+			if _, ok := requesterTemplate(prefix); ok {
+				g.OwnRefPrefixes++
+			}
+		}
+	}
 	g.RefPrefixes = narrowPrefixes(g.RefPrefixes, segment)
 	g.HeadPrefixes = narrowPrefixes(g.HeadPrefixes, segment)
 	return g

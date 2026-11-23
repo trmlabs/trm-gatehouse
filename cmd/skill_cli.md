@@ -17,7 +17,7 @@ description: >-
   do this automatically.
 compatibility: Legacy mode requires agent-vault on $PATH and AGENT_VAULT_TOKEN; the managed task-relay profile uses public settings only; proof stays in a separate trusted Pod.
 metadata:
-  author: dangtony98
+  author: Gatehouse
   version: "0.5.0"
 ---
 

@@ -17,28 +17,10 @@ import (
 	"github.com/Infisical/agent-vault/internal/httpcatalog"
 )
 
-// AutomationSettingsConfig, in self mode only, has a Cursor worker's sidecar
-// write the plain settings the broker's catalog lists for the Automation that
-// started the claimed run (httpcatalog.CheckSetting) to File, as shell export
-// lines, where the agent's shells read them: the worker points BASH_ENV at a
-// loader that sources the file. The worker mounts File's directory read-only.
-//
-// Once the run's identity socket is up, the sidecar asks the broker with the
-// run's token, the one it relays on each connection, so the broker answers
-// for the run this Pod was started for and no other. It asks again every
-// RefreshSeconds, so a catalog change reaches shells started after it.
-//
-// The file is replaced whole (written beside it, then renamed), so a shell
-// reads either the old file or the new one. A shell waits only for the file
-// to exist, so it always exists within WaitSeconds of the sidecar starting:
-// without the broker's answer by then, or when the broker refuses the run,
-// the file prints one line on stderr saying the settings are unavailable,
-// and the sidecar keeps asking. A later answer replaces it.
+// AutomationSettingsConfig, in self mode only, has a Cursor worker's sidecar write the broker's plain settings for the run's Automation to File as shell exports.
 type AutomationSettingsConfig struct {
 	File string `json:"file"`
-	// WaitSeconds bounds how long the file may be missing after the sidecar
-	// starts (default 180, 1 to 3600). It covers the identity socket, which
-	// can appear a minute or more after the worker starts.
+	// WaitSeconds bounds how long the file may be missing after the sidecar starts (default 180, 1 to 3600).
 	WaitSeconds int `json:"waitSeconds,omitempty"`
 	// RefreshSeconds is how often the settings are read again (default 300,
 	// 30 to 86400).
@@ -90,9 +72,7 @@ var errSettings = errors.New("invalid settings answer")
 type settingsWriter struct {
 	config AutomationSettingsConfig
 	log    *slog.Logger
-	// token is the run's identity token, "" before the claim; fetch asks
-	// the broker with it and returns the HTTP status and, on 200, the
-	// settings.
+	// token is the run's identity token, empty before the claim.
 	token func() string
 	fetch func(ctx context.Context, token string) (int, map[string]string, error)
 	// tick is the shortest wait between attempts.
@@ -108,11 +88,7 @@ func newSettingsWriter(c FixedConfig, log *slog.Logger) *settingsWriter {
 		}}
 }
 
-// run keeps the file current until ctx ends. Before the claim it looks for
-// the run's token every tick; after a failed answer it asks again after a
-// growing wait, up to settingsRetryMax; after an answer or a refusal, every
-// refresh, since a refused run stays refused and each ask is an audited
-// refusal.
+// run keeps the file current until ctx ends, retrying with a growing wait after a failed answer and refreshing after an answer or refusal.
 func (s *settingsWriter) run(ctx context.Context) {
 	started := time.Now()
 	written, served := false, false
@@ -168,9 +144,7 @@ func errorText(err error) string {
 	return err.Error()
 }
 
-// fetchSettings asks the broker for the run's Automation settings, proving
-// this Pod as a CONNECT does and relaying the run's token. It returns the
-// status and, on 200, settings that pass the catalog's own checks.
+// fetchSettings asks the broker for the run's settings and returns the status and, on 200, checked settings.
 func fetchSettings(ctx context.Context, upstream UpstreamConfig, deadline time.Time, token string) (int, map[string]string, error) {
 	proof, _, e := readProof(upstream, deadline)
 	if e != nil {
@@ -223,10 +197,7 @@ func fetchSettings(ctx context.Context, upstream UpstreamConfig, deadline time.T
 	return resp.StatusCode, answer.Settings, nil
 }
 
-// settingsScript is the file for served settings: one export per setting, in
-// name order, each value single-quoted so a shell takes it literally. The
-// names and values passed httpcatalog.CheckSettings: plain names, no control
-// characters.
+// settingsScript is the file for served settings: one single-quoted export per setting, in name order.
 func settingsScript(settings map[string]string) []byte {
 	var b strings.Builder
 	b.WriteString("# This run's Automation settings, from the Gatehouse catalog. Written by the Gatehouse sidecar.\n")
@@ -236,9 +207,7 @@ func settingsScript(settings map[string]string) []byte {
 	return []byte(b.String())
 }
 
-// noticeScript is the file when there are no settings to give: it sets
-// nothing and says why on stderr, once per shell. reason is one of the
-// sidecar's own fixed phrases.
+// noticeScript is the file when there are no settings: it sets nothing and says why on stderr.
 func noticeScript(reason string) []byte {
 	return []byte("# No Automation settings for this run. Written by the Gatehouse sidecar.\n" +
 		"printf '%s\\n' " + shellQuote("gatehouse: this run's Automation settings are unavailable ("+reason+"); the shell starts without them") + " >&2\n")
@@ -246,9 +215,7 @@ func noticeScript(reason string) []byte {
 
 func shellQuote(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'" }
 
-// writeSettingsFile replaces path whole: the content goes to a new file
-// beside it, which is then renamed over it, so a reader sees the old file or
-// the new one and never part of either.
+// writeSettingsFile replaces path whole through a rename, so a reader never sees part of it.
 func writeSettingsFile(path string, content []byte) (err error) {
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {

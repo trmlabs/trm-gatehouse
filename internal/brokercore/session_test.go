@@ -16,6 +16,8 @@ type fakeSessionStore struct {
 	byID     map[string]*store.Vault
 	roles    map[string]string // key = actorID+"|"+vaultID → role
 	grants   map[string][]store.VaultGrant
+	// fail, when set, is every read's error.
+	fail error
 }
 
 func newFakeSessionStore() *fakeSessionStore {
@@ -29,6 +31,9 @@ func newFakeSessionStore() *fakeSessionStore {
 }
 
 func (f *fakeSessionStore) GetSession(_ context.Context, token string) (*store.Session, error) {
+	if f.fail != nil {
+		return nil, f.fail
+	}
 	s, ok := f.sessions[token]
 	if !ok {
 		return nil, errors.New("not found")
@@ -36,6 +41,9 @@ func (f *fakeSessionStore) GetSession(_ context.Context, token string) (*store.S
 	return s, nil
 }
 func (f *fakeSessionStore) GetVault(_ context.Context, name string) (*store.Vault, error) {
+	if f.fail != nil {
+		return nil, f.fail
+	}
 	v, ok := f.vaults[name]
 	if !ok {
 		return nil, errors.New("not found")
@@ -43,6 +51,9 @@ func (f *fakeSessionStore) GetVault(_ context.Context, name string) (*store.Vaul
 	return v, nil
 }
 func (f *fakeSessionStore) GetVaultByID(_ context.Context, id string) (*store.Vault, error) {
+	if f.fail != nil {
+		return nil, f.fail
+	}
 	v, ok := f.byID[id]
 	if !ok {
 		return nil, errors.New("not found")
@@ -50,6 +61,9 @@ func (f *fakeSessionStore) GetVaultByID(_ context.Context, id string) (*store.Va
 	return v, nil
 }
 func (f *fakeSessionStore) GetVaultRole(_ context.Context, actorID, vaultID string) (string, error) {
+	if f.fail != nil {
+		return "", f.fail
+	}
 	r, ok := f.roles[actorID+"|"+vaultID]
 	if !ok {
 		return "", errors.New("no role")
@@ -57,6 +71,9 @@ func (f *fakeSessionStore) GetVaultRole(_ context.Context, actorID, vaultID stri
 	return r, nil
 }
 func (f *fakeSessionStore) ListActorGrants(_ context.Context, actorID string) ([]store.VaultGrant, error) {
+	if f.fail != nil {
+		return nil, f.fail
+	}
 	return f.grants[actorID], nil
 }
 
@@ -232,4 +249,59 @@ func TestResolveForProxy_UserSessionNoVaultNoAgent(t *testing.T) {
 	if !errors.Is(err, ErrNoVaultContext) {
 		t.Fatalf("expected ErrNoVaultContext, got %v", err)
 	}
+}
+
+// A store that does not answer is a retryable refusal; any other failed read keeps its refusal.
+func TestResolveForProxy_StoreOutageIsRetryable(t *testing.T) {
+	cases := []struct {
+		name    string
+		session *store.Session // nil: the session read itself fails
+		vault   *store.Vault   // non-nil: the vault read by name answers too
+		hint    string
+		deny    error
+	}{
+		{"session", nil, nil, "", ErrInvalidSession},
+		{"vault id", &store.Session{UserID: "u1", VaultID: "v1", VaultRole: "member"}, nil, "", ErrVaultNotFound},
+		{"hint", &store.Session{AgentID: "a1"}, nil, "default", ErrVaultNotFound},
+		{"role", &store.Session{AgentID: "a1"}, &store.Vault{ID: "v1", Name: "default"}, "default", ErrVaultAccessDenied},
+		{"grants", &store.Session{AgentID: "a1"}, nil, "", ErrNoVaultContext},
+	}
+	for _, tc := range cases {
+		for _, outage := range []bool{true, false} {
+			f := newFakeSessionStore()
+			f.fail = errors.New("not found")
+			if outage {
+				f.fail = context.DeadlineExceeded
+			}
+			r := NewStoreSessionResolver(f)
+			if tc.session != nil {
+				r.Store = failAfterSession{f, tc.session, tc.vault}
+			}
+			_, err := r.ResolveForProxy(context.Background(), "tok", tc.hint)
+			if outage && (!DenialUnavailable(err) || !errors.Is(err, ErrInvalidSession)) {
+				t.Fatalf("%s: store outage gave %v, want a retryable refusal", tc.name, err)
+			}
+			if !outage && (DenialUnavailable(err) || !errors.Is(err, tc.deny)) {
+				t.Fatalf("%s: failed read gave %v, want %v", tc.name, err, tc.deny)
+			}
+		}
+	}
+}
+
+// failAfterSession answers the session read, and the vault read by name when vault is set, and fails every other read.
+type failAfterSession struct {
+	*fakeSessionStore
+	session *store.Session
+	vault   *store.Vault
+}
+
+func (f failAfterSession) GetSession(context.Context, string) (*store.Session, error) {
+	return f.session, nil
+}
+
+func (f failAfterSession) GetVault(ctx context.Context, name string) (*store.Vault, error) {
+	if f.vault != nil {
+		return f.vault, nil
+	}
+	return f.fakeSessionStore.GetVault(ctx, name)
 }

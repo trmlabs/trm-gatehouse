@@ -44,6 +44,8 @@ With `automated-auth`, Gatehouse calls `POST <url>/v1/auth/login` with the servi
 - builds the seed's ID token from the ID token's claims, or from the access token's `sub` and `org_id` when the service returns none (its password sign-in does not). The email, shown only in the app's header, then comes from the access token claim `AGENT_VAULT_AUTOMATED_AUTH_EMAIL_CLAIM` names: `email` by default; set it when the tenant's login action namespaces the claim.
 - revokes the refresh token at `https://<auth0.domain>/oauth/revoke` with the app's public client ID, retrying once. The audit trail records binding `<entry>/revoke` with outcome `refresh_revoked` or `revoke_failed`; alert on `revoke_failed`. A failed revocation does not fail the sign-in, since Gatehouse keeps the token nowhere, but it stays valid in Auth0 until it expires.
 
+With either method, each failed sign-in is recorded as binding `<entry>/signin` with outcome `signin_<stage>`, the HTTP status when there is one, and the duration. The stage is one of `config`, `vault`, `request`, `timeout` (the sign-in deadline or a client timeout expired), `status`, `too_large`, `decode`, `id_token`, `org`, `audience` or `expiry`; `org` and `audience` occur only with `automated-auth`. No response body, email, secret or organization value is recorded.
+
 The service URL is https only. Plain http to a Kubernetes Service name is accepted only by binaries built with the `e2e` tag, for the Kind fixture. Gatehouse dials only the service and Auth0 addresses the catalog names, through the guarded dialer, and never follows a redirect. A sign-in drives a real login page and can take tens of seconds (limit 60); the first API call of a session waits for it.
 
 ## Path guard

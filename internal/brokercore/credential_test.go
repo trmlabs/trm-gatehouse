@@ -197,7 +197,7 @@ func TestInject_StripsPortForMatching(t *testing.T) {
 func TestInject_HealsLegacyUnnamedServiceMatchedName(t *testing.T) {
 	key32 := make32(0x77)
 	f := newFakeCredStore()
-	// Pre-#164 vault: persisted without `name`.
+	// A vault persisted without `name`.
 	f.setServices(t, "v1", []broker.Service{{
 		Host: "api.example.com",
 		Auth: broker.Auth{Type: "bearer", Token: "TOK"},

@@ -28,9 +28,7 @@ func TestAutomationSettingsLoad(t *testing.T) {
 	}
 }
 
-// Settings are configuration, never secrets or the runtime's own names: each
-// refusal drops only that Automation from a tolerant load, and its reason
-// never quotes the value.
+// Refused settings drop only that Automation from a tolerant load, and the reason never quotes the value.
 func TestAutomationSettingsRefused(t *testing.T) {
 	ghToken := "gh" + "p_" + strings.Repeat("a", 36)
 	for name, settings := range map[string]map[string]any{

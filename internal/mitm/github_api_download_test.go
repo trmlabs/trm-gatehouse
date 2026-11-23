@@ -109,9 +109,9 @@ func (f *downloadFixture) get(t *testing.T) (int, int64, error) {
 	return resp.StatusCode, n, err
 }
 
-// A download of tens of MiB completes under the default limit; one over a catalog limit is cut off and audited.
+// A download past the old 8 MiB limit completes under the default limit; one over a catalog limit is cut off and audited.
 func TestGitHubAPIDownloadsStreamUpToTheLimit(t *testing.T) {
-	const size = 24 << 20
+	const size = 10 << 20
 	f := newDownloadFixture(t, ``, size, -1)
 	code, n, err := f.get(t)
 	if code != 200 || n != size || err != nil {

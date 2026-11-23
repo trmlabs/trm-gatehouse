@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -40,7 +41,9 @@ type Auth0Tokens struct {
 	AutomatedAuth *http.Client // must dial only the automated-auth services in the catalog
 	// Revoked reports each refresh-token revocation after an automated-auth sign-in, for the audit trail.
 	Revoked func(binding, outcome string, status int, took time.Duration)
-	Now     func() time.Time
+	// SignInFailed reports each failed sign-in with a fixed stage word and the HTTP status (0 when none), never a body, secret or identity.
+	SignInFailed func(binding, stage string, status int, took time.Duration)
+	Now          func() time.Time
 
 	mu     sync.Mutex
 	states map[string]*signIn
@@ -62,6 +65,41 @@ type signInCall struct {
 }
 
 var ErrBrowserLogin = errors.New("browser test-user login failed")
+
+// Stage words name the step a failed sign-in stopped at; they are the only detail a failure carries.
+const (
+	StageConfig   = "config"
+	StageVault    = "vault"
+	StageRequest  = "request"
+	StageStatus   = "status"
+	StageTooLarge = "too_large"
+	StageDecode   = "decode"
+	StageIDToken  = "id_token"
+	StageOrg      = "org"
+	StageAudience = "audience"
+	StageExpiry   = "expiry"
+	StageTimeout  = "timeout"
+)
+
+// transportStage is timeout when the sign-in deadline, client timeout or TLS handshake timeout expired, else request.
+func transportStage(err error) string {
+	var ne net.Error
+	if errors.Is(err, context.DeadlineExceeded) || errors.As(err, &ne) && ne.Timeout() {
+		return StageTimeout
+	}
+	return StageRequest
+}
+
+// loginFailure is ErrBrowserLogin tagged with a stage and status; its text is unchanged.
+type loginFailure struct {
+	stage  string
+	status int
+}
+
+func (f *loginFailure) Error() string        { return ErrBrowserLogin.Error() }
+func (f *loginFailure) Is(target error) bool { return target == ErrBrowserLogin }
+
+func loginFailed(stage string, status int) error { return &loginFailure{stage, status} }
 
 // reloginInterval allows one sign-in attempt per entry per interval, whatever the outcome: each attempt is a real login that mints a refresh token.
 const reloginInterval = time.Minute
@@ -132,7 +170,12 @@ func (a *Auth0Tokens) Token(ctx context.Context, e *Entry) (BrowserToken, error)
 func (a *Auth0Tokens) signIn(ctx context.Context, e *Entry, st *signIn, call *signInCall) {
 	ctx, cancel := context.WithTimeout(ctx, signInTimeout)
 	defer cancel()
+	started := time.Now()
 	t, err := a.login(ctx, e)
+	var failure *loginFailure
+	if errors.As(err, &failure) && a.SignInFailed != nil {
+		a.SignInFailed(e.Name, failure.stage, failure.status, time.Since(started))
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	st.call = nil
@@ -191,7 +234,7 @@ func (a *Auth0Tokens) login(ctx context.Context, e *Entry) (BrowserToken, error)
 		return a.automatedAuthLogin(ctx, e)
 	}
 	if b.AutomatedAuth != nil {
-		return BrowserToken{}, ErrBrowserLogin
+		return BrowserToken{}, loginFailed(StageConfig, 0)
 	}
 	values := map[string]string{}
 	for name, ref := range map[string]KeyRef{
@@ -200,7 +243,7 @@ func (a *Auth0Tokens) login(ctx context.Context, e *Entry) (BrowserToken, error)
 	} {
 		s, err := a.Keys.Get(ctx, ref)
 		if err != nil || s.Value() == "" {
-			return BrowserToken{}, ErrBrowserLogin
+			return BrowserToken{}, loginFailed(StageVault, 0)
 		}
 		values[name] = s.Value()
 	}
@@ -212,11 +255,11 @@ func (a *Auth0Tokens) login(ctx context.Context, e *Entry) (BrowserToken, error)
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+b.Auth0.Domain+"/oauth/token", bytes.NewReader(body))
 	if err != nil {
-		return BrowserToken{}, ErrBrowserLogin
+		return BrowserToken{}, loginFailed(StageRequest, 0)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if a.Client == nil {
-		return BrowserToken{}, ErrBrowserLogin
+		return BrowserToken{}, loginFailed(StageConfig, 0)
 	}
 	// A 307 or 308 would re-send the body, secrets included, to wherever it points.
 	client := *a.Client
@@ -224,13 +267,19 @@ func (a *Auth0Tokens) login(ctx context.Context, e *Entry) (BrowserToken, error)
 	issued := a.now()
 	resp, err := client.Do(req)
 	if err != nil {
-		return BrowserToken{}, ErrBrowserLogin
+		return BrowserToken{}, loginFailed(transportStage(err), 0)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	if err != nil || resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK {
 		// Auth0's error text can echo the username; it is not passed on.
-		return BrowserToken{}, ErrBrowserLogin
+		return BrowserToken{}, loginFailed(StageStatus, resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10+1))
+	if err != nil {
+		return BrowserToken{}, loginFailed(transportStage(err), resp.StatusCode)
+	}
+	if len(data) > 64<<10 {
+		return BrowserToken{}, loginFailed(StageTooLarge, resp.StatusCode)
 	}
 	var out struct {
 		AccessToken string `json:"access_token"`
@@ -238,13 +287,16 @@ func (a *Auth0Tokens) login(ctx context.Context, e *Entry) (BrowserToken, error)
 		ExpiresIn   int64  `json:"expires_in"`
 		TokenType   string `json:"token_type"`
 	}
-	if json.Unmarshal(data, &out) != nil || out.AccessToken == "" || out.IDToken == "" || out.ExpiresIn < 120 ||
+	if json.Unmarshal(data, &out) != nil || out.AccessToken == "" || out.IDToken == "" ||
 		!strings.EqualFold(out.TokenType, "Bearer") {
-		return BrowserToken{}, ErrBrowserLogin
+		return BrowserToken{}, loginFailed(StageDecode, resp.StatusCode)
+	}
+	if out.ExpiresIn < 120 {
+		return BrowserToken{}, loginFailed(StageExpiry, resp.StatusCode)
 	}
 	claims, err := idTokenClaims(out.IDToken)
 	if err != nil {
-		return BrowserToken{}, ErrBrowserLogin
+		return BrowserToken{}, loginFailed(StageIDToken, resp.StatusCode)
 	}
 	life := time.Duration(out.ExpiresIn) * time.Second
 	return BrowserToken{access: out.AccessToken, life: life, Claims: claims, Expires: issued.Add(life)}, nil

@@ -241,3 +241,19 @@ func TestResolverKnowsAdmissionFromRecheck(t *testing.T) {
 		t.Fatalf("admission/recheck marks %v, want [false true true ...]", r.seen)
 	}
 }
+
+// A database session ends at the earlier of the Pod's deadline and its run token's expiry.
+func TestSessionEndIsTheEarlierLimit(t *testing.T) {
+	pod, token := time.Unix(2000, 0), time.Unix(1000, 0)
+	for _, c := range []struct{ deadline, token, want time.Time }{
+		{pod, token, token},
+		{token, pod, token},
+		{pod, time.Time{}, pod},
+		{time.Time{}, token, token},
+		{time.Time{}, time.Time{}, time.Time{}},
+	} {
+		if got := sessionEnd(c.deadline, c.token); !got.Equal(c.want) {
+			t.Errorf("sessionEnd(%v, %v) = %v, want %v", c.deadline, c.token, got, c.want)
+		}
+	}
+}

@@ -12,6 +12,8 @@ import (
 
 	"github.com/Infisical/agent-vault/internal/auditchain"
 	"github.com/Infisical/agent-vault/internal/bolt"
+	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 var testPlans = map[string][]string{
@@ -188,6 +190,16 @@ func TestBolt_SignInRefusals(t *testing.T) {
 			t.Fatalf("code %v", meta["code"])
 		}
 	})
+	t.Run("refusal carries its context", func(t *testing.T) {
+		f := startBoltFixture(t, nil)
+		f.auth.err = brokercore.WithDenialContext(brokercore.Denied("image_not_allowed"), testKnown)
+		_, _ = dialBoltTest(t, f.addr, bolt52, "app-graph", "agent-proof-token")
+		if got := f.audit.recorded(); len(got) != 1 {
+			t.Fatalf("rows %+v", got)
+		} else {
+			checkKnownRow(t, got[0])
+		}
+	})
 	t.Run("unknown graph", func(t *testing.T) {
 		f := startBoltFixture(t, nil)
 		_, reply := dialBoltTest(t, f.addr, bolt52, "not-in-catalog", "agent-proof-token")
@@ -313,6 +325,48 @@ func TestBolt_RecheckEndsARevokedSession(t *testing.T) {
 	_ = c.conn.SetDeadline(time.Now().Add(5 * time.Second))
 	if _, err := c.tryRead(); err == nil {
 		t.Fatal("a revoked session stayed open")
+	}
+}
+
+func boltGraceFixture(t *testing.T, grace time.Duration) (*boltFixture, *boltTestClient) {
+	t.Helper()
+	f := startBoltFixture(t, func(o *Options) {
+		o.AuthorizationInterval, o.AuthorizationTimeout, o.AuthorizationGrace = 50*time.Millisecond, 100*time.Millisecond, grace
+	})
+	return f, signedIn(t, f)
+}
+
+func setGraphError(f *boltFixture, err error) {
+	f.graphs.mu.Lock()
+	f.graphs.err = err
+	f.graphs.mu.Unlock()
+}
+
+func TestBolt_RecheckGraceKeepsASessionThroughAStoreOutage(t *testing.T) {
+	f, c := boltGraceFixture(t, 5*time.Second)
+	setGraphError(f, &pgconn.PgError{Code: "57P01"})
+	time.Sleep(400 * time.Millisecond)
+	_ = c.conn.SetDeadline(time.Now().Add(5 * time.Second))
+	if res := c.query("MATCH (n) RETURN n.x AS x", nil, nil); res.code != "" {
+		t.Fatalf("the session did not survive the outage: %+v", res)
+	}
+}
+
+func TestBolt_RecheckGraceEndsASessionPastTheGrace(t *testing.T) {
+	f, c := boltGraceFixture(t, 300*time.Millisecond)
+	setGraphError(f, &pgconn.PgError{Code: "57P01"})
+	_ = c.conn.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := c.tryRead(); err == nil {
+		t.Fatal("the session outlived its grace period")
+	}
+}
+
+func TestBolt_RecheckGraceNeverCoversARefusal(t *testing.T) {
+	f, c := boltGraceFixture(t, time.Minute)
+	setGraphError(f, &RefusedError{Outcome: "not_in_group"})
+	_ = c.conn.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := c.tryRead(); err == nil {
+		t.Fatal("a refusal did not end the session")
 	}
 }
 

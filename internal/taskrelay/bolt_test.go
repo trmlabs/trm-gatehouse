@@ -198,6 +198,11 @@ type boltFixture struct {
 
 func startBolt(t *testing.T, configure func(*boltBroker)) *boltFixture {
 	t.Helper()
+	return startBoltWith(t, configure, nil)
+}
+
+func startBoltWith(t *testing.T, configure func(*boltBroker), upstream func(*UpstreamConfig)) *boltFixture {
+	t.Helper()
 	f := newRelayFixture(t)
 	b := newBoltBroker(t, f.cert, configure)
 	dir := t.TempDir()
@@ -206,6 +211,9 @@ func startBolt(t *testing.T, configure func(*boltBroker)) *boltFixture {
 	writeTestFile(t, up.SessionFile, []byte(boltSession+"\n"))
 	proof := testProof(time.Now().Add(time.Hour), "gatehouse")
 	writeTestFile(t, up.ProofFile, []byte(proof))
+	if upstream != nil {
+		upstream(&up)
+	}
 	c := FixedConfig{TaskID: "pool-worker", Deadline: time.Now().Add(time.Hour), AuditFile: filepath.Join(dir, "audit.jsonl"), Self: true,
 		BoltListeners: []BoltListenerConfig{
 			{Listen: freeAddress(t), Upstream: up, Routes: routesBroker, Placeholder: boltPlaceholder},
@@ -523,5 +531,26 @@ func TestBoltAndRoutedPostgresListenersTogether(t *testing.T) {
 		if c.Validate(time.Now()) == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+// A byte from the worker during a Cursor token wait is refused, not mistaken for a hang-up.
+func TestBoltRefusesEarlyDataDuringTheTokenWait(t *testing.T) {
+	dir := socketDir(t)
+	bf := startBoltWith(t, nil, func(u *UpstreamConfig) {
+		u.SessionFile, u.SessionSocketDir, u.SessionAudience = "", dir, "gatehouse-broker"
+	})
+	conn := bf.dial(t, bf.c.BoltListeners[0].Listen)
+	v, r := login(t, conn, proposals(bolt.Version{Major: 5, Minor: 2}), "graph-orders", boltPlaceholder)
+	helloAnswered(t, v, r)
+	time.Sleep(200 * time.Millisecond)
+	if _, e := conn.Write([]byte{0}); e != nil {
+		t.Fatal(e)
+	}
+	if code := failureCode(t, readMessage(t, r)); code != boltProtocol {
+		t.Fatalf("early data: code %q", code)
+	}
+	if b, _ := os.ReadFile(bf.c.AuditFile); !strings.Contains(string(b), "denied:early-data") {
+		t.Fatalf("audit lacks the early-data reason: %s", b)
 	}
 }

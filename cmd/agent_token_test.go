@@ -13,6 +13,7 @@ import (
 
 	"github.com/Infisical/agent-vault/internal/agenttoken"
 	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/Infisical/agent-vault/internal/mitm"
 	"github.com/Infisical/agent-vault/internal/server"
 )
 
@@ -173,6 +174,97 @@ func TestStaticTokenPortNeedsItsPrerequisites(t *testing.T) {
 			s := server.New("127.0.0.1:0", nil, make([]byte, 32), nil, false, "", logger)
 			err := attachServerExtensions(s, "127.0.0.1", 14322, 0, make([]byte, 32), nil, logger, 0, 0)
 			if err == nil || !strings.Contains(err.Error(), "AGENT_VAULT_STATIC_TOKEN_PORT needs") {
+				t.Fatalf("startup error %v", err)
+			}
+		})
+	}
+}
+
+// The signed-token listener starts only with the credential proxy and a PROXY header.
+func TestSignedTokenPortNeedsItsPrerequisites(t *testing.T) {
+	for name, tc := range map[string]struct{ port, proxyHeader string }{
+		"no credential proxy": {"14328", "true"},
+		"a text port":         {"abc", "true"},
+		"port zero":           {"0", "true"},
+		"a port out of range": {"70000", "true"},
+		"no PROXY header":     {"14328", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("AGENT_VAULT_SIGNED_TOKEN_PORT", tc.port)
+			t.Setenv("AGENT_VAULT_MITM_PROXY_PROTOCOL", tc.proxyHeader)
+			t.Setenv("AGENT_VAULT_CREDENTIAL_PROXY", "")
+			logger := slog.New(slog.DiscardHandler)
+			s := server.New("127.0.0.1:0", nil, make([]byte, 32), nil, false, "", logger)
+			err := attachServerExtensions(s, "127.0.0.1", 14322, 0, make([]byte, 32), nil, logger, 0, 0)
+			if err == nil || !strings.Contains(err.Error(), "AGENT_VAULT_SIGNED_TOKEN_PORT needs") {
+				t.Fatalf("startup error %v", err)
+			}
+		})
+	}
+}
+
+// A broker with only the signed-token port set still verifies tokens; with neither port it verifies none.
+func TestAgentTokenVerifierIsBuiltForEitherPort(t *testing.T) {
+	cat, err := httpcatalog.Parse([]byte(`{"pools":[{"name":"p","namespace":"cursor","serviceAccount":"w","identity":"cursor-automation","ceiling":"T2"}],
+		"entries":[{"name":"e","host":"api.e.example","pathPrefixes":["/v1/"],"methods":["GET"],"header":"Authorization","scheme":"Bearer",
+		"placeholder":"__vault_KEY__","key":{"mount":"gatehouse","path":"vendors/x","field":"key"},"pools":["p"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	withCatalog := &mitm.HeaderAdapter{Catalog: cat}
+	for name, tc := range map[string]struct {
+		static, signed string
+		adapter        *mitm.HeaderAdapter
+		wantNil, fails bool
+	}{
+		"neither port":            {"", "", withCatalog, true, false},
+		"only the signed port":    {"", "14328", withCatalog, false, false},
+		"only the static port":    {"14326", "", withCatalog, false, false},
+		"signed port, no catalog": {"", "14328", nil, true, true},
+		"static port, no catalog": {"14326", "", &mitm.HeaderAdapter{}, true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("AGENT_VAULT_STATIC_TOKEN_PORT", tc.static)
+			t.Setenv("AGENT_VAULT_SIGNED_TOKEN_PORT", tc.signed)
+			v, err := agentTokenVerifier(tc.adapter, nil, nil)
+			if (err != nil) != tc.fails || (v == nil) != tc.wantNil {
+				t.Fatalf("verifier %v, error %v", v, err)
+			}
+		})
+	}
+}
+
+// Each case flips exactly one input of the token-listener prerequisites.
+func TestTokenListenerReady(t *testing.T) {
+	for name, tc := range map[string]struct {
+		port                         string
+		credentialProxy, proxyHeader bool
+		want                         bool
+	}{
+		"all present":         {"14326", true, true, true},
+		"a text port":         {"abc", true, true, false},
+		"port zero":           {"0", true, true, false},
+		"a port out of range": {"65536", true, true, false},
+		"no credential proxy": {"14326", false, true, false},
+		"no PROXY header":     {"14326", true, false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := tokenListenerReady(tc.port, tc.credentialProxy, tc.proxyHeader); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// The service-token listener refuses to start with no HTTP catalog.
+func TestServiceTokenPortNeedsTheCatalog(t *testing.T) {
+	for name, adapter := range map[string]*mitm.HeaderAdapter{"nil adapter": nil, "nil catalog": {}} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("AGENT_VAULT_SERVICE_TOKEN_PORT", "14327")
+			logger := slog.New(slog.DiscardHandler)
+			s := server.New("127.0.0.1:0", nil, make([]byte, 32), nil, false, "", logger)
+			err := attachMITMIfEnabled(s, "127.0.0.1", 14322, make([]byte, 32), nil, 0, 0, adapter)
+			if err == nil || !strings.Contains(err.Error(), "AGENT_VAULT_SERVICE_TOKEN_PORT needs the HTTP catalog") {
 				t.Fatalf("startup error %v", err)
 			}
 		})

@@ -98,7 +98,7 @@ func (p *Proxy) strictUnauthenticatedDeny(w http.ResponseWriter, r *http.Request
 // strictAuthLimitDeny is strictUnauthenticatedDeny for an address over its failed sign-in budget: a 429 with the limiter's own wait as Retry-After.
 func (p *Proxy) strictAuthLimitDeny(w http.ResponseWriter, r *http.Request, d ratelimit.Decision) {
 	// On the static-token listener the row names the claimed agent id and the peer.
-	if onlyStaticToken(connKinds(r.Context())) && p.adapter != nil && p.adapter.valid() {
+	if tokenListener(connKinds(r.Context())) && p.adapter != nil && p.adapter.valid() {
 		key := &brokercore.KeyDenial{}
 		if token, _, err := brokercore.ParseProxyAuth(r); err == nil {
 			key.Kid = agenttoken.ClaimedAgent(token)
@@ -109,7 +109,7 @@ func (p *Proxy) strictAuthLimitDeny(w http.ResponseWriter, r *http.Request, d ra
 		if key.Kid == "" {
 			key.Kid = "invalid"
 		}
-		p.adapterIdentityDeny(w, r, strictAttempt(nil, nil, r.Method, "", "", "deny"), http.StatusTooManyRequests, "refused", "identity_rate_limited", key, d.RetryAfter)
+		p.adapterIdentityDeny(w, r, strictAttempt(nil, nil, r.Method, "", "", "deny"), http.StatusTooManyRequests, "refused", "identity_rate_limited", key, nil, d.RetryAfter)
 		return
 	}
 	p.strictDeny(w, r, strictAttempt(nil, nil, r.Method, "", "", "deny"), http.StatusTooManyRequests, d.RetryAfter)
@@ -129,7 +129,8 @@ const MaxIdentityRetry = 10 * time.Minute
 func (p *Proxy) strictIdentityDeny(w http.ResponseWriter, r *http.Request, err error) {
 	reason := brokercore.DenialReason(err)
 	unavailable := brokercore.DenialUnavailable(err)
-	if p.adapter != nil && p.adapter.valid() && reason != "" {
+	known := brokercore.DenialKnown(err)
+	if p.adapter != nil && p.adapter.valid() && (reason != "" || known != nil) {
 		status, outcome, wait := http.StatusForbidden, "refused", time.Duration(0)
 		switch {
 		case unavailable:
@@ -137,7 +138,11 @@ func (p *Proxy) strictIdentityDeny(w http.ResponseWriter, r *http.Request, err e
 		case reason == runnerid.ReasonKeysUnavailable:
 			status, wait = http.StatusServiceUnavailable, keysUnavailableRetry
 		}
-		p.adapterIdentityDeny(w, r, strictAttempt(nil, nil, r.Method, "", "", "deny"), status, outcome, "identity_"+reason, brokercore.DenialKey(err), wait)
+		decision := ""
+		if reason != "" {
+			decision = "identity_" + reason
+		}
+		p.adapterIdentityDeny(w, r, strictAttempt(nil, nil, r.Method, "", "", "deny"), status, outcome, decision, brokercore.DenialKey(err), known, wait)
 		return
 	}
 	if unavailable {

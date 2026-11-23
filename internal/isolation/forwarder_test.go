@@ -2,6 +2,7 @@ package isolation
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"strconv"
@@ -96,7 +97,6 @@ func TestForwarder_CancelClosesCleanly(t *testing.T) {
 		t.Fatalf("start: %v", err)
 	}
 
-	httpPort := fwd.HTTPPort
 	cancel()
 
 	select {
@@ -105,10 +105,12 @@ func TestForwarder_CancelClosesCleanly(t *testing.T) {
 		t.Fatal("forwarder did not shut down within 2s of ctx cancel")
 	}
 
-	// Post-cancel dial should fail — the listener is closed.
-	_, err = net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(httpPort)), 200*time.Millisecond)
-	if err == nil {
-		t.Error("expected dial to fail after forwarder shutdown")
+	// Ask the listeners directly: a dial to a freed port can connect elsewhere.
+	for _, l := range []net.Listener{fwd.httpListener, fwd.mitmListener} {
+		_ = l.(*net.TCPListener).SetDeadline(time.Now().Add(time.Second))
+		if _, err := l.Accept(); !errors.Is(err, net.ErrClosed) {
+			t.Errorf("listener still open after forwarder shutdown: %v", err)
+		}
 	}
 }
 

@@ -92,14 +92,14 @@ func TestIsBlockedIP_BlockPrivate(t *testing.T) {
 
 func TestIsBlockedIP_Allowlist(t *testing.T) {
 	allowlist := []net.IPNet{
-		parseCIDR("10.163.0.0/16"),
+		parseCIDR("10.20.0.0/16"),
 		parseCIDR("192.168.1.1/32"),
 	}
 
 	// IPs in allowlist should NOT be blocked.
 	allowlisted := []string{
-		"10.163.0.1",
-		"10.163.255.254",
+		"10.20.0.1",
+		"10.20.255.254",
 		"192.168.1.1",
 	}
 	for _, ip := range allowlisted {
@@ -154,17 +154,17 @@ func TestAllowlistFromEnv(t *testing.T) {
 	}
 
 	// Single CIDR.
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "10.163.0.0/16")
+	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "10.20.0.0/16")
 	ranges := AllowlistFromEnv()
 	if len(ranges) != 1 {
 		t.Fatalf("expected 1 range, got %d", len(ranges))
 	}
-	if !ranges[0].Contains(net.ParseIP("10.163.0.38")) {
-		t.Error("10.163.0.0/16 should contain 10.163.0.38")
+	if !ranges[0].Contains(net.ParseIP("10.20.0.38")) {
+		t.Error("10.20.0.0/16 should contain 10.20.0.38")
 	}
 
 	// Multiple CIDRs.
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "10.163.0.0/16,192.168.1.0/24")
+	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "10.20.0.0/16,192.168.1.0/24")
 	ranges = AllowlistFromEnv()
 	if len(ranges) != 2 {
 		t.Fatalf("expected 2 ranges, got %d", len(ranges))
@@ -197,21 +197,21 @@ func TestAllowlistFromEnv(t *testing.T) {
 	}
 
 	// Mixed CIDR and bare IP.
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "10.163.0.0/16,192.168.1.1")
+	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "10.20.0.0/16,192.168.1.1")
 	ranges = AllowlistFromEnv()
 	if len(ranges) != 2 {
 		t.Fatalf("expected 2 ranges, got %d", len(ranges))
 	}
 
 	// Whitespace is trimmed.
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "  10.163.0.0/16  ,  192.168.1.1  ")
+	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "  10.20.0.0/16  ,  192.168.1.1  ")
 	ranges = AllowlistFromEnv()
 	if len(ranges) != 2 {
 		t.Fatalf("expected 2 ranges after trimming, got %d", len(ranges))
 	}
 
 	// Invalid entries are skipped.
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "10.163.0.0/16,invalid,192.168.1.0/24")
+	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "10.20.0.0/16,invalid,192.168.1.0/24")
 	ranges = AllowlistFromEnv()
 	if len(ranges) != 2 {
 		t.Fatalf("expected 2 valid ranges (invalid skipped), got %d", len(ranges))

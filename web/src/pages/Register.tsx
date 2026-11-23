@@ -7,9 +7,10 @@ import { ErrorBanner } from "../components/shared";
 import { DomainNotice } from "../components/DomainNotice";
 
 export default function Register() {
-  const data = useLoaderData({ from: "/register" }) as { needs_first_user?: boolean; invite_only?: boolean } | undefined;
-  const isFirstUser = data?.needs_first_user ?? false;
-  const isInviteOnly = !isFirstUser && (data?.invite_only ?? false);
+  const data = useLoaderData({ from: "/register" }) as { needs_first_user?: boolean; invite_only?: boolean; password_sign_in?: boolean } | undefined;
+  const passwordsOff = data?.password_sign_in === false;
+  const isFirstUser = !passwordsOff && (data?.needs_first_user ?? false);
+  const isInviteOnly = passwordsOff || (!isFirstUser && (data?.invite_only ?? false));
   const [showLoginLink, setShowLoginLink] = useState(true);
 
   return (
@@ -18,7 +19,7 @@ export default function Register() {
       <div className="flex-1 flex items-center justify-center p-6">
         <div className="flex flex-col items-center w-full">
           <div className="bg-surface rounded-2xl w-full max-w-[480px] p-10 shadow-[0_1px_3px_rgba(0,0,0,0.08),0_8px_24px_rgba(0,0,0,0.04)]">
-            {isInviteOnly ? <InviteOnlyNotice /> : <RegisterForm isFirstUser={isFirstUser} onStepChange={(step) => setShowLoginLink(step === "register")} />}
+            {isInviteOnly ? <InviteOnlyNotice passwordsOff={passwordsOff} /> : <RegisterForm isFirstUser={isFirstUser} onStepChange={(step) => setShowLoginLink(step === "register")} />}
           </div>
 
           {!isFirstUser && showLoginLink && (
@@ -35,7 +36,7 @@ export default function Register() {
   );
 }
 
-function InviteOnlyNotice() {
+function InviteOnlyNotice({ passwordsOff = false }: { passwordsOff?: boolean }) {
   return (
     <div className="flex flex-col items-center text-center">
       <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center mb-6">
@@ -44,9 +45,11 @@ function InviteOnlyNotice() {
           <path d="M7 11V7a5 5 0 0 1 10 0v4" />
         </svg>
       </div>
-      <h2 className="text-2xl font-semibold text-text mb-2">Invite Only</h2>
+      <h2 className="text-2xl font-semibold text-text mb-2">{passwordsOff ? "Single Sign-On" : "Invite Only"}</h2>
       <p className="text-text-muted text-[15px] mb-8">
-        This instance is invite-only. To create an account, ask an administrator for an invite.
+        {passwordsOff
+          ? "Accounts on this instance come from your identity provider. Log in to create yours."
+          : "This instance is invite-only. To create an account, ask an administrator for an invite."}
       </p>
       <Link
         to="/login"

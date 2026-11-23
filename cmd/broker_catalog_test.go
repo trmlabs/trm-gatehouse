@@ -111,3 +111,41 @@ func TestBrokerCatalogValidateGCPIdentity(t *testing.T) {
 		}
 	}
 }
+
+const artifactoryCatalogYAML = `pools:
+  - {name: claude, namespace: example-agents, serviceAccount: example-worker, identity: claude-session, ccpoolID: ccpool_abc, ceiling: T1}
+entries:
+  - name: npm-read
+    kind: artifactory
+    host: artifactory.example.com
+    tier: T0
+    placeholder: __vault_ARTIFACTORY__
+    pools: [claude]
+    pathPrefixes: [/artifactory/api/npm/npm-virtual/]
+    artifactory:
+      serviceAccount: gatehouse-broker@example-project.iam.gserviceaccount.com
+      audience: https://artifactory.example.com
+      providerName: gatehouse
+`
+
+// An artifactory entry is read-only and may be T0; a write method or a missing provider is refused.
+func TestBrokerCatalogValidateArtifactory(t *testing.T) {
+	var out bytes.Buffer
+	if err := validateBrokerCatalog([]byte(artifactoryCatalogYAML), []string{".example.com"}, true, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); got != "valid: pools=1 artifactory=1\n" {
+		t.Fatalf("summary %q", got)
+	}
+	for name, doc := range map[string]string{
+		"a write method":      strings.Replace(artifactoryCatalogYAML, "    pathPrefixes:", "    methods: [GET, PUT]\n    pathPrefixes:", 1),
+		"no provider":         strings.Replace(artifactoryCatalogYAML, "providerName: gatehouse", `providerName: ""`, 1),
+		"a Google host":       strings.Replace(artifactoryCatalogYAML, "host: artifactory.example.com", "host: storage.googleapis.com", 1),
+		"no path prefix":      strings.Replace(artifactoryCatalogYAML, "    pathPrefixes: [/artifactory/api/npm/npm-virtual/]\n", "", 1),
+		"settings without it": strings.Replace(artifactoryCatalogYAML, "kind: artifactory", "kind: gcp", 1),
+	} {
+		if err := validateBrokerCatalog([]byte(doc), nil, false, &bytes.Buffer{}); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}

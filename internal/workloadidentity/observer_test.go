@@ -3,6 +3,7 @@ package workloadidentity
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 func observerFor(t *testing.T, f *fixture) *Observer {
@@ -110,5 +111,23 @@ func TestObserverListAgentsIsPerBindingAndObserverOnly(t *testing.T) {
 	proxy.Bindings[0].ListAgents = true
 	if _, err := New(proxy, f.s); err == nil {
 		t.Fatal("observer access accepted in proxy policy")
+	}
+}
+
+// laggingDeadline has a deadline that passes without Done or Err ever reporting it.
+type laggingDeadline struct {
+	context.Context
+	at time.Time
+}
+
+func (l laggingDeadline) Deadline() (time.Time, bool) { return l.at, true }
+
+func TestObserverRefusesOncePastItsDeadlineBeforeErrReportsIt(t *testing.T) {
+	f := setup(t)
+	o := observerFor(t, f)
+	f.delay = 100 * time.Millisecond
+	ctx := laggingDeadline{Context: context.Background(), at: time.Now().Add(150 * time.Millisecond)}
+	if _, err := o.Authorize(ctx, token(f.c)); err == nil {
+		t.Fatal("observer admitted after its deadline passed")
 	}
 }

@@ -11,6 +11,9 @@ import (
 // ErrNotFirstUser is returned by RegisterFirstUser when users already exist.
 var ErrNotFirstUser = errors.New("users already exist; not first user")
 
+// ErrLastOwner refuses a role change that would leave the instance with no owner.
+var ErrLastOwner = errors.New("would remove the last owner")
+
 // DefaultVault is the name of the automatically-seeded vault.
 const DefaultVault = "default"
 
@@ -462,6 +465,8 @@ type Store interface {
 	GetUserEmailByID(ctx context.Context, id string) (string, error)
 	ListUsers(ctx context.Context) ([]User, error)
 	UpdateUserRole(ctx context.Context, userID, role string) error
+	// SetUserRoleKeepingOwner changes a role in one transaction that locks the owner rows; demoting the last owner returns ErrLastOwner.
+	SetUserRoleKeepingOwner(ctx context.Context, userID, role string) error
 	UpdateUserPassword(ctx context.Context, userID string, passwordHash, passwordSalt []byte, kdfTime uint32, kdfMemory uint32, kdfThreads uint8, kdfAlgorithm string) error
 	// UpgradeUserPasswordHash rewrites the row only while it still holds the hash and KDF params of expected as read; false means another writer won.
 	UpgradeUserPasswordHash(ctx context.Context, expected *User, passwordHash, passwordSalt []byte, kdfTime uint32, kdfMemory uint32, kdfThreads uint8, kdfAlgorithm string) (bool, error)
@@ -487,6 +492,8 @@ type Store interface {
 
 	// Session cleanup
 	DeleteUserSessions(ctx context.Context, userID string) error
+	// DeleteSessionsMintedBy revokes the scoped proxy tokens a user minted, which DeleteUserSessions leaves running.
+	DeleteSessionsMintedBy(ctx context.Context, userID string) error
 
 	// Sessions
 	CreateUserSession(ctx context.Context, p CreateUserSessionParams) (*Session, error)

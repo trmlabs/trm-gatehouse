@@ -88,6 +88,7 @@ var (
 	boltActorLimit     = boltRefusal{"Gatehouse.TransientError.General.SessionCap", "actor_limit", "this worker reached its session cap"}
 	boltDatabaseLimit  = boltRefusal{"Gatehouse.TransientError.General.DatabaseBudget", "database_limit", "the database's Gatehouse connection budget is full; retry shortly"}
 	boltLedger         = boltRefusal{"Gatehouse.TransientError.General.Unavailable", "ledger_unavailable", "Gatehouse session accounting is unavailable; retry shortly"}
+	boltUnavailable    = boltRefusal{"Gatehouse.TransientError.General.Unavailable", outcomeStoreUnavailable, "Gatehouse could not confirm access just now; retry shortly"}
 	boltAudit          = boltRefusal{"Gatehouse.TransientError.General.AuditUnavailable", "audit_unavailable", "Gatehouse's audit trail is unavailable; retry shortly"}
 	boltNoDatabase     = boltRefusal{"Gatehouse.ClientError.Database.DatabaseNotFound", "no_database", "this database isn't in the Gatehouse catalog for your pool"}
 	boltCredential     = boltRefusal{"Gatehouse.TransientError.General.CredentialUnavailable", "credential", "Gatehouse could not get a database credential; retry shortly"}
@@ -272,7 +273,8 @@ func (b *Broker) handleBolt(conn net.Conn, stream io.Reader, session, attestatio
 		if err == nil {
 			err = fmt.Errorf("incomplete agent scope")
 		}
-		b.logger.Warn("pgproxy: Bolt agent authentication failed", slog.String("error", err.Error()))
+		transient := retryable(err)
+		b.logger.Warn("pgproxy: Bolt agent authentication failed", slog.String("error", err.Error()), slog.Bool("transient", transient))
 		if b.denied.allow(time.Now(), b.logger) {
 			event := auditchain.Event{Operation: "bolt.session"}
 			if reason := brokercore.DenialReason(err); reason != "" {
@@ -281,7 +283,12 @@ func (b *Broker) handleBolt(conn net.Conn, stream io.Reader, session, attestatio
 			if key := brokercore.DenialKey(err); key != nil {
 				event.Kid, event.KidSHA256, event.Peer = key.Kid, key.KidSHA256, key.Peer
 			}
-			b.auditDenied(event, "authentication")
+			brokercore.DenialKnown(err).Fill(&event)
+			b.auditDenied(event, refusalOutcome(transient, "authentication"))
+		}
+		if transient {
+			_ = client.send(boltUnavailable.frame())
+			return
 		}
 		_ = client.send(boltAuthentication.frame())
 		return
@@ -379,6 +386,10 @@ func (b *Broker) handleBolt(conn net.Conn, stream io.Reader, session, attestatio
 		current.ActorID == scope.ActorID && current.VaultID == scope.VaultID && current.WorkloadID == scope.WorkloadID
 	checkCancel()
 	if !valid {
+		if !identityChanged(current, checkErr, scope) && unconfirmed(checkErr, checkCtx) {
+			refuse(boltUnavailable)
+			return
+		}
 		refuse(boltAuthentication)
 		return
 	}
@@ -393,14 +404,26 @@ func (b *Broker) handleBolt(conn net.Conn, stream io.Reader, session, attestatio
 	event.Tier, event.Decision, event.Groups, event.CacheAgeSec = who.Tier, who.Decision, who.Groups, who.CacheAgeSec
 	event.RequesterDepartment = auditchain.DepartmentField(who.Department)
 	event.Source, event.Automation, event.AutomationName, event.AutomationOwner = who.Source, who.Automation, who.AutomationName, who.AutomationOwner
-	event.Run, event.ParentRun = who.Run, who.ParentRun
+	event.Run, event.ParentRun, event.TokenID = who.Run, who.ParentRun, who.TokenID
+	capped := *scope
+	capped.NotAfter = sessionEnd(scope.NotAfter, who.NotAfter)
+	scope = &capped
+	event.User, event.AgentIdentity = who.User, who.AgentIdentity
 	if who.Kind == "person" || who.Kind == "agent" || who.Kind == "automation" {
 		event.Requester = who.Subject
 	}
 	var refused *RefusedError
 	if errors.As(err, &refused) {
 		event.Binding = scope.VaultID + "/" + graphName
+		if refused.Transient() {
+			refuse(boltRefusal{boltUnavailable.code, refused.Outcome, "Gatehouse could not confirm access just now (" + refused.Outcome + "); retry shortly"})
+			return
+		}
 		refuse(boltForbidden(refused.Outcome))
+		return
+	}
+	if err != nil && brokercore.StoreUnavailable(err) {
+		refuse(boltUnavailable)
 		return
 	}
 	if err != nil || svc == nil {
@@ -487,9 +510,15 @@ func (b *Broker) handleBolt(conn net.Conn, stream io.Reader, session, attestatio
 	authorizationDone := make(chan struct{})
 	go func() {
 		defer close(authorizationDone)
-		b.authorizationLoopWith(relayCtx, token, "", *scope, svc.Name, func(ctx context.Context, current AgentScope) bool {
+		b.authorizationLoopWith(relayCtx, token, "", *scope, svc.Name, func(ctx context.Context, current AgentScope) error {
 			next, err := b.opts.Graphs.ResolveGraph(ctx, current, graphName)
-			return err == nil && next != nil && sameGraph(*svc, *next)
+			if err != nil {
+				return err
+			}
+			if next == nil || !sameGraph(*svc, *next) {
+				return errBindingChanged
+			}
+			return nil
 		}, func() { endWith(&noticeAuthorization) }, peer)
 	}()
 	defer func() { relayCancel(); <-authorizationDone }()

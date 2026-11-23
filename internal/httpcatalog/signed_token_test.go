@@ -2,6 +2,7 @@ package httpcatalog
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -131,9 +132,23 @@ func TestSignedTokenHarnessRefusedAtLoad(t *testing.T) {
 		"required claims naming the subject":   {func(c map[string]any) { tokenRules(c)["requiredClaims"] = map[string]any{"sub": "x"} }, "requiredClaims"},
 		"a required claim with an empty value": {func(c map[string]any) { tokenRules(c)["requiredClaims"] = map[string]any{"tenant": ""} }, "requiredClaims"},
 		"a required claim with a spaced value": {func(c map[string]any) { tokenRules(c)["requiredClaims"] = map[string]any{"tenant": "a b"} }, "requiredClaims"},
-		"a short key age":                      {func(c map[string]any) { tokenRules(c)["keyMaxAgeSeconds"] = 5 }, "keyMaxAgeSeconds"},
-		"a backoff of a day":                   {func(c map[string]any) { tokenRules(c)["refreshBackoffSeconds"] = 99999 }, "refreshBackoffSeconds"},
-		"an unknown token field":               {func(c map[string]any) { tokenRules(c)["insecureSkipVerify"] = true }, "unknown field"},
+		"both claim forms": {func(c map[string]any) {
+			tokenRules(c)["requiredClaims"] = map[string]any{"a": "1"}
+			tokenRules(c)["requiredClaimsAnyOf"] = []any{map[string]any{"a": "1"}}
+		}, "not both"},
+		"an empty any-of set":               {func(c map[string]any) { tokenRules(c)["requiredClaimsAnyOf"] = []any{map[string]any{}} }, "at least one claim"},
+		"an any-of set naming the subject":  {func(c map[string]any) { tokenRules(c)["requiredClaimsAnyOf"] = []any{map[string]any{"sub": "x"}} }, "requiredClaimsAnyOf"},
+		"an any-of set with a spaced value": {func(c map[string]any) { tokenRules(c)["requiredClaimsAnyOf"] = []any{map[string]any{"a": "b c"}} }, "requiredClaimsAnyOf"},
+		"nine any-of sets": {func(c map[string]any) {
+			sets := make([]any, 9)
+			for i := range sets {
+				sets[i] = map[string]any{"a": fmt.Sprint(i)}
+			}
+			tokenRules(c)["requiredClaimsAnyOf"] = sets
+		}, "at most 8 sets"},
+		"a short key age":        {func(c map[string]any) { tokenRules(c)["keyMaxAgeSeconds"] = 5 }, "keyMaxAgeSeconds"},
+		"a backoff of a day":     {func(c map[string]any) { tokenRules(c)["refreshBackoffSeconds"] = 99999 }, "refreshBackoffSeconds"},
+		"an unknown token field": {func(c map[string]any) { tokenRules(c)["insecureSkipVerify"] = true }, "unknown field"},
 		"a Kubernetes namespace": {func(c map[string]any) {
 			tokenHarness(c)["identity"].(map[string]any)["namespaces"] = []any{"cursor"}
 		}, "takes no ownerKind"},
@@ -280,6 +295,19 @@ func TestSignedTokenHarnessLoadsRequiredClaimsAndAnEvenBackoff(t *testing.T) {
 	}
 }
 
+func TestSignedTokenHarnessLoadsRequiredClaimsAnyOf(t *testing.T) {
+	c := signedCatalog()
+	tokenRules(c)["requiredClaimsAnyOf"] = []any{map[string]any{"repository_id": "1", "repository_owner_id": "9"}, map[string]any{"repository_id": "2", "repository_owner_id": "9"}}
+	catalog, err := parseCatalog(t, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _ := catalog.SignedTokenHarness("https://issuer-a.example")
+	if got := h.Identity.Token.RequiredClaimsAnyOf; len(got) != 2 || got[1]["repository_id"] != "2" {
+		t.Errorf("%+v", h.Identity.Token)
+	}
+}
+
 func TestTolerantLoadDropsOnlyASignedHarnessThatNamesATrustDomainIssuer(t *testing.T) {
 	c := signedCatalog()
 	tokenRules(c)["issuer"] = "https://container.googleapis.com/v1/projects/p/locations/l/clusters/example-cluster"
@@ -304,5 +332,42 @@ func TestTolerantLoadDropsOnlyASignedHarnessThatNamesATrustDomainIssuer(t *testi
 	}
 	if _, ok := catalog.Automation("auto-1"); !ok {
 		t.Error("an unrelated Automation was dropped")
+	}
+}
+
+func TestSignedTokenHarnessLoadsRunAndActorClaims(t *testing.T) {
+	c := signedCatalog()
+	tokenRules(c)["runClaims"], tokenRules(c)["actorClaim"] = []any{"run_id", "ref"}, "actor"
+	catalog, err := parseCatalog(t, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _ := catalog.SignedTokenHarness("https://issuer-a.example")
+	if tok := h.Identity.Token; len(tok.RunClaims) != 2 || tok.RunClaims[0] != "run_id" || tok.ActorClaim != "actor" {
+		t.Errorf("%+v", tok)
+	}
+}
+
+func TestSignedTokenHarnessRefusesBadRunAndActorClaims(t *testing.T) {
+	for name, tc := range map[string]struct {
+		set  func(map[string]any)
+		want string
+	}{
+		"five run claims":      {func(r map[string]any) { r["runClaims"] = []any{"a", "b", "c", "d", "e"} }, "runClaims takes at most 4"},
+		"a reserved claim":     {func(r map[string]any) { r["runClaims"] = []any{"exp"} }, "runClaims"},
+		"a repeated claim":     {func(r map[string]any) { r["runClaims"] = []any{"run_id", "run_id"} }, "runClaims"},
+		"a spaced claim":       {func(r map[string]any) { r["runClaims"] = []any{"run id"} }, "runClaims"},
+		"a reserved actor":     {func(r map[string]any) { r["actorClaim"] = "iat" }, "actorClaim"},
+		"a malformed actor":    {func(r map[string]any) { r["actorClaim"] = "a b" }, "actorClaim"},
+		"the subject as run":   {func(r map[string]any) { r["runClaims"] = []any{"run_id", "sub"} }, "runClaims"},
+		"the groups as run":    {func(r map[string]any) { r["runClaims"] = []any{"groups"} }, "runClaims"},
+		"the subject as actor": {func(r map[string]any) { r["actorClaim"] = "sub" }, "actorClaim"},
+		"the groups as actor":  {func(r map[string]any) { r["actorClaim"] = "groups" }, "actorClaim"},
+	} {
+		c := signedCatalog()
+		tc.set(tokenRules(c))
+		if _, err := parseCatalog(t, c); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

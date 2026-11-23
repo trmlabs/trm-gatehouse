@@ -473,6 +473,10 @@ func setupService(t *testing.T) *poolFixture {
 	f.pod["metadata"].(map[string]any)["ownerReferences"] = nil
 	f.pod["status"].(map[string]any)["startTime"] = time.Now().Add(-90 * 24 * time.Hour).UTC().Format(time.RFC3339)
 	delete(f.pod["spec"].(map[string]any), "activeDeadlineSeconds")
+	// A service Pod is admitted only under an explicit service-token profile.
+	f.r.SetProfiles(func(string) (Profile, bool) {
+		return Profile{Issuer: "https://issuer.test", Audience: "gatehouse", Kind: IdentityServiceToken, Namespaces: []string{"pool"}}, true
+	})
 	return f
 }
 
@@ -590,6 +594,24 @@ func TestServiceBindingProfile(t *testing.T) {
 	})
 	if _, err := g.r.Attest(context.Background(), g.token(g.c), workerIP); err == nil {
 		t.Fatal("a service-token profile admitted a pool binding")
+	}
+}
+
+func TestServiceBindingNeedsExplicitProfile(t *testing.T) {
+	f := setupService(t)
+	f.r.profiles.Store(nil)
+	if scope, err := f.r.Attest(context.Background(), f.token(f.c), workerIP); err == nil || scope != nil {
+		t.Fatalf("a service binding was admitted with no profile source: %+v", scope)
+	}
+	f.r.SetProfiles(func(string) (Profile, bool) { return Profile{}, false })
+	if scope, err := f.r.Attest(context.Background(), f.token(f.c), workerIP); err == nil || scope != nil {
+		t.Fatalf("a service binding was admitted under a derived profile: %+v", scope)
+	}
+	// A pool binding keeps the derived profile.
+	g := setupPool(t)
+	g.r.SetProfiles(func(string) (Profile, bool) { return Profile{}, false })
+	if _, err := g.r.Attest(context.Background(), g.token(g.c), workerIP); err != nil {
+		t.Fatalf("a pool binding lost its derived profile: %v", err)
 	}
 }
 
@@ -819,6 +841,9 @@ func TestRemoteServiceBinding(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		r.SetProfiles(func(string) (Profile, bool) {
+			return Profile{Issuer: rp.td.Issuer, Audience: rp.td.Audience, Remote: true, Kind: IdentityServiceToken, Namespaces: []string{"pool"}}, true
+		})
 		return r, rp
 	}
 	t.Run("admitted with a deadline and no claimed run", func(t *testing.T) {
@@ -846,4 +871,84 @@ func TestRemoteServiceBinding(t *testing.T) {
 			t.Fatalf("admitted: %+v", scope)
 		}
 	})
+}
+
+// A refusal after the token verifies names the pool and Pod as facts and the Claude account as a claim.
+func TestAttestRefusalCarriesWhatTheBrokerKnew(t *testing.T) {
+	t.Parallel()
+	f := setupPool(t)
+	f.pod["metadata"].(map[string]any)["annotations"] = map[string]any{brokercore.ClaudeAccountAnnotation: "acct-1", brokercore.ClaudeSessionAnnotation: "session_01"}
+	f.pod["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)["imageID"] = "registry.example/worker@" + otherDigest
+	_, err := f.r.Attest(context.Background(), f.token(f.c), workerIP)
+	want := brokercore.DenialContext{Pool: "database-developers", Namespace: "pool", PodName: "worker-abc", PodUID: "pod-uid", ClaimedAccount: "acct-1", ClaimedSession: "session_01", Peer: workerIP.String()}
+	if got := brokercore.DenialKnown(err); brokercore.DenialReason(err) != "image_not_allowed" || got == nil || *got != want {
+		t.Fatalf("reason %q known %+v, want %+v", brokercore.DenialReason(err), got, want)
+	}
+	// A refusal before the Pod is read keeps the token's facts and no claim.
+	f = setupPool(t)
+	f.pod["metadata"].(map[string]any)["annotations"] = map[string]any{brokercore.ClaudeAccountAnnotation: "acct-1"}
+	f.podStatus = 404
+	_, err = f.r.Attest(context.Background(), f.token(f.c), workerIP)
+	want = brokercore.DenialContext{Pool: "database-developers", Namespace: "pool", PodName: "worker-abc", PodUID: "pod-uid", Peer: workerIP.String()}
+	if got := brokercore.DenialKnown(err); brokercore.DenialReason(err) != "pod_unreadable" || got == nil || *got != want {
+		t.Fatalf("reason %q known %+v, want %+v", brokercore.DenialReason(err), got, want)
+	}
+	// A token for no binding names only the namespace and Pod it asserts.
+	f = setupPool(t)
+	f.c.Kubernetes.ServiceAccount.UID = "other-uid"
+	_, err = f.r.Attest(context.Background(), f.token(f.c), workerIP)
+	want = brokercore.DenialContext{Namespace: "pool", PodName: "worker-abc", PodUID: "pod-uid", Peer: workerIP.String()}
+	if got := brokercore.DenialKnown(err); brokercore.DenialReason(err) != "no_binding" || got == nil || *got != want {
+		t.Fatalf("reason %q known %+v, want %+v", brokercore.DenialReason(err), got, want)
+	}
+	// A refusal before the token verifies carries nothing.
+	if _, err = f.r.Attest(context.Background(), "not-a-token", workerIP); brokercore.DenialKnown(err) != nil {
+		t.Fatalf("unverified token carried %+v", brokercore.DenialKnown(err))
+	}
+}
+
+// A refusal from the agent or vault grant is not an identity refusal, yet its audit row still names the pool and Pod and the error still matches its sentinel.
+func TestAttestGrantRefusalCarriesWhatTheBrokerKnew(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		store *fakeStore
+		want  error
+	}{
+		{"revoked agent", &fakeStore{status: "revoked", role: "proxy"}, brokercore.ErrInvalidSession},
+		{"vault denied", &fakeStore{status: "active", role: ""}, brokercore.ErrVaultAccessDenied},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := setupPool(t)
+			f.r.store = tc.store
+			_, err := f.r.Attest(context.Background(), f.token(f.c), workerIP)
+			want := brokercore.DenialContext{Pool: "database-developers", Namespace: "pool", PodName: "worker-abc", PodUID: "pod-uid", Peer: workerIP.String()}
+			if got := brokercore.DenialKnown(err); got == nil || *got != want {
+				t.Fatalf("known %+v, want %+v", got, want)
+			}
+			if !errors.Is(err, tc.want) || err.Error() != tc.want.Error() {
+				t.Fatalf("err %v does not match %v", err, tc.want)
+			}
+			if tc.want != brokercore.ErrInvalidSession && errors.Is(err, brokercore.ErrInvalidSession) {
+				t.Fatalf("%v must not match ErrInvalidSession", err)
+			}
+			if brokercore.DenialReason(err) != "" || brokercore.DenialUnavailable(err) {
+				t.Fatalf("reason %q unavailable %v", brokercore.DenialReason(err), brokercore.DenialUnavailable(err))
+			}
+		})
+	}
+}
+
+// A valid token replayed from another address is refused with the address that connected.
+func TestAttestRefusalNamesTheConnectingPeer(t *testing.T) {
+	t.Parallel()
+	f := setupPool(t)
+	f.pod["metadata"].(map[string]any)["annotations"] = map[string]any{brokercore.ClaudeAccountAnnotation: "acct-1"}
+	replay := netip.MustParseAddr("10.244.7.7")
+	_, err := f.r.Attest(context.Background(), f.token(f.c), replay)
+	got := brokercore.DenialKnown(err)
+	if brokercore.DenialReason(err) != "pod_not_admissible" || got == nil || got.Peer != replay.String() || got.PodUID != "pod-uid" || got.ClaimedAccount != "acct-1" {
+		t.Fatalf("reason %q known %+v", brokercore.DenialReason(err), got)
+	}
 }

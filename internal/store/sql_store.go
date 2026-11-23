@@ -1270,6 +1270,43 @@ func (s *SQLStore) UpdateUserRole(ctx context.Context, userID, role string) erro
 	return nil
 }
 
+func (s *SQLStore) SetUserRoleKeepingOwner(ctx context.Context, userID, role string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Owner rows are locked in id order before the target is read, so concurrent demotions queue instead of deadlocking.
+	rows, err := tx.QueryContext(ctx, s.dialect.Rebind("SELECT id FROM users WHERE role = 'owner' AND is_active = ? ORDER BY id "+s.dialect.ForUpdateClause()), s.dialect.BoolVal(true))
+	if err != nil {
+		return fmt.Errorf("locking owners: %w", err)
+	}
+	owners := 0
+	for rows.Next() {
+		owners++
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("locking owners: %w", err)
+	}
+	var current string
+	if err := tx.QueryRowContext(ctx, s.dialect.Rebind("SELECT role FROM users WHERE id = ?"), userID).Scan(&current); err != nil {
+		return err
+	}
+	if current == "owner" && role != "owner" {
+		var agents int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM agents WHERE role = 'owner' AND status = 'active'").Scan(&agents); err != nil {
+			return fmt.Errorf("counting owner agents: %w", err)
+		}
+		if owners+agents <= 1 {
+			return ErrLastOwner
+		}
+	}
+	if _, err := tx.ExecContext(ctx, s.dialect.Rebind("UPDATE users SET role = ?, updated_at = ? WHERE id = ?"), role, s.now(), userID); err != nil {
+		return fmt.Errorf("updating user role: %w", err)
+	}
+	return tx.Commit()
+}
+
 func (s *SQLStore) DeleteUser(ctx context.Context, userID string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1290,11 +1327,7 @@ func (s *SQLStore) DeleteUser(ctx context.Context, userID string) error {
 		return fmt.Errorf("cleaning up vault grants: %w", err)
 	}
 	// Revoke scoped tokens this user minted, which would otherwise keep proxying until TTL.
-	if _, err := tx.ExecContext(ctx,
-		s.dialect.Rebind(`DELETE FROM sessions
-		 WHERE created_by_actor_id = ? AND created_by_actor_type = 'user'`),
-		userID,
-	); err != nil {
+	if _, err := tx.ExecContext(ctx, s.dialect.Rebind(deleteMintedByUserSQL), userID); err != nil {
 		return fmt.Errorf("cleaning up scoped tokens minted by user: %w", err)
 	}
 	return tx.Commit()
@@ -1478,6 +1511,15 @@ func (s *SQLStore) ActivateUser(ctx context.Context, userID string) error {
 	n, _ := res.RowsAffected()
 	if n == 0 {
 		return sql.ErrNoRows
+	}
+	return nil
+}
+
+const deleteMintedByUserSQL = `DELETE FROM sessions WHERE created_by_actor_id = ? AND created_by_actor_type = 'user'`
+
+func (s *SQLStore) DeleteSessionsMintedBy(ctx context.Context, userID string) error {
+	if _, err := s.db.ExecContext(ctx, s.dialect.Rebind(deleteMintedByUserSQL), userID); err != nil {
+		return fmt.Errorf("deleting scoped tokens minted by user: %w", err)
 	}
 	return nil
 }

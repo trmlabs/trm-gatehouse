@@ -44,7 +44,7 @@ type Row struct {
 	Event     string `json:"event"`
 	Pool      string `json:"pool,omitempty"`      // catalog pool name of the worker
 	Agent     string `json:"agent,omitempty"`     // broker agent ID (store UUID)
-	PodUID    string `json:"podUID,omitempty"`    // verified runtime instance
+	PodUID    string `json:"podUID,omitempty"`    // runtime instance; on an identity refusal, the UID the verified token asserts, not a proven caller
 	Binding   string `json:"binding,omitempty"`   // vault/service
 	Session   string `json:"session,omitempty"`   // broker-generated session ID
 	Outcome   string `json:"outcome,omitempty"`   // fixed code
@@ -110,6 +110,20 @@ type Row struct {
 	Run string `json:"run,omitempty"`
 	// ParentRun is the registering run on a subagent row served as an Automation.
 	ParentRun string `json:"parentRun,omitempty"`
+	// User, AgentIdentity and WorkloadIdentity name the person, agent and runtime instance, each only when verified.
+	User             string `json:"user,omitempty"`
+	AgentIdentity    string `json:"agentIdentity,omitempty"`
+	WorkloadIdentity string `json:"workloadIdentity,omitempty"`
+	// TokenID is a verified Claude runner session token's jti.
+	TokenID string `json:"tokenID,omitempty"`
+	// PodNamespace and PodName locate the verified Pod on an identity refusal; ClaimedAccount and ClaimedSession are the Claude annotations on it, never verified.
+	PodNamespace   string `json:"podNamespace,omitempty"`
+	PodName        string `json:"podName,omitempty"`
+	ClaimedAccount string `json:"claimedAccount,omitempty"`
+	ClaimedSession string `json:"claimedSession,omitempty"`
+	// ClaimedAccountSHA256 and ClaimedSessionSHA256 are 12 hex characters of the SHA-256 of a claimed value recorded as "invalid".
+	ClaimedAccountSHA256 string `json:"claimedAccountSHA256,omitempty"`
+	ClaimedSessionSHA256 string `json:"claimedSessionSHA256,omitempty"`
 	// GRPCStatus is the gRPC status code, "0" to "16", a gRPC call's row ended with: the upstream's, or the one the broker sent for a refusal; absent when none was read.
 	GRPCStatus string `json:"grpcStatus,omitempty"`
 	// chain_start: the previous boot and its last persisted checkpoint row,
@@ -125,10 +139,10 @@ type Row struct {
 }
 
 // MACVersionCurrent is the MAC input every new row uses.
-const MACVersionCurrent = 15
+const MACVersionCurrent = 18
 
 // macInput encodes every field except MAC with explicit lengths, so no two distinct rows share an input.
-// Older versions only verify rows written before them; a row with a field its version does not cover fails (see v2Only through v15Only).
+// Older versions only verify rows written before them; a row with a field its version does not cover fails (see the vNOnly helpers).
 func (r Row) macInput() []byte {
 	fields := []string{
 		r.Type, r.Replica, strconv.FormatUint(r.Boot, 10), strconv.FormatUint(r.Seq, 10), r.Time, r.Event,
@@ -194,7 +208,19 @@ func (r Row) macInput() []byte {
 		return lengthPrefixed("gatehouse-audit-v14", fields...)
 	}
 	fields = append(fields, r.GRPCStatus)
-	return lengthPrefixed("gatehouse-audit-v15", fields...)
+	if r.MACVersion < 16 {
+		return lengthPrefixed("gatehouse-audit-v15", fields...)
+	}
+	fields = append(fields, r.User, r.AgentIdentity, r.WorkloadIdentity)
+	if r.MACVersion < 17 {
+		return lengthPrefixed("gatehouse-audit-v16", fields...)
+	}
+	fields = append(fields, r.TokenID)
+	if r.MACVersion < 18 {
+		return lengthPrefixed("gatehouse-audit-v17", fields...)
+	}
+	fields = append(fields, r.PodNamespace, r.PodName, r.ClaimedAccount, r.ClaimedSession, r.ClaimedAccountSHA256, r.ClaimedSessionSHA256)
+	return lengthPrefixed("gatehouse-audit-v18", fields...)
 }
 
 // v2Only reports whether a row sets a field that only the v2 MAC covers.
@@ -247,6 +273,17 @@ func (r Row) v14Only() bool { return r.Run != "" || r.ParentRun != "" }
 
 // v15Only reports whether a row sets a field that only the v15 MAC covers.
 func (r Row) v15Only() bool { return r.GRPCStatus != "" }
+
+// v16Only reports whether a row sets a field that only the v16 MAC covers.
+func (r Row) v16Only() bool { return r.User != "" || r.AgentIdentity != "" || r.WorkloadIdentity != "" }
+
+// v17Only reports whether a row sets a field that only the v17 MAC covers.
+func (r Row) v17Only() bool { return r.TokenID != "" }
+
+// v18Only reports whether a row sets a field that only the v18 MAC covers.
+func (r Row) v18Only() bool {
+	return r.PodNamespace != "" || r.PodName != "" || r.ClaimedAccount != "" || r.ClaimedSession != "" || r.ClaimedAccountSHA256 != "" || r.ClaimedSessionSHA256 != ""
+}
 
 func (r Row) computeMAC(key []byte) string {
 	h := hmac.New(sha256.New, key)

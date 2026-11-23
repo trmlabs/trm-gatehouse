@@ -210,7 +210,7 @@ func TestActorAdmissionDeadlineAndShutdown(t *testing.T) {
 }
 
 func TestActorAdmissionRechecksRevocationAndScopeBeforeMint(t *testing.T) {
-	for _, mode := range []string{"revoked", "actor", "vault", "workload", "verifier-outage", "late-valid"} {
+	for _, mode := range []string{"revoked", "actor", "vault", "workload", "untyped-verifier-error", "late-valid"} {
 		t.Run(mode, func(t *testing.T) {
 			up := startFakeUpstream(t, authTrust, "")
 			m := &slowRevokeMinter{fakeMinter: &fakeMinter{lease: newLease()}, entered: make(chan struct{}), release: make(chan struct{})}
@@ -225,7 +225,7 @@ func TestActorAdmissionRechecksRevocationAndScopeBeforeMint(t *testing.T) {
 						switch mode {
 						case "revoked":
 							return nil, errors.New("revoked")
-						case "verifier-outage":
+						case "untyped-verifier-error":
 							return nil, errors.New("unavailable")
 						case "late-valid":
 							<-ctx.Done()
@@ -254,8 +254,13 @@ func TestActorAdmissionRechecksRevocationAndScopeBeforeMint(t *testing.T) {
 			release()
 			select {
 			case code := <-done:
-				if code != "28000" {
-					t.Fatalf("expected auth denial, got %q", code)
+				// A recheck that times out is an outage the client should retry; every other mode is a refusal.
+				want := "28000"
+				if mode == "late-valid" {
+					want = "57P03"
+				}
+				if code != want {
+					t.Fatalf("expected %s, got %q", want, code)
 				}
 			case <-time.After(time.Second):
 				t.Fatal("request did not finish")

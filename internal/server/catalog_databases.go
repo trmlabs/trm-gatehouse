@@ -54,10 +54,11 @@ func (r catalogDatabaseResolver) ResolveDatabase(ctx context.Context, scope pgpr
 
 func (r catalogDatabaseResolver) authorize(ctx context.Context, catalog httpcatalog.Catalog, entry *httpcatalog.Entry, scope pgproxy.AgentScope) error {
 	pool, _ := catalog.Pool(scope.Pool) // undefined pools: no identity, ceiling T0
-	who, refusal := authorize.Resolve(ctx, pool, pgproxy.Session(ctx), authorize.Claims{Pod: scope.WorkloadID, ClaimedRun: scope.ClaimedRun, AttestedRequester: scope.AttestedRequester}, r.runner, r.sessions)
+	who, refusal := authorize.Resolve(ctx, pool, pgproxy.Session(ctx), authorize.Claims{Pod: scope.WorkloadID, ClaimedRun: scope.ClaimedRun, ClaimedAccount: scope.ClaimedAccount, AttestedRequester: scope.AttestedRequester}, r.runner, r.sessions)
 	record := pgproxy.Requester{Kind: who.Kind, Subject: who.Audited(), TokenSHA256: who.TokenSHA256,
 		Source: who.Source, Automation: who.Automation, AutomationName: who.AutomationName, AutomationOwner: who.AutomationOwner,
-		Run: who.Run, ParentRun: who.ParentRun}
+		Run: who.Run, ParentRun: who.ParentRun, TokenID: who.TokenID, NotAfter: who.Expires}
+	record.User, record.AgentIdentity = who.Identities()
 	if refusal == "session_missing" {
 		record.Decision = who.SessionGap
 	}

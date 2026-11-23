@@ -1,4 +1,4 @@
-> This directory retains the upstream SDK and its published package name. Installing `@infisical/agent-vault` installs the upstream package, not a TRM release. Its legacy session-token examples do not establish support for the strict workload-identity profile. See the repository's credential-proxy examples for that profile.
+> This directory retains the upstream SDK and its published package name. Installing `@infisical/agent-vault` installs the upstream package, not a Gatehouse release. Its legacy session-token examples do not establish support for the strict workload-identity profile. See the repository's credential-proxy examples for that profile.
 
 # Agent Vault TypeScript SDK
 

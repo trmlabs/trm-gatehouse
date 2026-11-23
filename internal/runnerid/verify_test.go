@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -244,5 +245,76 @@ func TestKeyFetchIsSharedAndRefusesRedirects(t *testing.T) {
 	redirected := &Verifier{JWKSURL: srv.URL + "/redirect", Issuer: "ccr", Client: client}
 	if redirected.key(context.Background(), "k1") != nil {
 		t.Fatal("a redirected key fetch was followed")
+	}
+}
+
+// Without act.email the top-level account_email names the person; act.email wins when both are present.
+func TestAccountEmailNamesThePersonWhenActHasNone(t *testing.T) {
+	_, v, key, now := setup(t)
+	c := personClaims(*now)
+	c["act"] = map[string]any{"sub": "user:user_1"}
+	c["account_email"] = "Alice@Example.com"
+	s, err := v.Verify(context.Background(), sign(t, key, "k1", c))
+	if err != nil || s.Kind != KindPerson || s.Subject != "alice@example.com" {
+		t.Fatalf("account_email: %+v %v", s, err)
+	}
+	c["act"] = map[string]any{"sub": "user:user_1", "email": "bob@elsewhere.com"}
+	if s, err := v.Verify(context.Background(), sign(t, key, "k1", c)); err != nil || s.Kind != KindNone {
+		t.Fatalf("act.email off the list must not fall back: %+v %v", s, err)
+	}
+	c["act"] = map[string]any{"sub": "user:user_1"}
+	c["account_email"] = "alice@elsewhere.com"
+	if s, err := v.Verify(context.Background(), sign(t, key, "k1", c)); err != nil || s.Kind != KindNone {
+		t.Fatalf("account_email off the list: %+v %v", s, err)
+	}
+	// A creator other than the account holder is not named by the holder's email.
+	c["act"], c["account_email"] = map[string]any{"sub": "user:user_2"}, "alice@example.com"
+	if s, err := v.Verify(context.Background(), sign(t, key, "k1", c)); err != nil || s.Kind != KindNone {
+		t.Fatalf("another creator took the holder's email: %+v %v", s, err)
+	}
+	delete(c, "ccr:account_id")
+	if s, err := v.Verify(context.Background(), sign(t, key, "k1", c)); err != nil || s.Kind != KindNone {
+		t.Fatalf("no account id: %+v %v", s, err)
+	}
+}
+
+// The session, token and account ids are kept for the Pod check and the audit row.
+func TestSessionCarriesItsIDs(t *testing.T) {
+	_, v, key, now := setup(t)
+	c := personClaims(*now)
+	c["ccr:session_id"], c["jti"] = "cse_1", "jti-1"
+	s, err := v.Verify(context.Background(), sign(t, key, "k1", c))
+	if err != nil || s.Run != "cse_1" || s.TokenID != "jti-1" || s.Account != "user_1" || s.Owner != "user:user_1" || !s.Expires.Equal(time.Unix(now.Add(4*time.Hour).Unix(), 0)) {
+		t.Fatalf("session %+v err %v", s, err)
+	}
+	c["jti"] = "two words"
+	if _, err := v.Verify(context.Background(), sign(t, key, "k1", c)); err == nil {
+		t.Fatal("a jti unsafe to log was accepted")
+	}
+}
+
+// A token for another environment (no ccpool_ audience at all) or a hosted session is refused.
+func TestWrongAudienceAndHostedPrefix(t *testing.T) {
+	_, v, key, now := setup(t)
+	c := personClaims(*now)
+	c["aud"] = []string{"anthropic-api"}
+	if _, err := v.Verify(context.Background(), sign(t, key, "k1", c)); err == nil {
+		t.Fatal("a token with no runner pool audience was accepted")
+	}
+	if _, err := v.Verify(context.Background(), "sk-ant-si-"+sign(t, key, "k1", personClaims(*now))); err == nil {
+		t.Fatal("a hosted session token was accepted")
+	}
+}
+
+func TestClaudeTokenExpiry(t *testing.T) {
+	_, _, key, now := setup(t)
+	jwt := sign(t, key, "k1", personClaims(*now))
+	if exp, ok := ClaudeTokenExpiry("sk-ant-cc-" + jwt); !ok || exp.Unix() != now.Add(4*time.Hour).Unix() {
+		t.Fatalf("expiry %v %v", exp, ok)
+	}
+	for _, token := range []string{jwt, "sk-ant-si-" + jwt, "sk-ant-cc-not.a.jwt", "", "sk-ant-cc-" + jwt + strings.Repeat("a", 16384)} {
+		if _, ok := ClaudeTokenExpiry(token); ok {
+			t.Errorf("%q: read an expiry", token)
+		}
 	}
 }

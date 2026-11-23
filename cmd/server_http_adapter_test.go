@@ -185,3 +185,27 @@ func TestGitScopeNamesEveryTokenScope(t *testing.T) {
 		}
 	}
 }
+
+func TestGitHubGraphQLBudgetSetting(t *testing.T) {
+	env := func(values map[string]string) func(string) string { return func(k string) string { return values[k] } }
+	if b, err := githubGraphQLBudget(env(map[string]string{"AGENT_VAULT_GITHUB_GRAPHQL_BUDGET_FLOOR": "10"})); b != nil || err != nil {
+		t.Fatalf("a floor alone turned the budget on: %v", err)
+	}
+	b, err := githubGraphQLBudget(env(map[string]string{"AGENT_VAULT_GITHUB_GRAPHQL_BUDGET": "enforce"}))
+	if err != nil || b == nil || b.Floor != 500 {
+		t.Fatalf("default floor: %v %v", b, err)
+	}
+	if b, err = githubGraphQLBudget(env(map[string]string{"AGENT_VAULT_GITHUB_GRAPHQL_BUDGET": "enforce", "AGENT_VAULT_GITHUB_GRAPHQL_BUDGET_FLOOR": "250"})); err != nil || b.Floor != 250 {
+		t.Fatalf("set floor: %v %v", b, err)
+	}
+	for _, bad := range []map[string]string{
+		{"AGENT_VAULT_GITHUB_GRAPHQL_BUDGET": "on"},
+		{"AGENT_VAULT_GITHUB_GRAPHQL_BUDGET": "enforce", "AGENT_VAULT_GITHUB_GRAPHQL_BUDGET_FLOOR": "0"},
+		{"AGENT_VAULT_GITHUB_GRAPHQL_BUDGET": "enforce", "AGENT_VAULT_GITHUB_GRAPHQL_BUDGET_FLOOR": "many"},
+		{"AGENT_VAULT_GITHUB_GRAPHQL_BUDGET": "enforce", "AGENT_VAULT_GITHUB_GRAPHQL_BUDGET_FLOOR": "5000"},
+	} {
+		if b, err := githubGraphQLBudget(env(bad)); err == nil || b != nil {
+			t.Errorf("%v accepted", bad)
+		}
+	}
+}

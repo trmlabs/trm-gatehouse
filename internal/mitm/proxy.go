@@ -16,6 +16,7 @@ import (
 	"github.com/Infisical/agent-vault/internal/agenttoken"
 	"github.com/Infisical/agent-vault/internal/brokercore"
 	"github.com/Infisical/agent-vault/internal/ca"
+	"github.com/Infisical/agent-vault/internal/httpcatalog"
 	"github.com/Infisical/agent-vault/internal/netguard"
 	"github.com/Infisical/agent-vault/internal/ratelimit"
 	"github.com/Infisical/agent-vault/internal/requestlog"
@@ -100,8 +101,11 @@ func New(addr string, opts Options) *Proxy {
 	if maxIdle <= 0 {
 		maxIdle = DefaultMaxIdleUpstreamConns
 	}
+	safeDial := netguard.SafeDialContext(netguard.AllowPrivateFromEnv())
 	upstream := &http.Transport{
-		DialContext:           netguard.SafeDialContext(netguard.AllowPrivateFromEnv()),
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return safeDial(ctx, network, httpcatalog.DialAddress(ctx, addr))
+		},
 		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
 		DisableCompression:    opts.StrictCredentialProxy,
 		DisableKeepAlives:     opts.StrictCredentialProxy, // avoid transport retries on reused connections
@@ -287,7 +291,7 @@ func (p *Proxy) revokeGitTokens() {
 
 func (p *Proxy) dispatch(w http.ResponseWriter, r *http.Request) {
 	// The static-token listener carries CONNECT only: a refused CONNECT leaves the connection open, so any other method is refused and ends it.
-	if r.Method != http.MethodConnect && onlyStaticToken(connKinds(r.Context())) {
+	if r.Method != http.MethodConnect && tokenListener(connKinds(r.Context())) {
 		w.Header().Set("Connection", "close")
 		if p.strictCredentialProxy {
 			p.strictUnauthenticatedDeny(w, r, http.StatusBadRequest)

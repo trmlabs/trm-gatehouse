@@ -31,6 +31,7 @@ func (a kindAttestor) Attest(context.Context, string, netip.Addr) (*brokercore.P
 
 func TestListenerAdmitsOnlyItsIdentityKinds(t *testing.T) {
 	cross := []string{brokercore.KindProxyAttested}
+	service := []string{brokercore.KindServiceToken}
 	peer := netip.MustParseAddr("192.0.2.7")
 	for name, c := range map[string]struct {
 		kind  string
@@ -45,6 +46,12 @@ func TestListenerAdmitsOnlyItsIdentityKinds(t *testing.T) {
 		"session-jwt caller on the cross-cluster listener": {brokercore.KindPodToken, cross, false},
 		"token review on the cross-cluster listener":       {brokercore.KindTokenReview, cross, false},
 		"legacy session on the cross-cluster":              {"", cross, false},
+		"service Pod on a pool listener":                   {brokercore.KindServiceToken, nil, false},
+		"service Pod on the cross-cluster listener":        {brokercore.KindServiceToken, cross, false},
+		"service Pod on the service-token listener":        {brokercore.KindServiceToken, service, true},
+		"pool Pod on the service-token listener":           {brokercore.KindPodToken, service, false},
+		"proxy on the service-token listener":              {brokercore.KindProxyAttested, service, false},
+		"static token on the service-token listener":       {brokercore.KindStaticToken, service, false},
 	} {
 		a, b := net.Pipe()
 		conn := net.Conn(a)
@@ -348,5 +355,37 @@ func TestIdentityRefusalIsAuditedWithItsReason(t *testing.T) {
 	g.do(t, "GET", "/v1/chat/x", "", nil)
 	if e := g.audit.last(); e.Event != "denied" || e.Decision != "" {
 		t.Fatalf("plain refusal row %+v", e)
+	}
+}
+
+// An identity refusal's row carries the pool and Pod the broker knew, and the claimed account apart from the requester fields.
+func TestIdentityRefusalRowCarriesKnownContext(t *testing.T) {
+	refusal := brokercore.WithDenialContext(brokercore.Denied("image_not_allowed"),
+		brokercore.DenialContext{Pool: "pool-a", Namespace: "agents", PodName: "runner-1", PodUID: "pod-uid", ClaimedAccount: "acct-1", ClaimedSession: "session_01"})
+	f := newAdapterFixture(t, func(o *Options) { o.Attestor = &tokenRecordingAttestor{err: refusal} })
+	f.client = newTrustingClient(f.proxyURL, url.User(fakeJWT), f.roots)
+	if _, _, err := f.do(t, "GET", "/v1/chat/x", "", nil); err == nil {
+		t.Fatal("refused caller got through")
+	}
+	e := f.audit.last()
+	if e.Decision != "identity_image_not_allowed" || e.Status != 403 || e.Pool != "pool-a" || e.PodUID != "pod-uid" || e.PodNamespace != "agents" || e.PodName != "runner-1" || e.ClaimedAccount != "acct-1" || e.ClaimedSession != "session_01" {
+		t.Fatalf("audit row %+v", e)
+	}
+	if e.Requester != "" || e.RequesterKind != "" || e.RequesterOID != "" || e.User != "" {
+		t.Fatalf("a claim reached a requester field: %+v", e)
+	}
+}
+
+// A grant refusal has no reason code, yet its row names the pool and Pod and the client still sees a 403.
+func TestGrantRefusalRowCarriesKnownContext(t *testing.T) {
+	refusal := brokercore.WithDenialContext(brokercore.ErrVaultAccessDenied, brokercore.DenialContext{Pool: "pool-a", Namespace: "agents", PodName: "runner-1", PodUID: "pod-uid"})
+	f := newAdapterFixture(t, func(o *Options) { o.Attestor = &tokenRecordingAttestor{err: refusal} })
+	f.client = newTrustingClient(f.proxyURL, url.User(fakeJWT), f.roots)
+	if _, _, err := f.do(t, "GET", "/v1/chat/x", "", nil); err == nil {
+		t.Fatal("refused caller got through")
+	}
+	e := f.audit.last()
+	if e.Decision != "" || e.Status != 403 || e.Pool != "pool-a" || e.PodUID != "pod-uid" || e.PodNamespace != "agents" || e.PodName != "runner-1" {
+		t.Fatalf("audit row %+v", e)
 	}
 }

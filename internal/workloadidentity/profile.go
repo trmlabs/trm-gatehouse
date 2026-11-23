@@ -24,6 +24,9 @@ type Profile struct {
 	Namespaces   []string
 	ImageDigests []string
 	ImagePrefix  string // proxy-attested and service-token: images pulled from under this path
+	// Also are a person pool's Claude runner harnesses beside its Cursor worker one: a Pod the spawn hook marked as a Claude runner must match
+	// one of them, and any other Pod the profile itself, so a harness's images serve only its own vendor's tokens.
+	Also []Profile
 }
 
 // ProfileSource returns the declared profile for a pool, or false when none is declared (the profile is then derived and checks nothing beyond the binding).
@@ -37,15 +40,31 @@ func (r *Resolver) SetProfiles(fn ProfileSource) {
 }
 
 // profileAdmits reports whether an admission matches the pool's declared profile; a pod-token Pod may serve a pod-token or session-jwt profile, since the session is checked later.
-func (r *Resolver) profileAdmits(pool string, d *domain, kind, namespace, ownerKind string, images []string) bool {
+func (r *Resolver) profileAdmits(pool string, d *domain, kind, namespace, ownerKind string, images []string, claude bool) bool {
 	src := r.profiles.Load()
+	// A service Pod is admitted only under an explicit service-token profile; other kinds keep the derived profile.
 	if src == nil || src.fn == nil {
-		return true
+		return kind != IdentityServiceToken
 	}
 	p, ok := src.fn(pool)
 	if !ok {
-		return true
+		return kind != IdentityServiceToken
 	}
+	if kind != IdentityPodToken || len(p.Also) == 0 {
+		return p.admits(d, kind, namespace, ownerKind, images)
+	}
+	if !claude {
+		return p.admits(d, kind, namespace, ownerKind, images)
+	}
+	for _, other := range p.Also {
+		if other.admits(d, kind, namespace, ownerKind, images) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p Profile) admits(d *domain, kind, namespace, ownerKind string, images []string) bool {
 	if p.Issuer != d.issuer || p.Audience != d.audience || p.Remote != d.remote {
 		return false
 	}
@@ -94,7 +113,7 @@ func (r *Resolver) proxyProfileAdmits(pp ProxyProfile, d *domain, a Attestation)
 	if !ok || p.Name != pp.Profile || len(p.Namespaces) != 1 {
 		return false
 	}
-	return p.ImagePrefix == pp.ImagePrefix && r.profileAdmits(pp.Pool, d, IdentityProxyAttested, a.Namespace, a.OwnerKind, a.Images)
+	return p.ImagePrefix == pp.ImagePrefix && r.profileAdmits(pp.Pool, d, IdentityProxyAttested, a.Namespace, a.OwnerKind, a.Images, false)
 }
 
 // NamespaceSource finds the catalog pool claiming a namespace of the issuer's domain, and lists them.

@@ -40,6 +40,8 @@ type Session struct {
 	Source string
 	// Owner is the verified Gumloop owner id the token names, "" for a static token or a token with none.
 	Owner string
+	// Run and Actor are the signed-token run and who started it, for the audit row; empty unless the harness names claims for them.
+	Run, Actor string
 }
 
 type Verifier interface {

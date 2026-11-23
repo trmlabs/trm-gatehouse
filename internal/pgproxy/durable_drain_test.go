@@ -152,7 +152,7 @@ func startMidMintHelper(t *testing.T, f *durableVaultFixture, path string) *exec
 	return cmd
 }
 
-// The incident: a routine restart sends SIGTERM to a broker process in the middle of a credential read.
+// A routine restart sends SIGTERM to a broker process in the middle of a credential read.
 func TestRestartMidMintLeavesNothingForTheOperator(t *testing.T) {
 	if os.Getenv("GH_MID_MINT_DB") != "" {
 		t.Skip("helper process")

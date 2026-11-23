@@ -77,6 +77,9 @@ func authenticateAgent(ctx context.Context, backend *pgproto3.Backend, auth Agen
 	// An optional startup parameter lets an instance-scoped token name its vault, mirroring the HTTP path's
 	// vault hint.
 	scope, err := auth.Authenticate(ctx, pw.Password, startup.Parameters["agent_vault_vault"])
+	if retryable(err) {
+		return nil, "", &unansweredError{err}
+	}
 	if err != nil {
 		return nil, "", fmt.Errorf("authenticate agent token: %w", err)
 	}

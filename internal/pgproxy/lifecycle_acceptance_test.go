@@ -282,11 +282,11 @@ func TestVerifierOutageDeniesEverySessionThenRecovers(t *testing.T) {
 	}
 }
 
-// The acceptance runbook measures withdrawal against 35 s (end) and 45 s (role gone).
+// Withdrawal must finish within 35 s (end) and 45 s (role gone).
 func TestDefaultWithdrawalBoundsFitTheAcceptanceWindow(t *testing.T) {
 	b := New("", Options{})
 	if b.opts.AuthorizationInterval != 30*time.Second || b.opts.AuthorizationTimeout != 5*time.Second || leaseRevokeTimeout != 4*time.Second {
-		t.Fatalf("recheck %v, verifier deadline %v, revoke %v: update the acceptance runbook with any change",
+		t.Fatalf("recheck %v, verifier deadline %v, revoke %v: update the documented bounds with any change",
 			b.opts.AuthorizationInterval, b.opts.AuthorizationTimeout, leaseRevokeTimeout)
 	}
 	end := b.opts.AuthorizationInterval + b.opts.AuthorizationTimeout

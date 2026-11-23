@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // Entry is one binding: a host, the allowed paths and methods, where the key goes and lives in Vault, and which pools may use it.
@@ -60,6 +61,8 @@ type Entry struct {
 	RequestHeaders []RequestHeader `json:"requestHeaders,omitempty"`
 	// Transcript marks a model API: its bodies quote whatever the agent read, so a decoy credential found only in one is not treated as presented. Header entries only.
 	Transcript bool `json:"transcript,omitempty"`
+	// ScreenResponses opts a header entry's 200 responses in to the injection screen when the broker's screen is on; Slack reads need no opt-in.
+	ScreenResponses bool `json:"screenResponses,omitempty"`
 	// Kind selects a derived binding: "git" (smart-HTTP), "github-api" (pull request work and the reads and writes the repositories grant, via an installation token minted per repository), "browser-session" (see BrowserSessionBinding).
 	Kind           string                 `json:"kind,omitempty"`
 	Git            *GitBinding            `json:"git,omitempty"`
@@ -67,11 +70,16 @@ type Entry struct {
 	Memgraph       *MemgraphBinding       `json:"memgraph,omitempty"`
 	BrowserSession *BrowserSessionBinding `json:"browserSession,omitempty"`
 	GCP            *GCPBinding            `json:"gcp,omitempty"`
+	Artifactory    *ArtifactoryBinding    `json:"artifactory,omitempty"`
 	// HTTP2 lets workers speak HTTP/2 to the host, which gRPC needs; header and gcp entries only, and every entry on one host and port must agree.
 	HTTP2 bool `json:"http2,omitempty"`
 	// Tier is T0 (default; any worker on the pool), T1 (a verified person in every Requires group) or T2 (T1 with time-boxed groups). Requires lists Entra group object IDs, mandatory for T1 and T2.
 	Tier     string   `json:"tier,omitempty"`
 	Requires []string `json:"requires,omitempty"`
+	// Expires, an RFC 3339 time on header entries only, is when the entry stops being served; unset means never.
+	Expires string `json:"expires,omitempty"`
+
+	expires time.Time
 }
 
 // GitBinding names the GitHub App installation and the repositories a pool may reach, read-only or read-write.
@@ -238,7 +246,8 @@ type Pool struct {
 	// Identity says who can stand behind a request: "none" (default), "claude-session", "cursor-session", "attested-person" (a shared proxy's attestation naming the Pod's requester), "cursor-automation" (decided per listed Automation) or "workload" (CI: Entitlements, never a person).
 	Identity string `json:"identity,omitempty"`
 	// Ceiling is the highest tier the pool may reach (default T0). "external" is below T0: the pool reaches nothing and no entry may grant it.
-	Ceiling      string   `json:"ceiling,omitempty"`
+	Ceiling string `json:"ceiling,omitempty"`
+	// CCPoolID is the Claude runner pool whose sessions the pool serves: required on claude-session, optional on cursor-session for a second, Claude harness.
 	CCPoolID     string   `json:"ccpoolID,omitempty"`
 	BaseGroup    string   `json:"baseGroup,omitempty"`
 	Entitlements []string `json:"entitlements,omitempty"`
@@ -247,6 +256,7 @@ type Pool struct {
 
 	harness         *Harness              // the declared profile naming this pool, if any: its Kubernetes harness, else its static-token one
 	staticHarness   *Harness              // the pool's static-token harness, if any
+	claudeHarness   *Harness              // a cursor-session pool's Claude runner harness, if any
 	signedHarnesses []Harness             // the pool's signed-token harnesses
 	automations     map[string]Automation // the catalog's Automations, on a cursor-automation pool
 }
@@ -282,6 +292,7 @@ var (
 	ErrUnlisted = errors.New("destination not in catalog")
 	ErrMethod   = errors.New("method not allowed for destination")
 	ErrPool     = errors.New("pool not granted destination")
+	ErrExpired  = errors.New("destination entry expired")
 	ErrReadOnly = errors.New("repository binding is read-only")
 	repoPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,38}/[a-z0-9._-]{1,100}$`)
 	refPattern  = regexp.MustCompile(`^refs/[A-Za-z0-9._/-]+$`)
@@ -394,7 +405,15 @@ func Parse(data []byte) (Catalog, error) {
 				file.Pools[i].signedHarnesses = append(file.Pools[i].signedHarnesses, h)
 				continue
 			}
+			if claudeOnCursorPool(file.Pools[i], h) {
+				file.Pools[i].claudeHarness = &h
+				continue
+			}
 			file.Pools[i].harness = &h
+		}
+		if file.Pools[i].harness == nil {
+			// A Claude harness alone is the pool's profile, so its admission is still checked.
+			file.Pools[i].harness, file.Pools[i].claudeHarness = file.Pools[i].claudeHarness, nil
 		}
 		if file.Pools[i].harness == nil {
 			file.Pools[i].harness = file.Pools[i].staticHarness
@@ -409,8 +428,9 @@ func Parse(data []byte) (Catalog, error) {
 	routes := map[string]string{}
 	kinds := map[string]string{}
 	http2Hosts := map[string]bool{}
-	gitRepos := map[string]string{}   // repository: the first git entry listing it
-	perRequester := map[string]bool{} // repository: a git entry listing it has {requester} push prefixes
+	artifactoryAddresses := map[string]string{} // host:port: the address its artifactory entries dial
+	gitRepos := map[string]string{}             // repository: the first git entry listing it
+	perRequester := map[string]bool{}           // repository: a git entry listing it has {requester} push prefixes
 	for i := range file.Entries {
 		e := &file.Entries[i]
 		if err := e.normalize(); err != nil {
@@ -441,6 +461,12 @@ func Parse(data []byte) (Catalog, error) {
 			return Catalog{}, fmt.Errorf("entries on host %s disagree on http2", hostKey)
 		}
 		http2Hosts[hostKey] = e.HTTP2
+		if e.Artifactory != nil {
+			if other, ok := artifactoryAddresses[hostKey]; ok && other != e.Artifactory.Address {
+				return Catalog{}, fmt.Errorf("artifactory entries on host %s name different addresses", hostKey)
+			}
+			artifactoryAddresses[hostKey] = e.Artifactory.Address
+		}
 		if e.BrowserSession != nil {
 			if other, ok := users[e.BrowserSession.User]; ok {
 				return Catalog{}, fmt.Errorf("browser-session entries %q and %q share a test user", other, e.Name)
@@ -502,6 +528,9 @@ func Parse(data []byte) (Catalog, error) {
 }
 
 func (e *Entry) normalize() error {
+	if err := e.normalizeExpiry(); err != nil {
+		return err
+	}
 	if !idPattern.MatchString(e.Name) {
 		return errors.New("name must be a short identifier")
 	}
@@ -535,6 +564,12 @@ func (e *Entry) normalize() error {
 	}
 	if e.Kind != "" && e.Transcript {
 		return errors.New("transcript applies to header entries only")
+	}
+	if e.Kind != "" && e.ScreenResponses {
+		return errors.New("screenResponses applies to header entries only")
+	}
+	if e.ScreenResponses && e.HTTP2 {
+		return errors.New("screenResponses does not apply to http2 entries, whose streams would hold the screen budget")
 	}
 	if e.Kind != "browser-session" && (len(e.DeniedPaths) > 0 || len(e.ReadOnlyPaths) > 0) {
 		return errors.New("deniedPaths and readOnlyPaths apply to browser-session entries only")
@@ -583,9 +618,11 @@ func (e *Entry) normalize() error {
 		return e.normalizeBrowser()
 	case "gcp":
 		return e.normalizeGCP()
+	case "artifactory":
+		return e.normalizeArtifactory()
 	case "":
-		if e.Git != nil || e.Postgres != nil || e.Memgraph != nil || e.BrowserSession != nil || e.GCP != nil {
-			return errors.New("git, postgres, memgraph, browserSession or gcp settings require their kind")
+		if e.Git != nil || e.Postgres != nil || e.Memgraph != nil || e.BrowserSession != nil || e.GCP != nil || e.Artifactory != nil {
+			return errors.New("git, postgres, memgraph, browserSession, gcp or artifactory settings require their kind")
 		}
 	default:
 		return fmt.Errorf("unknown kind %q", e.Kind)
@@ -684,7 +721,7 @@ func (e *Entry) normalizeHeaderCredential() error {
 
 func (e *Entry) normalizePostgres() error {
 	if len(e.PathPrefixes) > 0 || len(e.Methods) > 0 || e.Header != "" || e.Scheme != "" || e.BasicUser || e.BasicPair || e.PairUserHeader != "" || e.Placeholder != "" || e.Key != (KeyRef{}) ||
-		len(e.ForwardHeaders) > 0 || e.Git != nil || e.Memgraph != nil || e.BrowserSession != nil || e.GCP != nil || e.MaxRequestBytes != 0 || e.MaxResponseBytes != 0 {
+		len(e.ForwardHeaders) > 0 || e.Git != nil || e.Memgraph != nil || e.BrowserSession != nil || e.GCP != nil || e.Artifactory != nil || e.MaxRequestBytes != 0 || e.MaxResponseBytes != 0 {
 		return errors.New("postgres entries take only host, port, pools and postgres settings")
 	}
 	p := e.Postgres
@@ -776,7 +813,7 @@ func (c Catalog) CheckHosts(suffixes []string) error {
 }
 
 func (e *Entry) normalizeGit() error {
-	if e.Postgres != nil || e.Memgraph != nil || e.BrowserSession != nil || e.GCP != nil {
+	if e.Postgres != nil || e.Memgraph != nil || e.BrowserSession != nil || e.GCP != nil || e.Artifactory != nil {
 		return errors.New("postgres settings require kind postgres")
 	}
 	if len(e.PathPrefixes) > 0 || len(e.Methods) > 0 || e.Header != "" || e.Scheme != "" || e.BasicUser || e.BasicPair || e.PairUserHeader != "" || e.Placeholder != "" || e.Key != (KeyRef{}) || len(e.ForwardHeaders) > 0 {
@@ -1113,8 +1150,10 @@ func (r *GitRepo) normalizeGitHubAPI(pools []string) error {
 
 type GitRequest struct {
 	Entry *Entry
-	Repo  GitRepo
-	Write bool // receive-pack: the push service; for github-api, a POST
+	// OwnRefPrefixes is how many leading RefPrefixes ForRequester narrowed to the requester's own branches.
+	OwnRefPrefixes int
+	Repo           GitRepo
+	Write          bool // receive-pack: the push service; for github-api, a POST
 	// RefPrefixes are the refs a push may touch: shared prefixes and the pool's own, none when unlimited. A {requester} prefix matches nothing until ForRequester narrows it.
 	RefPrefixes []string
 	// Limited marks a push to a repository that limits refs: only RefPrefixes, none when ForRequester left no prefix.
@@ -1618,6 +1657,13 @@ func (c Catalog) Match(host string, port int, method, path, pool string) (*Entry
 	if best == nil {
 		return nil, ErrUnlisted
 	}
+	if best.Expired(entryClock()) {
+		// Only a pool granted the entry learns it expired; any other sees a plain pool refusal.
+		if contains(best.Pools, pool) {
+			return best, ErrExpired
+		}
+		return best, ErrPool
+	}
 	if !contains(best.Methods, method) {
 		return best, ErrMethod
 	}
@@ -1625,6 +1671,32 @@ func (c Catalog) Match(host string, port int, method, path, pool string) (*Entry
 		return best, ErrPool
 	}
 	return best, nil
+}
+
+var entryClock = time.Now
+
+func (e *Entry) normalizeExpiry() error {
+	e.expires = time.Time{}
+	if e.Expires == "" {
+		return nil
+	}
+	if e.Kind != "" {
+		return errors.New("expires applies to header entries only")
+	}
+	t, err := time.Parse(time.RFC3339, e.Expires)
+	if err != nil || t.IsZero() {
+		return errors.New("expires must be an RFC 3339 time such as 2026-12-31T00:00:00Z")
+	}
+	e.expires = t
+	return nil
+}
+
+// Expired reports whether the entry has an expiry that is not after at.
+func (e *Entry) Expired(at time.Time) bool {
+	if e.Expires != "" && e.expires.IsZero() {
+		return true
+	}
+	return !e.expires.IsZero() && !at.Before(e.expires)
 }
 
 // PathPrefix is the longest listed path prefix on host and port that path falls within, or "" when none does.
@@ -1887,8 +1959,8 @@ func (p Pool) validate() error {
 		}
 	case "cursor-session":
 		// No session start gate exists for Cursor, so a base group would promise nothing.
-		if p.CCPoolID != "" || p.BaseGroup != "" || len(p.Entitlements) != 0 {
-			return fmt.Errorf("a cursor-session pool takes no ccpool_ ID, base group or fixed entitlements")
+		if (p.CCPoolID != "" && !ccpoolID.MatchString(p.CCPoolID)) || p.BaseGroup != "" || len(p.Entitlements) != 0 {
+			return fmt.Errorf("a cursor-session pool takes no base group or fixed entitlements, and a ccpool_ ID only for a Claude harness")
 		}
 	case "attested-person":
 		// The person comes from the proxy's attestation; a base group would gate nothing.
