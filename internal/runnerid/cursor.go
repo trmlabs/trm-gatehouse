@@ -61,6 +61,9 @@ type cursorClaims struct {
 // SourceAutomations is the source of a run an Automation started.
 const SourceAutomations = "AUTOMATIONS"
 
+// cursorSources are the sources this broker knows; any other is reported as Unseen, never refused for it.
+var cursorSources = []string{"WEBSITE", "API", "SLACK", SourceAutomations}
+
 func (v *CursorVerifier) now() time.Time {
 	if v.Now != nil {
 		return v.Now()
@@ -114,27 +117,45 @@ func (v *CursorVerifier) Verify(ctx context.Context, token string) (Session, err
 	// Cursor spells the source in both cases; one spelling keeps every comparison exact.
 	session := Session{Kind: KindNone, Owner: c.Subject, Run: c.RunID, Source: strings.ToUpper(c.Source), Automation: c.AutoID,
 		Team: c.TeamID, Expires: expires, TokenSHA256: hex.EncodeToString(sum[:])}
+	if session.Source != "" && !contains(cursorSources, session.Source) {
+		session.Unseen = UnseenSource
+	}
 	switch {
 	case strings.HasPrefix(c.Subject, "service_account:") && len(c.Subject) > len("service_account:"):
 		// A service account's run has no person behind it.
-		session.Kind, session.Subject = KindAgent, c.Subject
+		session.Kind, session.Subject, session.Unnamed = KindAgent, c.Subject, UnnamedServiceAccount
 	case strings.HasPrefix(c.Subject, "user:") && len(c.Subject) > len("user:"):
-		if v.People != nil {
-			if oid, ok := v.People[strings.TrimPrefix(c.Subject, "user:")]; ok && oid != "" {
-				session.Kind, session.Subject = KindPerson, oid
-			}
-		} else if email, ok := personEmail(c.Email, v.PersonDomains); ok {
-			session.Kind, session.Subject = KindPerson, email
-		}
+		session.Unnamed = cursorUser(v, c, &session)
 	default:
 		// A projected subject (team_id:..., from sub_claim) or anything else names no owner this broker can pin.
-		session.Owner = ""
+		session.Owner, session.Unnamed = "", unknownSubject(c.Subject)
 	}
 	if !plainSubject(session.Subject) || !plainSubject(session.Owner) || !plainSubject(session.Run) ||
 		!plainSubject(session.Source) || !plainSubject(session.Automation) {
 		return Session{}, ErrInvalid
 	}
 	return session, nil
+}
+
+// cursorUser names the person behind a user:<id> run on session, or returns why it names none.
+func cursorUser(v *CursorVerifier, c cursorClaims, session *Session) string {
+	if v.People != nil {
+		oid, ok := v.People[strings.TrimPrefix(c.Subject, "user:")]
+		if !ok || oid == "" {
+			return UnnamedUserUnmapped
+		}
+		session.Kind, session.Subject = KindPerson, oid
+		return ""
+	}
+	email, ok := personEmail(c.Email, v.PersonDomains)
+	switch {
+	case c.Email == "":
+		return UnnamedEmailMissing
+	case !ok:
+		return UnnamedEmailDomain
+	}
+	session.Kind, session.Subject = KindPerson, email
+	return ""
 }
 
 // audienceIs reports whether a string or list audience is exactly want.

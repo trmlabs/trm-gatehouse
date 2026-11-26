@@ -256,6 +256,28 @@ func TestArtifactoryServesAPoolWithNoPerson(t *testing.T) {
 	}
 }
 
+func TestArtifactoryUnlistedRowNamesOnlyTheRepository(t *testing.T) {
+	f := newJFrogFixture(t, `["claude"]`)
+	for name, tc := range map[string]struct{ path, want string }{
+		"api form":         {"/artifactory/api/npm/trm-npm/left-pad?token=SECRET", "/artifactory/api/npm/trm-npm/"},
+		"short form":       {"/artifactory/trm-local/a/b", "/artifactory/trm-local/"},
+		"overlong repo":    {"/artifactory/" + strings.Repeat("a", 65) + "/x", "unmatched"},
+		"malformed repo":   {"/artifactory/re:po$/x", "unmatched"},
+		"system route":     {"/artifactory/api/system/configuration", "unmatched"},
+		"not artifactory":  {"/access/api/v1/oidc/token", "unmatched"},
+		"listed repo, 405": {"/artifactory/api/npm/npm-virtual/left-pad", "/artifactory/api/npm/npm-virtual/"},
+	} {
+		method := "GET"
+		if name == "listed repo, 405" {
+			method = "POST"
+		}
+		f.do(t, "alice", method, "https://"+jfrogHost+tc.path, nil)
+		if row := f.audit.last(); row.Path != tc.want || strings.Contains(row.Path, "SECRET") {
+			t.Errorf("%s: path %q want %q (outcome %q)", name, row.Path, tc.want, row.Outcome)
+		}
+	}
+}
+
 func TestArtifactoryRefusesWritesAndOtherPaths(t *testing.T) {
 	f := newJFrogFixture(t, `["claude"]`)
 	for name, tc := range map[string]struct {

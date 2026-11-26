@@ -29,6 +29,7 @@ const (
 	nextFixRequest = "the broker does not forward a request of this form; change the request, do not resend it as is."
 	nextSession    = "the runner session was refused; start a new session and do not reuse this one."
 	nextReport     = "this needs an operator; report it and do not retry."
+	noPersonLead   = "this destination needs a person behind the run, and this run names none; "
 )
 
 var refusals = map[string]refusalKind{
@@ -96,7 +97,7 @@ var refusals = map[string]refusalKind{
 	"pool_ceiling":           {next: "this destination's tier is above what this pool may reach; " + nextNotAllowed},
 	"pool_external":          {next: "this pool may reach no catalog entry; " + nextNotAllowed},
 	"no_identity":            {next: "this destination needs a pool that names who runs it; " + nextNotAllowed},
-	"no_person":              {next: "this destination needs a person behind the run, and this run names none; run it as yourself."},
+	"no_person":              {next: noPersonLead + "run it as yourself."},
 	"not_entitled":           {next: "your account lacks a group this destination requires; ask for access, do not retry."},
 	"not_in_directory":       {next: "the directory has no account for this person; " + nextReport},
 	"account_disabled":       {next: "the requester's account is disabled; " + nextReport},
@@ -167,6 +168,14 @@ func refusalFor(code string, status int) (string, int, refusalKind) {
 		status = kind.status
 	}
 	return code, status, kind
+}
+
+// remedied swaps a no_person refusal's generic next step for the platform's own (authorize.Requester.Remedy); "" keeps it.
+func (k refusalKind) remedied(remedy string) refusalKind {
+	if remedy != "" {
+		k.next = noPersonLead + remedy
+	}
+	return k
 }
 
 func (k refusalKind) after(wait time.Duration) refusalKind {

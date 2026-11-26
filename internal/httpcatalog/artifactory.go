@@ -60,6 +60,45 @@ func artifactoryRepoPrefix(p string) bool {
 	return true
 }
 
+var artifactoryRepoKey = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// artifactoryRouteSegments are Artifactory routes, never repository keys.
+var artifactoryRouteSegments = []string{"api", "auth", "list", "webapp", "ui"}
+
+// artifactoryKeyShape is a repository name, not a token: a long run with no separator looks like a secret and is refused.
+func artifactoryKeyShape(k string) bool {
+	return artifactoryRepoKey.MatchString(k) && !contains(artifactoryRouteSegments, k) && (len(k) < 32 || strings.ContainsAny(k, "._-"))
+}
+
+// ArtifactoryRepoPrefix is the /artifactory/api/<type>/<repo>/ or /artifactory/<repo>/ prefix of path for a host with an artifactory entry, else "".
+// Only a strict repository key is returned, never the rest of the path.
+func (c Catalog) ArtifactoryRepoPrefix(host string, port int, path string) string {
+	host = strings.ToLower(host)
+	found := false
+	for i := range c.entries {
+		if e := &c.entries[i]; e.Kind == "artifactory" && e.Host == host && e.Port == port {
+			found = true
+		}
+	}
+	segs := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	if !found || len(segs) < 2 || segs[0] != "artifactory" {
+		return ""
+	}
+	rest, prefix := segs[1:], "/artifactory/"
+	if rest[0] == "api" {
+		if len(rest) < 3 || !contains(artifactoryPackageTypes, rest[1]) {
+			return ""
+		}
+		prefix += "api/" + rest[1] + "/"
+		rest = rest[2:]
+	}
+	repo := rest[0]
+	if !artifactoryKeyShape(repo) {
+		return ""
+	}
+	return prefix + repo + "/"
+}
+
 func (e *Entry) normalizeArtifactory() error {
 	if e.Git != nil || e.Postgres != nil || e.Memgraph != nil || e.BrowserSession != nil || e.GCP != nil || e.Key != (KeyRef{}) || e.Header != "" || e.Scheme != "" ||
 		e.BasicUser || e.BasicPair || e.PairUserHeader != "" || e.HTTP2 {

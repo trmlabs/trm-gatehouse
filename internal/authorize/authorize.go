@@ -128,6 +128,16 @@ type Requester struct {
 	grant *httpcatalog.Automation
 	// owner and team are the run token's sub and team_id, which registered subagents must share.
 	owner, team string
+	// remedy is the platform's own next step when the run names no person, or "".
+	remedy string
+}
+
+// Remedy is how the person behind a run refused no_person can get going on its platform, or "" to keep the generic text.
+func (r Requester) Remedy(outcome string) string {
+	if outcome != "no_person" {
+		return ""
+	}
+	return r.remedy
 }
 
 // MayWrite reports whether the requester gets the pool's write grant on a git or github-api entry.
@@ -232,6 +242,11 @@ func Resolve(ctx context.Context, pool httpcatalog.Pool, session string, claims 
 			return who, "session_token"
 		}
 		who.TokenSHA256, who.Source, who.Automation, who.Run = s.TokenSHA256, s.Source, s.Automation, s.Run
+		platform := PlatformClaude
+		if cursor {
+			platform = PlatformCursor
+		}
+		driftReporter.report(s.TokenSHA256, claimDrift(platform, pool, s)...)
 		// Only a Claude token caps a database session; a Cursor token is read once at start.
 		if !cursor {
 			who.TokenID, who.Expires = s.TokenID, s.Expires
@@ -274,8 +289,16 @@ func Resolve(ctx context.Context, pool httpcatalog.Pool, session string, claims 
 				return who, "session_pod_owner"
 			}
 		}
+		automationPool := cursor && pool.Profile().Authorization.Mode == httpcatalog.AuthorizeAutomation
+		automationRun := cursor && (s.Source == runnerid.SourceAutomations || s.Automation != "")
+		// Only a pool that serves this run as a person needs one; an Automation's run is decided below.
+		if spawned && !automationPool && (!automationRun || pool.AutomationRunsAsPerson) {
+			drift := personDrift(platform, pool, s)
+			driftReporter.report(s.TokenSHA256, drift...)
+			who.remedy = noPersonRemedy(drift)
+		}
 		if cursor {
-			if pool.Profile().Authorization.Mode == httpcatalog.AuthorizeAutomation {
+			if automationPool {
 				if s.Source != runnerid.SourceAutomations || s.Automation == "" {
 					if sub, ok := b.(*Subagents); ok {
 						return sub.resolve(ctx, pool, s, pod, who)
@@ -319,6 +342,10 @@ func Resolve(ctx context.Context, pool httpcatalog.Pool, session string, claims 
 		}
 		if person != "" {
 			who.Kind, who.Subject = "person", person
+		} else {
+			drift := []Drift{{Platform: PlatformSandbox, Pool: pool.Name, Kind: DriftNoPerson, Reason: ReasonLoginNotWorkEmail}}
+			driftReporter.report(pod, drift...)
+			who.remedy = noPersonRemedy(drift)
 		}
 	default:
 		// The catalog refuses such a profile at load; this keeps the decision closed regardless.

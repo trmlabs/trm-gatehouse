@@ -74,7 +74,7 @@ func (p *Proxy) forwardGitHubGraphQL(w http.ResponseWriter, r *http.Request, tar
 		requester, outcome := p.authorize(r.Context(), scope, entry, &event)
 		if outcome != "" {
 			event.Binding = entry.Name
-			deny(http.StatusForbidden, outcome)
+			p.adapterDenyFor(w, event, target, http.StatusForbidden, outcome, requester)
 			return false
 		}
 		who = requester

@@ -79,24 +79,56 @@ func TestCursorServiceAccountRunHasNoPerson(t *testing.T) {
 
 func TestCursorRunWithoutAMappablePerson(t *testing.T) {
 	v, key, now := cursorSetup(t)
-	cases := map[string]func(map[string]any){
-		"no email":           func(c map[string]any) { delete(c, "owner_email") },
-		"off-list domain":    func(c map[string]any) { c["owner_email"] = "alice@other.com" },
-		"subdomain":          func(c map[string]any) { c["owner_email"] = "alice@sub.example.com" },
-		"empty user":         func(c map[string]any) { c["sub"] = "user:" },
-		"team-projected sub": func(c map[string]any) { c["sub"] = "team_id:7" },
-		"no domains":         func(map[string]any) { v.PersonDomains = nil },
+	cases := map[string]struct {
+		change  func(map[string]any)
+		unnamed string
+	}{
+		"no email":           {func(c map[string]any) { delete(c, "owner_email") }, UnnamedEmailMissing},
+		"off-list domain":    {func(c map[string]any) { c["owner_email"] = "alice@other.com" }, UnnamedEmailDomain},
+		"subdomain":          {func(c map[string]any) { c["owner_email"] = "alice@sub.example.com" }, UnnamedEmailDomain},
+		"empty user":         {func(c map[string]any) { c["sub"] = "user:" }, UnnamedSubjectUnknown},
+		"team-projected sub": {func(c map[string]any) { c["sub"] = "team_id:7" }, UnnamedSubjectUnknown},
+		"no sub":             {func(c map[string]any) { delete(c, "sub") }, UnnamedSubjectMissing},
+		"no domains":         {func(map[string]any) { v.PersonDomains = nil }, UnnamedEmailDomain},
 	}
-	for name, change := range cases {
+	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			v.PersonDomains = []string{"example.com"}
 			c := cursorClaimsFor(now)
-			change(c)
+			tc.change(c)
 			s, err := v.Verify(context.Background(), signRS256(t, key, "c1", c))
-			if err != nil || s.Kind != KindNone || s.Subject != "" {
+			if err != nil || s.Kind != KindNone || s.Subject != "" || s.Unnamed != tc.unnamed {
 				t.Fatalf("session %+v err %v", s, err)
 			}
 		})
+	}
+}
+
+// A person's run says nothing is unnamed; a service account's run says why it names no one.
+func TestCursorRunSaysWhyItNamesNoPerson(t *testing.T) {
+	v, key, now := cursorSetup(t)
+	if s, err := v.Verify(context.Background(), signRS256(t, key, "c1", cursorClaimsFor(now))); err != nil || s.Unnamed != "" || s.Unseen != "" {
+		t.Fatalf("person run %+v err %v", s, err)
+	}
+	c := cursorClaimsFor(now)
+	c["sub"] = "service_account:9"
+	if s, err := v.Verify(context.Background(), signRS256(t, key, "c1", c)); err != nil || s.Unnamed != UnnamedServiceAccount {
+		t.Fatalf("service account run %+v err %v", s, err)
+	}
+}
+
+// A source the broker does not know is reported, never refused, and does not change who the run names.
+func TestCursorRunFlagsAnUnseenSource(t *testing.T) {
+	v, key, now := cursorSetup(t)
+	for source, unseen := range map[string]string{"WEBSITE": "", "api": "", "SLACK": "", "AUTOMATIONS": "", "": "", "LINEAR": UnseenSource, "teams": UnseenSource} {
+		c := cursorClaimsFor(now)
+		if source != "" {
+			c["source"] = source
+		}
+		s, err := v.Verify(context.Background(), signRS256(t, key, "c1", c))
+		if err != nil || s.Unseen != unseen || s.Kind != KindPerson || s.Subject != "alice@example.com" {
+			t.Fatalf("source %q: %+v err %v", source, s, err)
+		}
 	}
 }
 
@@ -230,7 +262,7 @@ func TestCursorPeopleMapUnmappedUserNamesNoPerson(t *testing.T) {
 	v.People = map[string]string{"99": peopleOID}
 	// The email is in a configured domain, yet the user is not in the map.
 	s, err := v.Verify(context.Background(), signRS256(t, key, "c1", cursorClaimsFor(now)))
-	if err != nil || s.Kind != KindNone || s.Subject != "" || s.Owner != "user:42" {
+	if err != nil || s.Kind != KindNone || s.Subject != "" || s.Owner != "user:42" || s.Unnamed != UnnamedUserUnmapped {
 		t.Fatalf("session %+v err %v", s, err)
 	}
 	// A service account is never a person, mapped or not.

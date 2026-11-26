@@ -795,3 +795,32 @@ func TestArtifactoryPathRuleUnderABroadPrefixKeepsTheRepositoryKeyAndFirstSegmen
 		}
 	}
 }
+
+func TestArtifactoryRepoPrefix(t *testing.T) {
+	c := artifactoryCatalog(t, artifactoryEntry)
+	const h = "artifactory.example.com"
+	for name, tc := range map[string]struct{ host, path, want string }{
+		"api form":           {h, "/artifactory/api/npm/trm-npm/left-pad/-/left-pad-1.0.0.tgz", "/artifactory/api/npm/trm-npm/"},
+		"api form, repo end": {h, "/artifactory/api/pypi/trm-pypi", "/artifactory/api/pypi/trm-pypi/"},
+		"short form":         {h, "/artifactory/trm-local/a/b", "/artifactory/trm-local/"},
+		"a query stays out":  {h, "/artifactory/trm-local?token=SECRET", ""},
+		"empty repo":         {h, "/artifactory/api/npm/", ""},
+		"hidden repo":        {h, "/artifactory/.hidden/x", ""},
+		"dash repo":          {h, "/artifactory/-x/x", ""},
+		"token-like key":     {h, "/artifactory/" + strings.Repeat("a1", 32) + "/x", ""},
+		"long named key":     {h, "/artifactory/" + strings.Repeat("a", 40) + "-npm/x", "/artifactory/" + strings.Repeat("a", 40) + "-npm/"},
+		"unknown type":       {h, "/artifactory/api/system/ping", ""},
+		"api alone":          {h, "/artifactory/api/npm", ""},
+		"api as repo":        {h, "/artifactory/api/", ""},
+		"ui route":           {h, "/artifactory/ui/x", ""},
+		"overlong repo":      {h, "/artifactory/" + strings.Repeat("a", 65) + "/x", ""},
+		"odd charset":        {h, "/artifactory/re:po/x", ""},
+		"dot dot":            {h, "/artifactory/../x", ""},
+		"not artifactory":    {h, "/access/api/v1/tokens", ""},
+		"another host":       {"other.example.com", "/artifactory/trm-local/x", ""},
+	} {
+		if got := c.ArtifactoryRepoPrefix(tc.host, 443, tc.path); got != tc.want {
+			t.Errorf("%s: got %q want %q", name, got, tc.want)
+		}
+	}
+}

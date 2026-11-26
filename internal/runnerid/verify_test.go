@@ -74,7 +74,7 @@ func setup(t *testing.T) (*issuer, *Verifier, *ecdsa.PrivateKey, *time.Time) {
 func TestPersonSession(t *testing.T) {
 	_, v, key, now := setup(t)
 	s, err := v.Verify(context.Background(), sign(t, key, "k1", personClaims(*now)))
-	if err != nil || s.Kind != KindPerson || s.Subject != "alice@example.com" || !s.InPool("ccpool_abc") || s.InPool("other") || len(s.TokenSHA256) != 64 {
+	if err != nil || s.Kind != KindPerson || s.Subject != "alice@example.com" || !s.InPool("ccpool_abc") || s.InPool("other") || len(s.TokenSHA256) != 64 || s.Unnamed != "" {
 		t.Fatalf("session %+v err %v", s, err)
 	}
 }
@@ -101,22 +101,25 @@ func TestRunnerTokenPrefix(t *testing.T) {
 // A user session names a person only by a recorded email in a configured domain.
 // attested_by is reserved and never read. Anything else: a valid session with no person.
 func TestUserSessionWithoutAMappablePerson(t *testing.T) {
-	for name, act := range map[string]map[string]any{
-		"no email":           {"sub": "user:user_1"},
-		"email off the list": {"sub": "user:user_1", "email": "alice@elsewhere.com"},
-		"subdomain":          {"sub": "user:user_1", "email": "alice@mail.example.com"},
-		"two at signs":       {"sub": "user:user_1", "email": "alice@evil.com@example.com"},
-		"attested_by only":   {"sub": "user:user_1", "attested_by": map[string]any{"sub": "alice@example.com"}},
-		"bare user id":       {"sub": "user_1", "email": "alice@example.com"},
-		"empty user":         {"sub": "user:", "email": "alice@example.com"},
-		"no subject at all":  {"email": "alice@example.com"},
+	for name, tc := range map[string]struct {
+		act     map[string]any
+		unnamed string
+	}{
+		"no email":           {map[string]any{"sub": "user:user_1"}, UnnamedEmailMissing},
+		"email off the list": {map[string]any{"sub": "user:user_1", "email": "alice@elsewhere.com"}, UnnamedEmailDomain},
+		"subdomain":          {map[string]any{"sub": "user:user_1", "email": "alice@mail.example.com"}, UnnamedEmailDomain},
+		"two at signs":       {map[string]any{"sub": "user:user_1", "email": "alice@evil.com@example.com"}, UnnamedEmailDomain},
+		"attested_by only":   {map[string]any{"sub": "user:user_1", "attested_by": map[string]any{"sub": "alice@example.com"}}, UnnamedEmailMissing},
+		"bare user id":       {map[string]any{"sub": "user_1", "email": "alice@example.com"}, UnnamedSubjectUnknown},
+		"empty user":         {map[string]any{"sub": "user:", "email": "alice@example.com"}, UnnamedSubjectUnknown},
+		"no subject at all":  {map[string]any{"email": "alice@example.com"}, UnnamedSubjectMissing},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, v, key, now := setup(t)
 			c := personClaims(*now)
-			c["act"] = act
+			c["act"] = tc.act
 			s, err := v.Verify(context.Background(), sign(t, key, "k1", c))
-			if err != nil || s.Kind != KindNone || s.Subject != "" {
+			if err != nil || s.Kind != KindNone || s.Subject != "" || s.Unnamed != tc.unnamed {
 				t.Fatalf("session %+v err %v", s, err)
 			}
 		})
@@ -125,7 +128,7 @@ func TestUserSessionWithoutAMappablePerson(t *testing.T) {
 		_, v, key, now := setup(t)
 		v.PersonDomains = nil
 		s, err := v.Verify(context.Background(), sign(t, key, "k1", personClaims(*now)))
-		if err != nil || s.Kind != KindNone {
+		if err != nil || s.Kind != KindNone || s.Unnamed != UnnamedEmailDomain {
 			t.Fatalf("session %+v err %v", s, err)
 		}
 	})
@@ -136,7 +139,7 @@ func TestAgentSessionHasNoPerson(t *testing.T) {
 	c := personClaims(*now)
 	c["act"] = map[string]any{"sub": "agent:slack-123", "email": "alice@example.com"}
 	s, err := v.Verify(context.Background(), sign(t, key, "k1", c))
-	if err != nil || s.Kind != KindAgent || s.Subject != "agent:slack-123" {
+	if err != nil || s.Kind != KindAgent || s.Subject != "agent:slack-123" || s.Unnamed != UnnamedAgent {
 		t.Fatalf("session %+v err %v", s, err)
 	}
 }

@@ -115,8 +115,17 @@ func (p *Proxy) adapterDeny(w http.ResponseWriter, event auditchain.Event, targe
 
 // adapterDenyAs is adapterDeny with the agent-visible code apart from the audit outcome, and a limiter's own wait in place of the fixed Retry-After.
 func (p *Proxy) adapterDenyAs(w http.ResponseWriter, event auditchain.Event, target string, status int, outcome, code string, wait time.Duration) {
+	p.adapterDenyFull(w, event, target, status, outcome, code, wait, "")
+}
+
+// adapterDenyFor is adapterDeny for a requester's authorization refusal, with its platform's own next step when it has one.
+func (p *Proxy) adapterDenyFor(w http.ResponseWriter, event auditchain.Event, target string, status int, outcome string, who authorize.Requester) {
+	p.adapterDenyFull(w, event, target, status, outcome, refusalCode(outcome), 0, who.Remedy(outcome))
+}
+
+func (p *Proxy) adapterDenyFull(w http.ResponseWriter, event auditchain.Event, target string, status int, outcome, code string, wait time.Duration, remedy string) {
 	code, status, kind := refusalFor(code, status)
-	kind = kind.after(wait)
+	kind = kind.after(wait).remedied(remedy)
 	event.Event, event.Outcome, event.Status = auditchain.EventDenied, outcome, status
 	event.Target = auditchain.TargetField(target)
 	if _, ok := w.(*grpcWriter); ok {
@@ -232,6 +241,10 @@ func unauthenticatedPrefix(catalog httpcatalog.Catalog, host string, port int, r
 	if prefix := catalog.PathPrefix(host, port, r.URL.Path); prefix != "" {
 		return auditchain.PathField(prefix)
 	}
+	// An artifactory host also records the strict repository key segment (see ArtifactoryRepoPrefix), never anything below it.
+	if prefix := catalog.ArtifactoryRepoPrefix(host, port, r.URL.Path); prefix != "" {
+		return prefix
+	}
 	return auditchain.PathUnmatched
 }
 
@@ -334,7 +347,8 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 		requester, outcome := p.authorize(r.Context(), scope, entry, &event)
 		if outcome != "" {
 			event.Binding = entry.Name
-			deny(http.StatusForbidden, outcome)
+			attribute()
+			p.adapterDenyFor(w, event, target, http.StatusForbidden, outcome, requester)
 			return true
 		}
 		who = requester

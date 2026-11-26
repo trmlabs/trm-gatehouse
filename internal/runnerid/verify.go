@@ -49,7 +49,25 @@ type Session struct {
 	Pools       []string // ccpool_ IDs in the audience (Claude)
 	Expires     time.Time
 	TokenSHA256 string
+	// Unnamed is why a verified token names no person, one of the Unnamed codes; "" when it names one.
+	Unnamed string
+	// Unseen names a claim whose value this broker has not seen before (UnseenSource), or ""; it never changes Kind.
+	Unseen string
 }
+
+// Why a verified token names no person: fixed codes, safe to log, that tell a platform's change apart from a setup gap.
+const (
+	UnnamedServiceAccount = "service_account"        // Cursor: sub is service_account:<id>
+	UnnamedAgent          = "agent"                  // Claude: act.sub is agent:<id>
+	UnnamedSubjectUnknown = "subject_prefix_unknown" // a subject prefix this broker does not know
+	UnnamedSubjectMissing = "subject_missing"        // no subject at all
+	UnnamedEmailMissing   = "owner_email_missing"    // a user run that names no email
+	UnnamedEmailDomain    = "owner_email_domain"     // a user run whose email is outside the configured domains
+	UnnamedUserUnmapped   = "user_unmapped"          // Cursor: a user:<id> missing from the People map
+)
+
+// UnseenSource is a Cursor source outside the ones this broker knows.
+const UnseenSource = "source_unknown"
 
 // InPool reports whether the token was issued for this runner pool.
 func (s Session) InPool(ccpool string) bool {
@@ -155,7 +173,7 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Session, error) {
 	switch {
 	case strings.HasPrefix(c.Act.Sub, "agent:"):
 		// No person behind it, whatever else the token says.
-		session.Kind, session.Subject = KindAgent, c.Act.Sub
+		session.Kind, session.Subject, session.Unnamed = KindAgent, c.Act.Sub, UnnamedAgent
 	case strings.HasPrefix(c.Act.Sub, "user:") && len(c.Act.Sub) > len("user:"):
 		// A person only with an email in a configured domain; otherwise no person, which a person pool refuses.
 		// account_email names the account's holder, so it stands in only when the session's creator is that account.
@@ -163,14 +181,30 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Session, error) {
 		if recorded == "" && c.Account != "" && c.Act.Sub == "user:"+c.Account {
 			recorded = c.Email
 		}
-		if email, ok := personEmail(recorded, v.PersonDomains); ok {
+		email, ok := personEmail(recorded, v.PersonDomains)
+		switch {
+		case ok:
 			session.Kind, session.Subject = KindPerson, email
+		case recorded == "":
+			session.Unnamed = UnnamedEmailMissing
+		default:
+			session.Unnamed = UnnamedEmailDomain
 		}
+	default:
+		session.Unnamed = unknownSubject(c.Act.Sub)
 	}
 	if !plainSubject(session.Subject) || !plainSubject(session.Owner) || !plainSubject(session.Run) || !plainSubject(session.TokenID) || !plainSubject(session.Account) {
 		return Session{}, ErrInvalid
 	}
 	return session, nil
+}
+
+// unknownSubject is why a subject outside the known prefixes names no one.
+func unknownSubject(sub string) string {
+	if sub == "" {
+		return UnnamedSubjectMissing
+	}
+	return UnnamedSubjectUnknown
 }
 
 // plainSubject reports whether a value is short and safe to log and key on.
