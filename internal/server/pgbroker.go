@@ -169,7 +169,7 @@ func (s *Server) DatabaseResolver() pgproxy.DatabaseResolver {
 	return NewStoreDatabaseResolver(s.store)
 }
 
-// SeedDatabaseServices seeds the store from AGENT_VAULT_DB_SERVICES once per service, leaving services already in the store (even after deletion or API edits) untouched; unknown vaults are skipped with a warning.
+// SeedDatabaseServices seeds the store from GATEHOUSE_DB_SERVICES once per service, leaving services already in the store (even after deletion or API edits) untouched; unknown vaults are skipped with a warning.
 func (s *Server) SeedDatabaseServices(ctx context.Context, byVault map[string][]pgproxy.DatabaseService) (int, error) {
 	seeded := 0
 	for vaultName, services := range byVault {
@@ -249,15 +249,15 @@ func (m vaultLeaseMinter) Revoke(ctx context.Context, leaseID string) error {
 	return m.client.RevokeLease(ctx, leaseID)
 }
 
-// LoadDatabaseServices reads AGENT_VAULT_DB_SERVICES (inline JSON) or, when empty, the file named by AGENT_VAULT_DB_SERVICES_FILE.
+// LoadDatabaseServices reads GATEHOUSE_DB_SERVICES (inline JSON) or, when empty, the file named by GATEHOUSE_DB_SERVICES_FILE.
 // The wire form is {"<vault>": [{"name","upstream","database","mount","role"}, ...]}.
 func LoadDatabaseServices(getenv func(string) string) (map[string][]pgproxy.DatabaseService, error) {
-	raw := strings.TrimSpace(getenv("AGENT_VAULT_DB_SERVICES"))
+	raw := strings.TrimSpace(getenv("GATEHOUSE_DB_SERVICES"))
 	if raw == "" {
-		if path := strings.TrimSpace(getenv("AGENT_VAULT_DB_SERVICES_FILE")); path != "" {
+		if path := strings.TrimSpace(getenv("GATEHOUSE_DB_SERVICES_FILE")); path != "" {
 			data, err := os.ReadFile(path)
 			if err != nil {
-				return nil, fmt.Errorf("read AGENT_VAULT_DB_SERVICES_FILE: %w", err)
+				return nil, fmt.Errorf("read GATEHOUSE_DB_SERVICES_FILE: %w", err)
 			}
 			raw = strings.TrimSpace(string(data))
 		}

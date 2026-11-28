@@ -311,7 +311,7 @@ func TestServerCmd_RefusesWhenPIDFileLive(t *testing.T) {
 	}
 
 	// The pre-flight check must fire before unlockOrSetup, so this value is irrelevant.
-	t.Setenv("AGENT_VAULT_MASTER_PASSWORD", "irrelevant-because-we-bail-first")
+	t.Setenv("GATEHOUSE_MASTER_PASSWORD", "irrelevant-because-we-bail-first")
 
 	_, err := executeCommand("server", "--port", "0", "--mitm-port", "0")
 	if err == nil {
@@ -455,11 +455,11 @@ func TestUnlockOrSetupWithPassword_WrongPassword(t *testing.T) {
 func TestEnvvarPasswordSetup(t *testing.T) {
 	db := openTestDB(t)
 
-	os.Setenv("AGENT_VAULT_MASTER_PASSWORD", "envvar-password")
+	os.Setenv("GATEHOUSE_MASTER_PASSWORD", "envvar-password")
 
 	// Simulate what unlockOrSetup does for envvar path.
-	envPw := os.Getenv("AGENT_VAULT_MASTER_PASSWORD")
-	os.Unsetenv("AGENT_VAULT_MASTER_PASSWORD")
+	envPw := os.Getenv("GATEHOUSE_MASTER_PASSWORD")
+	os.Unsetenv("GATEHOUSE_MASTER_PASSWORD")
 
 	mk, err := unlockOrSetupWithPassword(db, []byte(envPw))
 	if err != nil {
@@ -468,8 +468,8 @@ func TestEnvvarPasswordSetup(t *testing.T) {
 	defer mk.Wipe()
 
 	// Verify envvar was unset.
-	if val := os.Getenv("AGENT_VAULT_MASTER_PASSWORD"); val != "" {
-		t.Errorf("AGENT_VAULT_MASTER_PASSWORD should be unset after reading, got %q", val)
+	if val := os.Getenv("GATEHOUSE_MASTER_PASSWORD"); val != "" {
+		t.Errorf("GATEHOUSE_MASTER_PASSWORD should be unset after reading, got %q", val)
 	}
 
 	// Verify we can unlock with the same password.
@@ -672,7 +672,7 @@ func TestResolveVaultWithEnvVar(t *testing.T) {
 	t.Run("env var used when no flag", func(t *testing.T) {
 		dir := t.TempDir()
 		os.Chdir(dir)
-		t.Setenv("AGENT_VAULT_VAULT", "env-vault")
+		t.Setenv("GATEHOUSE_VAULT", "env-vault")
 
 		cmd := &cobra.Command{}
 		cmd.Flags().String("vault", "", "")
@@ -685,7 +685,7 @@ func TestResolveVaultWithEnvVar(t *testing.T) {
 	t.Run("flag takes priority over env var", func(t *testing.T) {
 		dir := t.TempDir()
 		os.Chdir(dir)
-		t.Setenv("AGENT_VAULT_VAULT", "env-vault")
+		t.Setenv("GATEHOUSE_VAULT", "env-vault")
 
 		cmd := &cobra.Command{}
 		cmd.Flags().String("vault", "", "")
@@ -700,7 +700,7 @@ func TestResolveVaultWithEnvVar(t *testing.T) {
 		dir := t.TempDir()
 		os.Chdir(dir)
 		os.WriteFile(ProjectConfigFile, []byte(`{"vault": "project-vault"}`), 0o600)
-		t.Setenv("AGENT_VAULT_VAULT", "env-vault")
+		t.Setenv("GATEHOUSE_VAULT", "env-vault")
 
 		cmd := &cobra.Command{}
 		cmd.Flags().String("vault", "", "")
@@ -713,15 +713,15 @@ func TestResolveVaultWithEnvVar(t *testing.T) {
 
 func TestResolveSessionFromEnvVars(t *testing.T) {
 	t.Run("returns session from new env var name", func(t *testing.T) {
-		t.Setenv("AGENT_VAULT_TOKEN", "test-token-123")
-		t.Setenv("AGENT_VAULT_ADDR", "http://localhost:9999")
+		t.Setenv("GATEHOUSE_TOKEN", "test-token-123")
+		t.Setenv("GATEHOUSE_ADDR", "http://localhost:9999")
 
 		sess, tokenSource, err := resolveSession()
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if tokenSource != "AGENT_VAULT_TOKEN" {
-			t.Errorf("expected tokenSource=AGENT_VAULT_TOKEN, got %q", tokenSource)
+		if tokenSource != "GATEHOUSE_TOKEN" {
+			t.Errorf("expected tokenSource=GATEHOUSE_TOKEN, got %q", tokenSource)
 		}
 		if sess.Token != "test-token-123" {
 			t.Errorf("expected token %q, got %q", "test-token-123", sess.Token)
@@ -732,21 +732,21 @@ func TestResolveSessionFromEnvVars(t *testing.T) {
 	})
 
 	t.Run("token without addr is a clear error", func(t *testing.T) {
-		t.Setenv("AGENT_VAULT_TOKEN", "test-token")
-		t.Setenv("AGENT_VAULT_ADDR", "")
+		t.Setenv("GATEHOUSE_TOKEN", "test-token")
+		t.Setenv("GATEHOUSE_ADDR", "")
 
 		_, _, err := resolveSession()
 		if err == nil {
 			t.Fatal("expected error when token is set but addr is missing")
 		}
-		if !strings.Contains(err.Error(), "AGENT_VAULT_ADDR") {
-			t.Errorf("error should mention AGENT_VAULT_ADDR; got: %v", err)
+		if !strings.Contains(err.Error(), "GATEHOUSE_ADDR") {
+			t.Errorf("error should mention GATEHOUSE_ADDR; got: %v", err)
 		}
 	})
 
 	t.Run("trims trailing slash from address", func(t *testing.T) {
-		t.Setenv("AGENT_VAULT_TOKEN", "test-token")
-		t.Setenv("AGENT_VAULT_ADDR", "http://localhost:9999/")
+		t.Setenv("GATEHOUSE_TOKEN", "test-token")
+		t.Setenv("GATEHOUSE_ADDR", "http://localhost:9999/")
 
 		sess, _, err := resolveSession()
 		if err != nil {
@@ -769,7 +769,7 @@ func TestValidateEnvToken(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		if err := validateEnvToken(srv.URL, "tok123", "myvault", "AGENT_VAULT_TOKEN"); err != nil {
+		if err := validateEnvToken(srv.URL, "tok123", "myvault", "GATEHOUSE_TOKEN"); err != nil {
 			t.Fatalf("expected nil err, got %v", err)
 		}
 		if gotAuth != "Bearer tok123" {
@@ -786,14 +786,14 @@ func TestValidateEnvToken(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		err := validateEnvToken(srv.URL, "bad", "v", "AGENT_VAULT_TOKEN")
+		err := validateEnvToken(srv.URL, "bad", "v", "GATEHOUSE_TOKEN")
 		if err == nil {
 			t.Fatal("expected error on 401")
 		}
 		if !strings.Contains(err.Error(), "rejected by broker") {
 			t.Errorf("expected friendly 'rejected by broker' message; got: %v", err)
 		}
-		if !strings.Contains(err.Error(), "AGENT_VAULT_TOKEN") {
+		if !strings.Contains(err.Error(), "GATEHOUSE_TOKEN") {
 			t.Errorf("expected error to name the env var; got: %v", err)
 		}
 	})
@@ -808,7 +808,7 @@ func TestValidateEnvToken(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		err := validateEnvToken(srv.URL, "tok", "requested-vault", "AGENT_VAULT_TOKEN")
+		err := validateEnvToken(srv.URL, "tok", "requested-vault", "GATEHOUSE_TOKEN")
 		if err == nil {
 			t.Fatal("expected mismatch error")
 		}
@@ -944,7 +944,7 @@ func TestServerLogLevelFlag(t *testing.T) {
 
 func TestResolveLogLevel(t *testing.T) {
 	// Isolate from any ambient env var in the developer's shell.
-	t.Setenv("AGENT_VAULT_LOG_LEVEL", "")
+	t.Setenv("GATEHOUSE_LOG_LEVEL", "")
 
 	cases := []struct {
 		name      string
@@ -967,7 +967,7 @@ func TestResolveLogLevel(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("AGENT_VAULT_LOG_LEVEL", tc.env)
+			t.Setenv("GATEHOUSE_LOG_LEVEL", tc.env)
 			got, err := resolveLogLevel(tc.flag, tc.changed)
 			if tc.wantErr {
 				if err == nil {
@@ -1002,5 +1002,17 @@ func TestServerLogLevelInvalidSurface(t *testing.T) {
 	// Reset cobra state for the next test; the rootCmd retains flag values.
 	if sc := findSubcommand(rootCmd, "server"); sc != nil {
 		_ = sc.Flags().Set("log-level", "info")
+	}
+}
+
+func TestAcceptanceRequiresItsInputs(t *testing.T) {
+	out, err := executeCommand("acceptance", "--broker", "")
+	if err == nil {
+		t.Fatalf("acceptance ran with no inputs: %s", out)
+	}
+	for _, want := range []string{"broker address", "allowed repository", "denied repository", "Langfuse", "audit export"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not name %q", err, want)
+		}
 	}
 }

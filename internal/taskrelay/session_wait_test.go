@@ -19,6 +19,16 @@ import (
 // startRelay runs a self-mode Postgres relay on a socket directory.
 func startRelay(t *testing.T, dir string, waitSeconds int) (listen, audit string, got chan string) {
 	t.Helper()
+	return startRelayWith(t, func(up *UpstreamConfig) {
+		if dir != "" {
+			up.SessionSocketDir, up.SessionAudience = dir, "gatehouse-broker"
+		}
+	}, waitSeconds)
+}
+
+// startRelayWith is startRelay with the upstream's session source set by session.
+func startRelayWith(t *testing.T, session func(*UpstreamConfig), waitSeconds int) (listen, audit string, got chan string) {
+	t.Helper()
 	f := newRelayFixture(t)
 	l, e := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{f.cert}})
 	if e != nil {
@@ -43,9 +53,7 @@ func startRelay(t *testing.T, dir string, waitSeconds int) (listen, audit string
 		}
 	}()
 	up := f.upstream(t, l.Addr().String())
-	if dir != "" {
-		up.SessionSocketDir, up.SessionAudience = dir, "gatehouse-broker"
-	}
+	session(&up)
 	listen = freeAddress(t)
 	audit = filepath.Join(t.TempDir(), "audit.jsonl")
 	c := FixedConfig{TaskID: "pool-worker", Deadline: time.Now().Add(time.Hour), AuditFile: audit, Self: true, SessionWaitSeconds: waitSeconds,
@@ -143,6 +151,25 @@ func TestSessionWaitNeedsACursorUpstream(t *testing.T) {
 	c.SessionWaitSeconds = 2
 	if c.Validate(time.Now()) == nil {
 		t.Fatal("wait accepted without a Cursor upstream")
+	}
+}
+
+// A session file is waited on for CONNECT only, so only a Connect upstream with one accepts a wait.
+func TestSessionWaitSessionFileValidation(t *testing.T) {
+	up := func(c *FixedConfig) UpstreamConfig { return c.PostgresBindings[0].Upstream }
+	c := selfConfig()
+	u := up(&c)
+	u.SessionFile = "/run/session"
+	c.Connect = &ConnectConfig{Listen: "127.0.0.1:15001", Upstream: u, AllowedTargets: []string{"github.com:443"}}
+	c.SessionWaitSeconds = 2
+	if err := c.Validate(time.Now()); err != nil {
+		t.Errorf("connect with a session file refused: %v", err)
+	}
+	c = selfConfig()
+	c.PostgresBindings[0].Upstream.SessionFile = "/run/session"
+	c.SessionWaitSeconds = 2
+	if c.Validate(time.Now()) == nil {
+		t.Error("wait accepted with only a file-backed database listener")
 	}
 }
 
@@ -274,17 +301,17 @@ func TestPostgresRefusesEarlyDataDuringTheWait(t *testing.T) {
 }
 
 // A routed Postgres listener on a Cursor socket counts as a Cursor upstream.
-func TestRoutedPostgresListenerCountsAsCursorUpstream(t *testing.T) {
+func TestRoutedPostgresListenerCountsAsSessionUpstream(t *testing.T) {
 	c := FixedConfig{PostgresListeners: []PostgresListenerConfig{{Upstream: UpstreamConfig{SessionSocketDir: "/run/claims"}}}}
-	if !c.hasCursorUpstream() {
+	if !c.hasSessionUpstream() {
 		t.Fatal("routed listener with a session socket not counted")
 	}
 }
 
 // A Browser upstream never waits for a token, so it does not count as a Cursor upstream.
-func TestBrowserUpstreamIsNotACursorUpstream(t *testing.T) {
+func TestBrowserUpstreamIsNotASessionUpstream(t *testing.T) {
 	c := FixedConfig{Browser: &BrowserConfig{Upstream: UpstreamConfig{SessionSocketDir: "/run/claims"}}}
-	if c.hasCursorUpstream() {
+	if c.hasSessionUpstream() {
 		t.Fatal("browser upstream counted")
 	}
 }

@@ -7,13 +7,14 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	sdk "github.com/infisical/go-sdk"
+
+	"github.com/Infisical/agent-vault/internal/envcompat"
 )
 
 // SecretsFetcher is the slice of the SDK the syncer actually uses; tests
@@ -69,12 +70,12 @@ const slugCacheTTL = time.Hour
 
 // NewClient returns ErrNotConfigured when INFISICAL_URL is unset, ErrNoAuthMethod when no machine-identity env vars are set.
 func NewClient(ctx context.Context, logger *slog.Logger) (*Client, error) {
-	siteURL := os.Getenv("INFISICAL_URL")
+	siteURL := envcompat.Getenv("INFISICAL_URL")
 	if siteURL == "" {
 		return nil, ErrNotConfigured
 	}
 
-	method, err := DetectAuthMethod(os.Getenv, logger)
+	method, err := DetectAuthMethod(envcompat.Getenv, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -315,7 +316,7 @@ func loginWithMethod(c sdk.InfisicalClientInterface, method AuthMethod) error {
 		_, err := auth.UniversalAuthLogin("", "")
 		return err
 	case AuthKubernetes:
-		_, err := auth.KubernetesAuthLogin("", os.Getenv("INFISICAL_KUBERNETES_SERVICE_ACCOUNT_TOKEN_PATH"))
+		_, err := auth.KubernetesAuthLogin("", envcompat.Getenv("INFISICAL_KUBERNETES_SERVICE_ACCOUNT_TOKEN_PATH"))
 		return err
 	case AuthAWSIAM:
 		_, err := auth.AwsIamAuthLogin("")
@@ -328,9 +329,9 @@ func loginWithMethod(c sdk.InfisicalClientInterface, method AuthMethod) error {
 		return err
 	case AuthLDAP:
 		_, err := auth.LdapAuthLogin(
-			os.Getenv("INFISICAL_LDAP_AUTH_IDENTITY_ID"),
-			os.Getenv("INFISICAL_LDAP_AUTH_USERNAME"),
-			os.Getenv("INFISICAL_LDAP_AUTH_PASSWORD"),
+			envcompat.Getenv("INFISICAL_LDAP_AUTH_IDENTITY_ID"),
+			envcompat.Getenv("INFISICAL_LDAP_AUTH_USERNAME"),
+			envcompat.Getenv("INFISICAL_LDAP_AUTH_PASSWORD"),
 		)
 		return err
 	default:

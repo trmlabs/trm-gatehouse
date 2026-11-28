@@ -118,10 +118,10 @@ func (p *Proxy) strictAuthLimitDeny(w http.ResponseWriter, r *http.Request, d ra
 // keysUnavailableRetry is the wait an agent is told after a signing-key fetch failed.
 const keysUnavailableRetry = 5 * time.Second
 
-// DefaultIdentityRetry is the Retry-After for an identity check the broker could not complete, so three retries span a minute; AGENT_VAULT_MITM_IDENTITY_RETRY_SECONDS overrides it.
+// DefaultIdentityRetry is the Retry-After for an identity check the broker could not complete, so three retries span a minute; GATEHOUSE_MITM_IDENTITY_RETRY_SECONDS overrides it.
 const DefaultIdentityRetry = 20 * time.Second
 
-// MaxIdentityRetry caps AGENT_VAULT_MITM_IDENTITY_RETRY_SECONDS so a mistyped value cannot hold agents for hours or overflow.
+// MaxIdentityRetry caps GATEHOUSE_MITM_IDENTITY_RETRY_SECONDS so a mistyped value cannot hold agents for hours or overflow.
 const MaxIdentityRetry = 10 * time.Minute
 
 // strictIdentityDeny refuses a caller whose identity was not admitted (403), or 503 with Retry-After when its signing keys could not be fetched or a check could not complete.

@@ -48,7 +48,7 @@ func loadRateLimitSetting(ctx context.Context, s Store) (rateLimitSettingPayload
 	return p, true, nil
 }
 
-// resolveRateLimitConfig computes the effective Config: env > instance setting > default; AGENT_VAULT_RATELIMIT_LOCK ignores the setting.
+// resolveRateLimitConfig computes the effective Config: env > instance setting > default; GATEHOUSE_RATELIMIT_LOCK ignores the setting.
 func resolveRateLimitConfig(ctx context.Context, s Store) (ratelimit.Config, rateLimitSettingPayload, bool, ratelimit.EnvMasks, error) {
 	envCfg, envMask := ratelimit.LoadFromEnv()
 	if envCfg.Locked {

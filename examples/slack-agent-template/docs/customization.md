@@ -1,6 +1,6 @@
 # Customization Guide
 
-This template is designed to be forked. Start by changing runtime configuration, then add tools, then tighten Agent Vault service access.
+This template is designed to be forked. Start by changing runtime configuration, then add tools, then tighten Gatehouse service access.
 
 ## 1. Set The Agent Profile
 
@@ -39,7 +39,7 @@ src/
 
 Keep tool inputs small and explicit. For example, prefer `owner`, `repo`, and `label` fields over a single free-form query when the upstream API expects structured parameters.
 
-`example-api.ts` demonstrates the base pattern for an Agent Vault-backed read tool: configured base URL, relative path input, no raw credentials, normal `fetch`, and mocked tests.
+`example-api.ts` demonstrates the base pattern for a Gatehouse-backed read tool: configured base URL, relative path input, no raw credentials, normal `fetch`, and mocked tests.
 
 ## 3. Keep Writes Explicit
 
@@ -55,8 +55,8 @@ Do not let a write tool mutate external systems based only on inferred intent.
 For each integration:
 
 1. Add a placeholder env var to `.env.example`.
-2. Store the real credential in Agent Vault.
-3. Configure an Agent Vault service rule for the upstream host.
+2. Store the real credential in Gatehouse.
+3. Configure a Gatehouse service rule for the upstream host.
 4. Use the placeholder in hosted environments.
 
 Example:
@@ -65,7 +65,7 @@ Example:
 SERVICE_API_TOKEN=__service_api_token__
 ```
 
-The tool should call the real upstream API URL normally. Agent Vault injects the real credential when the request matches the service rule.
+The tool should call the real upstream API URL normally. Gatehouse injects the real credential when the request matches the service rule.
 
 ## 5. Update Slack Permissions
 
@@ -109,7 +109,7 @@ Good instructions:
 
 ```text
 Add read-only Linear tools for listing issues by team and status.
-Use Agent Vault for credentials. Do not add write actions.
+Use Gatehouse for credentials. Do not add write actions.
 Add mocked tests and update .env.example plus docs/agent-vault.md.
 ```
 

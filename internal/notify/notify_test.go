@@ -10,31 +10,31 @@ import (
 )
 
 func TestLoadSMTPConfig_Disabled(t *testing.T) {
-	t.Setenv("AGENT_VAULT_SMTP_HOST", "")
-	t.Setenv("AGENT_VAULT_SMTP_FROM", "")
+	t.Setenv("GATEHOUSE_SMTP_HOST", "")
+	t.Setenv("GATEHOUSE_SMTP_FROM", "")
 
 	cfg := LoadSMTPConfig()
 	if cfg != nil {
-		t.Fatal("expected nil config when AGENT_VAULT_SMTP_HOST is empty")
+		t.Fatal("expected nil config when GATEHOUSE_SMTP_HOST is empty")
 	}
 }
 
 func TestLoadSMTPConfig_MissingFrom(t *testing.T) {
-	t.Setenv("AGENT_VAULT_SMTP_HOST", "smtp.example.com")
-	t.Setenv("AGENT_VAULT_SMTP_FROM", "")
+	t.Setenv("GATEHOUSE_SMTP_HOST", "smtp.example.com")
+	t.Setenv("GATEHOUSE_SMTP_FROM", "")
 
 	cfg := LoadSMTPConfig()
 	if cfg != nil {
-		t.Fatal("expected nil config when AGENT_VAULT_SMTP_FROM is empty")
+		t.Fatal("expected nil config when GATEHOUSE_SMTP_FROM is empty")
 	}
 }
 
 func TestLoadSMTPConfig_Defaults(t *testing.T) {
-	t.Setenv("AGENT_VAULT_SMTP_HOST", "smtp.example.com")
-	t.Setenv("AGENT_VAULT_SMTP_PORT", "")
-	t.Setenv("AGENT_VAULT_SMTP_USERNAME", "")
-	t.Setenv("AGENT_VAULT_SMTP_PASSWORD", "")
-	t.Setenv("AGENT_VAULT_SMTP_FROM", "test@example.com")
+	t.Setenv("GATEHOUSE_SMTP_HOST", "smtp.example.com")
+	t.Setenv("GATEHOUSE_SMTP_PORT", "")
+	t.Setenv("GATEHOUSE_SMTP_USERNAME", "")
+	t.Setenv("GATEHOUSE_SMTP_PASSWORD", "")
+	t.Setenv("GATEHOUSE_SMTP_FROM", "test@example.com")
 
 	cfg := LoadSMTPConfig()
 	if cfg == nil {
@@ -55,9 +55,9 @@ func TestLoadSMTPConfig_Defaults(t *testing.T) {
 }
 
 func TestLoadSMTPConfig_CustomPort(t *testing.T) {
-	t.Setenv("AGENT_VAULT_SMTP_HOST", "smtp.example.com")
-	t.Setenv("AGENT_VAULT_SMTP_PORT", "465")
-	t.Setenv("AGENT_VAULT_SMTP_FROM", "test@example.com")
+	t.Setenv("GATEHOUSE_SMTP_HOST", "smtp.example.com")
+	t.Setenv("GATEHOUSE_SMTP_PORT", "465")
+	t.Setenv("GATEHOUSE_SMTP_FROM", "test@example.com")
 
 	cfg := LoadSMTPConfig()
 	if cfg == nil {
@@ -69,9 +69,9 @@ func TestLoadSMTPConfig_CustomPort(t *testing.T) {
 }
 
 func TestLoadSMTPConfig_InvalidPort(t *testing.T) {
-	t.Setenv("AGENT_VAULT_SMTP_HOST", "smtp.example.com")
-	t.Setenv("AGENT_VAULT_SMTP_PORT", "abc")
-	t.Setenv("AGENT_VAULT_SMTP_FROM", "test@example.com")
+	t.Setenv("GATEHOUSE_SMTP_HOST", "smtp.example.com")
+	t.Setenv("GATEHOUSE_SMTP_PORT", "abc")
+	t.Setenv("GATEHOUSE_SMTP_FROM", "test@example.com")
 
 	cfg := LoadSMTPConfig()
 	if cfg == nil {
@@ -83,11 +83,11 @@ func TestLoadSMTPConfig_InvalidPort(t *testing.T) {
 }
 
 func TestLoadSMTPConfig_Full(t *testing.T) {
-	t.Setenv("AGENT_VAULT_SMTP_HOST", "mail.corp.com")
-	t.Setenv("AGENT_VAULT_SMTP_PORT", "2525")
-	t.Setenv("AGENT_VAULT_SMTP_USERNAME", "user")
-	t.Setenv("AGENT_VAULT_SMTP_PASSWORD", "pass")
-	t.Setenv("AGENT_VAULT_SMTP_FROM", "sb@corp.com")
+	t.Setenv("GATEHOUSE_SMTP_HOST", "mail.corp.com")
+	t.Setenv("GATEHOUSE_SMTP_PORT", "2525")
+	t.Setenv("GATEHOUSE_SMTP_USERNAME", "user")
+	t.Setenv("GATEHOUSE_SMTP_PASSWORD", "pass")
+	t.Setenv("GATEHOUSE_SMTP_FROM", "sb@corp.com")
 
 	cfg := LoadSMTPConfig()
 	if cfg == nil {
@@ -105,23 +105,23 @@ func TestLoadSMTPConfig_Full(t *testing.T) {
 }
 
 func TestLoadSMTPConfig_FromNameDefault(t *testing.T) {
-	t.Setenv("AGENT_VAULT_SMTP_HOST", "smtp.example.com")
-	t.Setenv("AGENT_VAULT_SMTP_FROM", "test@example.com")
-	t.Setenv("AGENT_VAULT_SMTP_FROM_NAME", "")
+	t.Setenv("GATEHOUSE_SMTP_HOST", "smtp.example.com")
+	t.Setenv("GATEHOUSE_SMTP_FROM", "test@example.com")
+	t.Setenv("GATEHOUSE_SMTP_FROM_NAME", "")
 
 	cfg := LoadSMTPConfig()
 	if cfg == nil {
 		t.Fatal("expected non-nil config")
 	}
-	if cfg.FromName != "Agent Vault" {
-		t.Fatalf("expected default FromName 'Agent Vault', got %q", cfg.FromName)
+	if cfg.FromName != "Gatehouse" {
+		t.Fatalf("expected default FromName 'Gatehouse', got %q", cfg.FromName)
 	}
 }
 
 func TestLoadSMTPConfig_FromNameCustom(t *testing.T) {
-	t.Setenv("AGENT_VAULT_SMTP_HOST", "smtp.example.com")
-	t.Setenv("AGENT_VAULT_SMTP_FROM", "test@example.com")
-	t.Setenv("AGENT_VAULT_SMTP_FROM_NAME", "My App")
+	t.Setenv("GATEHOUSE_SMTP_HOST", "smtp.example.com")
+	t.Setenv("GATEHOUSE_SMTP_FROM", "test@example.com")
+	t.Setenv("GATEHOUSE_SMTP_FROM_NAME", "My App")
 
 	cfg := LoadSMTPConfig()
 	if cfg == nil {
@@ -133,9 +133,9 @@ func TestLoadSMTPConfig_FromNameCustom(t *testing.T) {
 }
 
 func TestLoadSMTPConfig_TLSModeDefaults(t *testing.T) {
-	t.Setenv("AGENT_VAULT_SMTP_HOST", "smtp.example.com")
-	t.Setenv("AGENT_VAULT_SMTP_FROM", "test@example.com")
-	t.Setenv("AGENT_VAULT_SMTP_TLS_MODE", "")
+	t.Setenv("GATEHOUSE_SMTP_HOST", "smtp.example.com")
+	t.Setenv("GATEHOUSE_SMTP_FROM", "test@example.com")
+	t.Setenv("GATEHOUSE_SMTP_TLS_MODE", "")
 
 	cfg := LoadSMTPConfig()
 	if cfg == nil {
@@ -149,9 +149,9 @@ func TestLoadSMTPConfig_TLSModeDefaults(t *testing.T) {
 func TestLoadSMTPConfig_TLSModeValid(t *testing.T) {
 	for _, mode := range []string{"opportunistic", "required", "none"} {
 		t.Run(mode, func(t *testing.T) {
-			t.Setenv("AGENT_VAULT_SMTP_HOST", "smtp.example.com")
-			t.Setenv("AGENT_VAULT_SMTP_FROM", "test@example.com")
-			t.Setenv("AGENT_VAULT_SMTP_TLS_MODE", mode)
+			t.Setenv("GATEHOUSE_SMTP_HOST", "smtp.example.com")
+			t.Setenv("GATEHOUSE_SMTP_FROM", "test@example.com")
+			t.Setenv("GATEHOUSE_SMTP_TLS_MODE", mode)
 
 			cfg := LoadSMTPConfig()
 			if cfg == nil {
@@ -165,9 +165,9 @@ func TestLoadSMTPConfig_TLSModeValid(t *testing.T) {
 }
 
 func TestLoadSMTPConfig_TLSModeInvalidFallback(t *testing.T) {
-	t.Setenv("AGENT_VAULT_SMTP_HOST", "smtp.example.com")
-	t.Setenv("AGENT_VAULT_SMTP_FROM", "test@example.com")
-	t.Setenv("AGENT_VAULT_SMTP_TLS_MODE", "bogus")
+	t.Setenv("GATEHOUSE_SMTP_HOST", "smtp.example.com")
+	t.Setenv("GATEHOUSE_SMTP_FROM", "test@example.com")
+	t.Setenv("GATEHOUSE_SMTP_TLS_MODE", "bogus")
 
 	cfg := LoadSMTPConfig()
 	if cfg == nil {
@@ -191,9 +191,9 @@ func TestLoadSMTPConfig_TLSSkipVerify(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run("val="+tt.env, func(t *testing.T) {
-			t.Setenv("AGENT_VAULT_SMTP_HOST", "smtp.example.com")
-			t.Setenv("AGENT_VAULT_SMTP_FROM", "test@example.com")
-			t.Setenv("AGENT_VAULT_SMTP_TLS_SKIP_VERIFY", tt.env)
+			t.Setenv("GATEHOUSE_SMTP_HOST", "smtp.example.com")
+			t.Setenv("GATEHOUSE_SMTP_FROM", "test@example.com")
+			t.Setenv("GATEHOUSE_SMTP_TLS_SKIP_VERIFY", tt.env)
 
 			cfg := LoadSMTPConfig()
 			if cfg == nil {
@@ -251,7 +251,7 @@ func TestSendSTARTTLS_RequiredMode_NoSTARTTLS(t *testing.T) {
 		Host:     "127.0.0.1",
 		Port:     addr.Port,
 		From:     "test@example.com",
-		FromName: "Agent Vault",
+		FromName: "Gatehouse",
 		TLSMode:  "required",
 	}
 	smtpAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(addr.Port))
@@ -300,9 +300,9 @@ func TestNotifier_SendMail_EmptyRecipients(t *testing.T) {
 }
 
 func TestBuildMessage(t *testing.T) {
-	msg := string(buildMessage("Agent Vault", "from@example.com", []string{"to@example.com"}, "Test Subject", "Hello world"))
+	msg := string(buildMessage("Gatehouse", "from@example.com", []string{"to@example.com"}, "Test Subject", "Hello world"))
 
-	if !strings.Contains(msg, "From: \"Agent Vault\" <from@example.com>") {
+	if !strings.Contains(msg, "From: \"Gatehouse\" <from@example.com>") {
 		t.Errorf("missing or malformed From header, got: %s", msg)
 	}
 	if !strings.Contains(msg, "To: to@example.com") {
@@ -395,8 +395,8 @@ func TestSendMail_MockServer(t *testing.T) {
 	}()
 
 	// Temporarily override env for this test.
-	origHost := os.Getenv("AGENT_VAULT_SMTP_HOST")
-	defer os.Setenv("AGENT_VAULT_SMTP_HOST", origHost)
+	origHost := os.Getenv("GATEHOUSE_SMTP_HOST")
+	defer os.Setenv("GATEHOUSE_SMTP_HOST", origHost)
 
 	n := New(&SMTPConfig{
 		Host: "127.0.0.1",
@@ -404,7 +404,7 @@ func TestSendMail_MockServer(t *testing.T) {
 		From: "sb@test.com",
 	})
 
-	err = n.SendMail([]string{"admin@test.com"}, "Test", "Hello from Agent Vault")
+	err = n.SendMail([]string{"admin@test.com"}, "Test", "Hello from Gatehouse")
 	if err != nil {
 		t.Fatalf("SendMail failed: %v", err)
 	}
@@ -413,7 +413,7 @@ func TestSendMail_MockServer(t *testing.T) {
 	if !strings.Contains(data, "Subject: Test") {
 		t.Error("email missing subject")
 	}
-	if !strings.Contains(data, "Hello from Agent Vault") {
+	if !strings.Contains(data, "Hello from Gatehouse") {
 		t.Error("email missing body")
 	}
 }

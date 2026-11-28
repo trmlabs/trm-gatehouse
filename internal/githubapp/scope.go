@@ -34,7 +34,7 @@ const (
 	ScopeWarn   ScopeMode = "warn"
 )
 
-// ParseScopeMode reads AGENT_VAULT_GITHUB_APP_SCOPE; empty is ScopeRefuse.
+// ParseScopeMode reads GATEHOUSE_GITHUB_APP_SCOPE; empty is ScopeRefuse.
 func ParseScopeMode(s string) (ScopeMode, error) {
 	switch ScopeMode(s) {
 	case "", ScopeRefuse:
@@ -42,7 +42,7 @@ func ParseScopeMode(s string) (ScopeMode, error) {
 	case ScopeWarn:
 		return ScopeWarn, nil
 	}
-	return "", fmt.Errorf("AGENT_VAULT_GITHUB_APP_SCOPE must be refuse or warn")
+	return "", fmt.Errorf("GATEHOUSE_GITHUB_APP_SCOPE must be refuse or warn")
 }
 
 // Installation scope is checked before minting, at most every scopeTTL; each finding logs one "github app installation scope" event.

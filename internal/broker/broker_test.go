@@ -688,7 +688,7 @@ func TestValidateHostRejectsIP(t *testing.T) {
 }
 
 func TestValidateHostRejectsInternalNames(t *testing.T) {
-	t.Setenv("AGENT_VAULT_DEV_MODE", "")
+	t.Setenv("GATEHOUSE_DEV_MODE", "")
 	for _, h := range []string{"localhost", "kubernetes.default", "metadata.google.internal"} {
 		if err := ValidateHost(h); err == nil {
 			t.Errorf("ValidateHost(%q) expected error in non-dev mode", h)
@@ -698,7 +698,7 @@ func TestValidateHostRejectsInternalNames(t *testing.T) {
 
 func TestValidateHostAllowsInternalInDevMode(t *testing.T) {
 	// Single-label names always fail hostLabelPattern; dev mode only allows multi-label internal names, blocked by default against SSRF.
-	t.Setenv("AGENT_VAULT_DEV_MODE", "true")
+	t.Setenv("GATEHOUSE_DEV_MODE", "true")
 	if err := ValidateHost("localhost.localdomain"); err != nil {
 		t.Errorf("ValidateHost(localhost.localdomain) in dev mode: %v", err)
 	}
@@ -714,7 +714,7 @@ func TestValidateHostRejectsBareWildcardAndShallow(t *testing.T) {
 
 // TestValidateConfigEnforcesHostSafety pins that the direct upsert path rejects IP addresses and internal hosts.
 func TestValidateConfigEnforcesHostSafety(t *testing.T) {
-	t.Setenv("AGENT_VAULT_DEV_MODE", "")
+	t.Setenv("GATEHOUSE_DEV_MODE", "")
 	cases := []struct{ name, host string }{
 		{"ip", "10.0.0.5"},
 		{"localhost", "localhost"},

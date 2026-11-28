@@ -20,7 +20,7 @@ func getenvFrom(m map[string]string) func(string) string {
 
 func TestLoadDatabaseServices_Inline(t *testing.T) {
 	env := map[string]string{
-		"AGENT_VAULT_DB_SERVICES": `{"default":[{"name":"analytics","upstream":"127.0.0.1:5433","database":"appdb","mount":"database","role":"readonly"}]}`,
+		"GATEHOUSE_DB_SERVICES": `{"default":[{"name":"analytics","upstream":"127.0.0.1:5433","database":"appdb","mount":"database","role":"readonly"}]}`,
 	}
 	got, err := LoadDatabaseServices(getenvFrom(env))
 	if err != nil {
@@ -38,7 +38,7 @@ func TestLoadDatabaseServices_Inline(t *testing.T) {
 
 func TestLoadDatabaseServices_ReadOnlyFollowsTheRoleName(t *testing.T) {
 	env := map[string]string{
-		"AGENT_VAULT_DB_SERVICES": `{"default":[{"name":"app","upstream":"127.0.0.1:5433","mount":"database","role":"staging.us.example.app-readonly"},
+		"GATEHOUSE_DB_SERVICES": `{"default":[{"name":"app","upstream":"127.0.0.1:5433","mount":"database","role":"staging.us.example.app-readonly"},
 			{"name":"rw","upstream":"127.0.0.1:5433","mount":"database","role":"staging.us.example.app-readwrite"}]}`,
 	}
 	got, err := LoadDatabaseServices(getenvFrom(env))
@@ -56,7 +56,7 @@ func TestLoadDatabaseServices_File(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"team-a":[{"name":"db","upstream":"db.internal:5432","mount":"database","role":"ro"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := LoadDatabaseServices(getenvFrom(map[string]string{"AGENT_VAULT_DB_SERVICES_FILE": path}))
+	got, err := LoadDatabaseServices(getenvFrom(map[string]string{"GATEHOUSE_DB_SERVICES_FILE": path}))
 	if err != nil {
 		t.Fatalf("LoadDatabaseServices: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestLoadDatabaseServices_Errors(t *testing.T) {
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {
-			if _, err := LoadDatabaseServices(getenvFrom(map[string]string{"AGENT_VAULT_DB_SERVICES": raw})); err == nil {
+			if _, err := LoadDatabaseServices(getenvFrom(map[string]string{"GATEHOUSE_DB_SERVICES": raw})); err == nil {
 				t.Fatalf("expected an error for %q", name)
 			}
 		})
@@ -96,8 +96,8 @@ func TestLoadDatabaseServices_Errors(t *testing.T) {
 
 func TestLoadDatabaseServices_InlineWinsOverFile(t *testing.T) {
 	env := map[string]string{
-		"AGENT_VAULT_DB_SERVICES":      `{"v":[{"name":"inline","upstream":"h:1","mount":"database","role":"ro"}]}`,
-		"AGENT_VAULT_DB_SERVICES_FILE": "/nonexistent/should-not-be-read.json",
+		"GATEHOUSE_DB_SERVICES":      `{"v":[{"name":"inline","upstream":"h:1","mount":"database","role":"ro"}]}`,
+		"GATEHOUSE_DB_SERVICES_FILE": "/nonexistent/should-not-be-read.json",
 	}
 	got, err := LoadDatabaseServices(getenvFrom(env))
 	if err != nil {
@@ -109,7 +109,7 @@ func TestLoadDatabaseServices_InlineWinsOverFile(t *testing.T) {
 }
 
 func TestLoadDatabaseServices_FileNotFound(t *testing.T) {
-	_, err := LoadDatabaseServices(getenvFrom(map[string]string{"AGENT_VAULT_DB_SERVICES_FILE": "/nonexistent/db-services.json"}))
+	_, err := LoadDatabaseServices(getenvFrom(map[string]string{"GATEHOUSE_DB_SERVICES_FILE": "/nonexistent/db-services.json"}))
 	if err == nil {
 		t.Fatal("expected an error when the services file is missing")
 	}
@@ -117,7 +117,7 @@ func TestLoadDatabaseServices_FileNotFound(t *testing.T) {
 
 func TestLoadDatabaseServices_SSLMode(t *testing.T) {
 	env := map[string]string{
-		"AGENT_VAULT_DB_SERVICES": `{"v":[{"name":"s","upstream":"h:1","mount":"database","role":"ro","sslmode":"verify-full"}]}`,
+		"GATEHOUSE_DB_SERVICES": `{"v":[{"name":"s","upstream":"h:1","mount":"database","role":"ro","sslmode":"verify-full"}]}`,
 	}
 	got, err := LoadDatabaseServices(getenvFrom(env))
 	if err != nil {

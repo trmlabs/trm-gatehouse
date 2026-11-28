@@ -167,13 +167,13 @@ func TestStaticTokenPortNeedsItsPrerequisites(t *testing.T) {
 		"no PROXY header":     {"14326", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv("AGENT_VAULT_STATIC_TOKEN_PORT", tc.port)
-			t.Setenv("AGENT_VAULT_MITM_PROXY_PROTOCOL", tc.proxyHeader)
-			t.Setenv("AGENT_VAULT_CREDENTIAL_PROXY", "")
+			t.Setenv("GATEHOUSE_STATIC_TOKEN_PORT", tc.port)
+			t.Setenv("GATEHOUSE_MITM_PROXY_PROTOCOL", tc.proxyHeader)
+			t.Setenv("GATEHOUSE_CREDENTIAL_PROXY", "")
 			logger := slog.New(slog.DiscardHandler)
 			s := server.New("127.0.0.1:0", nil, make([]byte, 32), nil, false, "", logger)
 			err := attachServerExtensions(s, "127.0.0.1", 14322, 0, make([]byte, 32), nil, logger, 0, 0)
-			if err == nil || !strings.Contains(err.Error(), "AGENT_VAULT_STATIC_TOKEN_PORT needs") {
+			if err == nil || !strings.Contains(err.Error(), "GATEHOUSE_STATIC_TOKEN_PORT needs") {
 				t.Fatalf("startup error %v", err)
 			}
 		})
@@ -190,13 +190,13 @@ func TestSignedTokenPortNeedsItsPrerequisites(t *testing.T) {
 		"no PROXY header":     {"14328", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv("AGENT_VAULT_SIGNED_TOKEN_PORT", tc.port)
-			t.Setenv("AGENT_VAULT_MITM_PROXY_PROTOCOL", tc.proxyHeader)
-			t.Setenv("AGENT_VAULT_CREDENTIAL_PROXY", "")
+			t.Setenv("GATEHOUSE_SIGNED_TOKEN_PORT", tc.port)
+			t.Setenv("GATEHOUSE_MITM_PROXY_PROTOCOL", tc.proxyHeader)
+			t.Setenv("GATEHOUSE_CREDENTIAL_PROXY", "")
 			logger := slog.New(slog.DiscardHandler)
 			s := server.New("127.0.0.1:0", nil, make([]byte, 32), nil, false, "", logger)
 			err := attachServerExtensions(s, "127.0.0.1", 14322, 0, make([]byte, 32), nil, logger, 0, 0)
-			if err == nil || !strings.Contains(err.Error(), "AGENT_VAULT_SIGNED_TOKEN_PORT needs") {
+			if err == nil || !strings.Contains(err.Error(), "GATEHOUSE_SIGNED_TOKEN_PORT needs") {
 				t.Fatalf("startup error %v", err)
 			}
 		})
@@ -224,8 +224,8 @@ func TestAgentTokenVerifierIsBuiltForEitherPort(t *testing.T) {
 		"static port, no catalog": {"14326", "", &mitm.HeaderAdapter{}, true, true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv("AGENT_VAULT_STATIC_TOKEN_PORT", tc.static)
-			t.Setenv("AGENT_VAULT_SIGNED_TOKEN_PORT", tc.signed)
+			t.Setenv("GATEHOUSE_STATIC_TOKEN_PORT", tc.static)
+			t.Setenv("GATEHOUSE_SIGNED_TOKEN_PORT", tc.signed)
 			v, err := agentTokenVerifier(tc.adapter, nil, nil)
 			if (err != nil) != tc.fails || (v == nil) != tc.wantNil {
 				t.Fatalf("verifier %v, error %v", v, err)
@@ -260,11 +260,11 @@ func TestTokenListenerReady(t *testing.T) {
 func TestServiceTokenPortNeedsTheCatalog(t *testing.T) {
 	for name, adapter := range map[string]*mitm.HeaderAdapter{"nil adapter": nil, "nil catalog": {}} {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv("AGENT_VAULT_SERVICE_TOKEN_PORT", "14327")
+			t.Setenv("GATEHOUSE_SERVICE_TOKEN_PORT", "14327")
 			logger := slog.New(slog.DiscardHandler)
 			s := server.New("127.0.0.1:0", nil, make([]byte, 32), nil, false, "", logger)
 			err := attachMITMIfEnabled(s, "127.0.0.1", 14322, make([]byte, 32), nil, 0, 0, adapter)
-			if err == nil || !strings.Contains(err.Error(), "AGENT_VAULT_SERVICE_TOKEN_PORT needs the HTTP catalog") {
+			if err == nil || !strings.Contains(err.Error(), "GATEHOUSE_SERVICE_TOKEN_PORT needs the HTTP catalog") {
 				t.Fatalf("startup error %v", err)
 			}
 		})

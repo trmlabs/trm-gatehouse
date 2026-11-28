@@ -53,7 +53,7 @@ func (s *Server) generateAndSendVerificationCode(ctx context.Context, email stri
 	emailSent := false
 	if s.notifier.Enabled() {
 		body := strings.Replace(verificationCodeEmailHTML, "{{CODE}}", html.EscapeString(code), 1)
-		if err := s.notifier.SendHTMLMail([]string{email}, "Agent Vault verification code", body); err != nil {
+		if err := s.notifier.SendHTMLMail([]string{email}, "Gatehouse verification code", body); err != nil {
 			fmt.Fprintf(os.Stderr, "[agent-vault] Failed to send verification email to %s: %v\n", email, err)
 		} else {
 			emailSent = true
@@ -205,7 +205,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	msg := "Account created. Ask your Agent Vault instance owner for the verification code."
+	msg := "Account created. Ask your Gatehouse instance owner for the verification code."
 	if emailSent {
 		msg = "Account created. Check your email for a verification code."
 	}
@@ -405,7 +405,7 @@ func (s *Server) handleForgotPassword(w http.ResponseWriter, r *http.Request) {
 	emailSent := false
 	if s.notifier.Enabled() {
 		body := strings.Replace(passwordResetEmailHTML, "{{CODE}}", html.EscapeString(code), 1)
-		if err := s.notifier.SendHTMLMail([]string{req.Email}, "Agent Vault password reset code", body); err != nil {
+		if err := s.notifier.SendHTMLMail([]string{req.Email}, "Gatehouse password reset code", body); err != nil {
 			fmt.Fprintf(os.Stderr, "[agent-vault] Failed to send password reset email to %s: %v\n", req.Email, err)
 		} else {
 			emailSent = true
@@ -634,7 +634,7 @@ func userKDFParams(u *store.User) crypto.KDFParams {
 	}
 }
 
-// clientIP trusts X-Forwarded-For only from a listed AGENT_VAULT_TRUSTED_PROXIES proxy, else RemoteAddr.
+// clientIP trusts X-Forwarded-For only from a listed GATEHOUSE_TRUSTED_PROXIES proxy, else RemoteAddr.
 func clientIP(r *http.Request) string {
 	remoteIP, _, _ := net.SplitHostPort(r.RemoteAddr)
 	if remoteIP == "" {

@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"os"
 	"strconv"
 	"time"
 
+	"github.com/Infisical/agent-vault/internal/envcompat"
 	"github.com/Infisical/agent-vault/internal/store"
 )
 
@@ -22,9 +22,9 @@ const (
 	// SettingKey is the instance_settings key holding the JSON payload.
 	SettingKey = "logs_retention"
 
-	envMaxAgeHours   = "AGENT_VAULT_LOGS_MAX_AGE_HOURS"
-	envMaxRows       = "AGENT_VAULT_LOGS_MAX_ROWS_PER_VAULT"
-	envRetentionLock = "AGENT_VAULT_LOGS_RETENTION_LOCK"
+	envMaxAgeHours   = "GATEHOUSE_LOGS_MAX_AGE_HOURS"
+	envMaxRows       = "GATEHOUSE_LOGS_MAX_ROWS_PER_VAULT"
+	envRetentionLock = "GATEHOUSE_LOGS_RETENTION_LOCK"
 )
 
 // RetentionConfig controls the cleanup job; a zero limit disables that dimension.
@@ -65,7 +65,7 @@ func ResolveRetention(ctx context.Context, s retentionStore) RetentionConfig {
 		}
 	}
 
-	if os.Getenv(envRetentionLock) == "true" {
+	if envcompat.Getenv(envRetentionLock) == "true" {
 		applyEnv(&cfg)
 		return cfg
 	}
@@ -94,13 +94,13 @@ func loadRetentionFromEnv() (RetentionConfig, envRetentionMask) {
 		cfg  RetentionConfig
 		mask envRetentionMask
 	)
-	if raw := os.Getenv(envMaxAgeHours); raw != "" {
+	if raw := envcompat.Getenv(envMaxAgeHours); raw != "" {
 		if v, err := strconv.ParseFloat(raw, 64); err == nil && v >= 0 {
 			cfg.MaxAge = time.Duration(v * float64(time.Hour))
 			mask.age = true
 		}
 	}
-	if raw := os.Getenv(envMaxRows); raw != "" {
+	if raw := envcompat.Getenv(envMaxRows); raw != "" {
 		if v, err := strconv.ParseInt(raw, 10, 64); err == nil && v >= 0 {
 			cfg.MaxRowsPerVault = v
 			mask.rows = true

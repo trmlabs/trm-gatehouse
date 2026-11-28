@@ -1,15 +1,15 @@
 ---
 title: "PostgreSQL Database"
-description: "Deploy Agent Vault with PostgreSQL for production and multi-instance setups"
+description: "Deploy Gatehouse with PostgreSQL for production and multi-instance setups"
 ---
 
 ## Overview
 
-Agent Vault uses an embedded SQLite database by default, which requires no setup. For production deployments, or when running multiple instances, switch to PostgreSQL.
+Gatehouse uses an embedded SQLite database by default, which requires no setup. For production deployments, or when running multiple instances, switch to PostgreSQL.
 
 With Postgres, every instance is stateless -- no local volumes, no sticky sessions -- so you can scale horizontally behind a load balancer.
 
-Each instance runs the full Agent Vault binary (API on port 14321 + MITM proxy on port 14322), connects to the same Postgres database, shares the same CA root certificate (stored encrypted in the database), and uses advisory locks to prevent conflicting writes. Put an L7 load balancer in front of the API and an L4 (TCP) load balancer in front of the proxy.
+Each instance runs the full Gatehouse binary (API on port 14321 + MITM proxy on port 14322), connects to the same Postgres database, shares the same CA root certificate (stored encrypted in the database), and uses advisory locks to prevent conflicting writes. Put an L7 load balancer in front of the API and an L4 (TCP) load balancer in front of the proxy.
 
 ## Prerequisites
 
@@ -30,7 +30,7 @@ agent-vault server --database-url postgres://agentvault:<password>@db.example.co
 
 ### Master password
 
-All instances must share the same `AGENT_VAULT_MASTER_PASSWORD`. This is not the database password -- it protects the encryption key that encrypts your stored credentials at rest.
+All instances must share the same `GATEHOUSE_MASTER_PASSWORD`. This is not the database password -- it protects the encryption key that encrypts your stored credentials at rest.
 
 For production, generate a strong random value:
 
@@ -38,10 +38,10 @@ For production, generate a strong random value:
 openssl rand -hex 32
 ```
 
-Save the output in your platform's secret store (Kubernetes Secrets, Docker secrets, `fly secrets set`, etc.) and set it as `AGENT_VAULT_MASTER_PASSWORD` on all instances. To rotate it later, see [`master-password change`](/reference/cli#master-password).
+Save the output in your platform's secret store (Kubernetes Secrets, Docker secrets, `fly secrets set`, etc.) and set it as `GATEHOUSE_MASTER_PASSWORD` on all instances. To rotate it later, see [`master-password change`](/reference/cli#master-password).
 
 <Warning>
-  Never put `AGENT_VAULT_MASTER_PASSWORD` or `DATABASE_URL` in a Dockerfile or committed config file. Use your platform's secret store.
+  Never put `GATEHOUSE_MASTER_PASSWORD` or `DATABASE_URL` in a Dockerfile or committed config file. Use your platform's secret store.
 </Warning>
 
 ## Fresh setup
@@ -55,10 +55,10 @@ Save the output in your platform's secret store (Kubernetes Secrets, Docker secr
 
     If you are using a managed Postgres service, create the database through your provider's console instead.
   </Step>
-  <Step title="Start Agent Vault">
+  <Step title="Start Gatehouse">
     ```bash
     export DATABASE_URL=postgres://agentvault:your-password@db:5432/agentvault
-    export AGENT_VAULT_MASTER_PASSWORD=$(openssl rand -hex 32)
+    export GATEHOUSE_MASTER_PASSWORD=$(openssl rand -hex 32)
     agent-vault server
     ```
 
@@ -109,7 +109,7 @@ Save the output in your platform's secret store (Kubernetes Secrets, Docker secr
   <Step title="Switch to Postgres and restart">
     ```bash
     export DATABASE_URL=postgres://agentvault:<password>@db:5432/agentvault
-    export AGENT_VAULT_MASTER_PASSWORD=<same password as your SQLite instance>
+    export GATEHOUSE_MASTER_PASSWORD=<same password as your SQLite instance>
     agent-vault server
     ```
 
@@ -154,12 +154,12 @@ spec:
                 secretKeyRef:
                   name: agent-vault-secrets
                   key: database-url
-            - name: AGENT_VAULT_MASTER_PASSWORD
+            - name: GATEHOUSE_MASTER_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: agent-vault-secrets
                   key: master-password
-            - name: AGENT_VAULT_ADDR
+            - name: GATEHOUSE_ADDR
               value: "https://agent-vault.example.com"
           livenessProbe:
             httpGet:
@@ -237,7 +237,7 @@ services:
       - "14322:14322"
     environment:
       - DATABASE_URL=postgres://agentvault:dbpassword@postgres:5432/agentvault?sslmode=disable
-      - AGENT_VAULT_MASTER_PASSWORD=${AGENT_VAULT_MASTER_PASSWORD}
+      - GATEHOUSE_MASTER_PASSWORD=${GATEHOUSE_MASTER_PASSWORD}
     depends_on:
       postgres:
         condition: service_healthy
@@ -249,7 +249,7 @@ services:
       - "14324:14322"
     environment:
       - DATABASE_URL=postgres://agentvault:dbpassword@postgres:5432/agentvault?sslmode=disable
-      - AGENT_VAULT_MASTER_PASSWORD=${AGENT_VAULT_MASTER_PASSWORD}
+      - GATEHOUSE_MASTER_PASSWORD=${GATEHOUSE_MASTER_PASSWORD}
     depends_on:
       postgres:
         condition: service_healthy
@@ -261,7 +261,7 @@ volumes:
 Start it:
 
 ```bash
-export AGENT_VAULT_MASTER_PASSWORD=$(openssl rand -hex 32)
+export GATEHOUSE_MASTER_PASSWORD=$(openssl rand -hex 32)
 docker compose up -d
 ```
 
@@ -284,7 +284,7 @@ In production, place an L4 load balancer (HAProxy, nginx stream, cloud LB) in fr
 
 If you need to revert to a single-instance deployment:
 
-1. Stop all Agent Vault instances.
+1. Stop all Gatehouse instances.
 2. Remove `DATABASE_URL` from the environment.
 3. Restart with the original SQLite data directory mounted.
 
@@ -293,7 +293,7 @@ The SQLite file is never modified during Postgres operation, so it remains a val
 ## Operational notes
 
 - **Health checks**: `GET /health` pings the Postgres connection and returns `{"status":"ok"}` or 503; it also fails once the signed audit trail has stopped for good. Use it for liveness. `GET /readyz` returns 503 while an instance cannot serve (the store unreachable, shutting down, or the signed audit trail stopped). Use it for readiness and load-balancer health probes, so traffic moves to an instance that can serve.
-- **Connection pooling**: Each instance maintains its own connection pool (default: 25 max open, 10 idle, 5-minute lifetime). Tune per-instance with `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, and `DB_CONN_MAX_LIFETIME` environment variables. For large deployments (10+ instances), consider placing PgBouncer between Agent Vault and Postgres to limit the aggregate connection count.
-- **Rate limiting** is per-instance, not cluster-wide. If you run 3 replicas with the default profile, effective cluster-wide limits are roughly 3x the per-instance values. Adjust `AGENT_VAULT_RATELIMIT_PROFILE` if needed.
+- **Connection pooling**: Each instance maintains its own connection pool (default: 25 max open, 10 idle, 5-minute lifetime). Tune per-instance with `DB_MAX_OPEN_CONNS`, `DB_MAX_IDLE_CONNS`, and `DB_CONN_MAX_LIFETIME` environment variables. For large deployments (10+ instances), consider placing PgBouncer between Gatehouse and Postgres to limit the aggregate connection count.
+- **Rate limiting** is per-instance, not cluster-wide. If you run 3 replicas with the default profile, effective cluster-wide limits are roughly 3x the per-instance values. Adjust `GATEHOUSE_RATELIMIT_PROFILE` if needed.
 - **Background tickers** (log retention, credential sync) run independently on every instance. They are idempotent, so duplicate work is harmless.
 - **Instance management**: When running multiple instances, manage them through your container orchestrator (e.g. `kubectl`, `docker compose`). `agent-vault server stop` only affects the local process.

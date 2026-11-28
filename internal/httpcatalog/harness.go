@@ -177,7 +177,7 @@ func (h Harness) validate() error {
 		seen[ns] = true
 	}
 	if id.ImagePrefix != "" && ((id.Kind != IdentityProxyAttested && id.Kind != IdentityServiceToken) || !imagerule.ValidPrefix(id.ImagePrefix)) {
-		return errors.New("identity.imagePrefix is for proxy-attested and service-token harnesses: a repository or tenant path under AGENT_VAULT_IMAGE_REGISTRY, ending in /")
+		return errors.New("identity.imagePrefix is for proxy-attested and service-token harnesses: a repository or tenant path under GATEHOUSE_IMAGE_REGISTRY, ending in /")
 	}
 	if id.ImagePrefix == "" && len(id.ImageDigests) == 0 {
 		return errors.New("identity.imageDigests needs at least one digest unless an image prefix is set")

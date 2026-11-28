@@ -28,7 +28,7 @@ func errorBody(code, message string) []byte {
 
 func reasonBody(severity, code, reason string) []byte {
 	var b []byte
-	for _, f := range [][2]string{{"S", severity}, {"C", code}, {"M", "Agent Vault: broker detail that must not leak"}, {"G", reason}} {
+	for _, f := range [][2]string{{"S", severity}, {"C", code}, {"M", "Gatehouse: broker detail that must not leak"}, {"G", reason}} {
 		b = append(append(append(b, f[0][0]), f[1]...), 0)
 	}
 	return append(b, 0)

@@ -10,10 +10,10 @@ import (
 // The operator's Vault naming rules, each a setting with a default; every allowed name still has the policy-safe shape.
 const (
 	// KeyPrefixEnv names the KV path every HTTP key lies under (validate --key-prefix): lower-case segments. Empty means DefaultKeyPrefix.
-	KeyPrefixEnv     = "AGENT_VAULT_CATALOG_KEY_PREFIX"
+	KeyPrefixEnv     = "GATEHOUSE_CATALOG_KEY_PREFIX"
 	DefaultKeyPrefix = "vendors"
 	// RolePatternEnv names the database role naming rule (validate --role-pattern): a regular expression for the role name before its suffix, with {environment}. Empty means DefaultRolePattern.
-	RolePatternEnv = "AGENT_VAULT_CATALOG_ROLE_PATTERN"
+	RolePatternEnv = "GATEHOUSE_CATALOG_ROLE_PATTERN"
 	// DefaultRolePattern is <env>.<region>.<cluster>.<name>, or the same prefixed with "gatehouse-".
 	DefaultRolePattern = `(gatehouse-)?{environment}\.[a-z]+\.[a-z0-9]+\.[a-z0-9-]+`
 )

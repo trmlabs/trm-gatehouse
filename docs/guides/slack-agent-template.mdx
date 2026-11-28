@@ -1,11 +1,11 @@
 ---
 title: "Slack agent template"
-description: "Build a custom Slack agent that uses Agent Vault for brokered credentials."
+description: "Build a custom Slack agent that uses Gatehouse for brokered credentials."
 ---
 
-The Slack agent template is a runnable TypeScript starter for building custom Slack bots that call external APIs through Agent Vault.
+The Slack agent template is a runnable TypeScript starter for building custom Slack bots that call external APIs through Gatehouse.
 
-Use it when you want the Slack runtime, Agent Vault wiring, and tool-registration pattern in place before adding your own service-specific tools.
+Use it when you want the Slack runtime, Gatehouse wiring, and tool-registration pattern in place before adding your own service-specific tools.
 
 ## What's included
 
@@ -22,7 +22,7 @@ The template intentionally does **not** ship GitHub, Linear, Notion, or write-ac
 
 ## Copy the template
 
-Clone Agent Vault, then copy the example into a new project:
+Clone Gatehouse, then copy the example into a new project:
 
 ```bash
 git clone https://github.com/trmlabs/trm-gatehouse.git
@@ -46,7 +46,7 @@ SLACK_APP_TOKEN=__slack_app_token__
 EXAMPLE_API_BASE_URL=https://api.example.com
 ```
 
-For local development without Agent Vault, you can use throwaway development credentials. For shared, hosted, or production environments, use placeholders and store the real values in Agent Vault.
+For local development without Gatehouse, you can use throwaway development credentials. For shared, hosted, or production environments, use placeholders and store the real values in Gatehouse.
 
 ## Create the Slack app
 
@@ -72,26 +72,26 @@ Run the Slack bot:
 npm run start:slack
 ```
 
-## Run through Agent Vault
+## Run through Gatehouse
 
-For hosted deployments, store real credentials in Agent Vault and pass placeholders to the agent process:
+For hosted deployments, store real credentials in Gatehouse and pass placeholders to the agent process:
 
 ```text
-AGENT_VAULT_ADDR=http://<agent-vault-host>:14321
-AGENT_VAULT_TOKEN=<agent-token>
-AGENT_VAULT_VAULT=<vault-name>
+GATEHOUSE_ADDR=http://<agent-vault-host>:14321
+GATEHOUSE_TOKEN=<agent-token>
+GATEHOUSE_VAULT=<vault-name>
 ANTHROPIC_API_KEY=__anthropic_api_key__
 SLACK_BOT_TOKEN=__slack_bot_token__
 SLACK_APP_TOKEN=__slack_app_token__
 ```
 
-The included Dockerfile copies the Agent Vault CLI into the image and starts:
+The included Dockerfile copies the Gatehouse CLI into the image and starts:
 
 ```bash
 agent-vault run -- node dist/slack.js
 ```
 
-`agent-vault run` configures proxy and CA environment variables for the child process. Your tools should call normal upstream URLs and let Agent Vault inject credentials at the proxy boundary.
+`agent-vault run` configures proxy and CA environment variables for the child process. Your tools should call normal upstream URLs and let Gatehouse inject credentials at the proxy boundary.
 
 ## Add your own tools
 
@@ -125,7 +125,7 @@ Register new tools in `src/agent.ts`.
 The template is designed to be extended agentically. Give a coding agent a concrete service, access level, and test expectation:
 
 ```text
-Add read-only tools for <service>. Use Agent Vault for credentials.
+Add read-only tools for <service>. Use Gatehouse for credentials.
 Keep tools narrow and typed. Add mocked tests.
 Update .env.example and docs/agent-vault.md.
 Do not add write actions unless explicitly requested.

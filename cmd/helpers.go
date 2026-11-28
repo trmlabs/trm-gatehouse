@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Infisical/agent-vault/internal/auth"
+	"github.com/Infisical/agent-vault/internal/envcompat"
 	"github.com/Infisical/agent-vault/internal/pidfile"
 	"github.com/Infisical/agent-vault/internal/session"
 	"github.com/Infisical/agent-vault/internal/store"
@@ -47,13 +48,13 @@ const (
 	hostingSelfHosting = "self-hosting"
 )
 
-// httpClient bypasses the proxy for AGENT_VAULT_ADDR so control-plane calls go direct even with MITM proxy env vars inherited.
+// httpClient bypasses the proxy for GATEHOUSE_ADDR so control-plane calls go direct even with MITM proxy env vars inherited.
 var httpClient = &http.Client{
 	Timeout: 10 * time.Second,
 	Transport: &clientHeaderTransport{
 		base: &http.Transport{
 			Proxy: func(r *http.Request) (*url.URL, error) {
-				if avAddr := os.Getenv("AGENT_VAULT_ADDR"); avAddr != "" {
+				if avAddr := envcompat.Getenv("GATEHOUSE_ADDR"); avAddr != "" {
 					if u, err := url.Parse(avAddr); err == nil && r.URL.Host == u.Host {
 						return nil, nil
 					}
@@ -71,7 +72,7 @@ func selectAddress() (string, error) {
 	err := huh.NewSelect[string]().
 		Title("Select your hosting option:").
 		Options(
-			huh.NewOption(fmt.Sprintf("Agent Vault (%s:%d)", DefaultHost, DefaultPort), hostingLocal),
+			huh.NewOption(fmt.Sprintf("Gatehouse (%s:%d)", DefaultHost, DefaultPort), hostingLocal),
 			huh.NewOption("Self-Hosting or Dedicated Instance", hostingSelfHosting),
 		).
 		Value(&choice).
@@ -462,12 +463,12 @@ func loadProjectVault() string {
 	return cfg.Vault
 }
 
-// resolveVault returns the target vault using: --vault flag > AGENT_VAULT_VAULT env > project file > context file > "default".
+// resolveVault returns the target vault using: --vault flag > GATEHOUSE_VAULT env > project file > context file > "default".
 func resolveVault(cmd *cobra.Command) string {
 	if name, _ := cmd.Flags().GetString("vault"); name != "" {
 		return name
 	}
-	if v := os.Getenv("AGENT_VAULT_VAULT"); v != "" {
+	if v := envcompat.Getenv("GATEHOUSE_VAULT"); v != "" {
 		return v
 	}
 	if pv := loadProjectVault(); pv != "" {
@@ -479,22 +480,22 @@ func resolveVault(cmd *cobra.Command) string {
 	return store.DefaultVault
 }
 
-// envVarToken is the env var name for an Agent Vault bearer token
+// envVarToken is the env var name for a Gatehouse bearer token
 // (vault-scoped session or long-lived agent token).
 const (
-	envVarToken = "AGENT_VAULT_TOKEN"
+	envVarToken = "GATEHOUSE_TOKEN"
 
 	// Cap /discover parsing at 1 MiB so a hostile server cannot hang `vault run` with a huge body.
 	discoverRespMaxBytes = 1 << 20
 )
 
 // resolveSession returns a session from env vars (agent mode, with envVarToken) or ensureSession (human mode, "").
-// A token without AGENT_VAULT_ADDR is an error, not a fallback to interactive login.
+// A token without GATEHOUSE_ADDR is an error, not a fallback to interactive login.
 func resolveSession() (*session.ClientSession, string, error) {
-	token := os.Getenv(envVarToken)
-	addr := os.Getenv("AGENT_VAULT_ADDR")
+	token := envcompat.Getenv(envVarToken)
+	addr := envcompat.Getenv("GATEHOUSE_ADDR")
 	if token != "" && addr == "" {
-		return nil, "", fmt.Errorf("%s is set but AGENT_VAULT_ADDR is empty — both are required for agent mode", envVarToken)
+		return nil, "", fmt.Errorf("%s is set but GATEHOUSE_ADDR is empty — both are required for agent mode", envVarToken)
 	}
 	if token != "" {
 		return &session.ClientSession{Token: token, Address: strings.TrimRight(addr, "/")}, envVarToken, nil
@@ -503,7 +504,7 @@ func resolveSession() (*session.ClientSession, string, error) {
 	return sess, "", err
 }
 
-// validateEnvToken probes /discover so a bad token fails at startup, and rejects a token whose vault differs from AGENT_VAULT_VAULT.
+// validateEnvToken probes /discover so a bad token fails at startup, and rejects a token whose vault differs from GATEHOUSE_VAULT.
 // The broker silently uses the session's own vault and ignores X-Vault, so the child would see a misleading value.
 func validateEnvToken(addr, token, vault, tokenSource string) error {
 	if tokenSource == "" {
@@ -540,8 +541,8 @@ func validateEnvToken(addr, token, vault, tokenSource string) error {
 	// stops at the first JSON value's closing brace).
 	_, _ = io.Copy(io.Discard, resp.Body)
 	if vault != "" && dr.Vault != "" && dr.Vault != vault {
-		// Name both --vault and AGENT_VAULT_VAULT; the env var may be unset when --vault was passed.
-		return fmt.Errorf("vault mismatch: requested vault %q does not match the supplied token's vault %q — set AGENT_VAULT_VAULT (or --vault) to %q, or use a token for %q",
+		// Name both --vault and GATEHOUSE_VAULT; the env var may be unset when --vault was passed.
+		return fmt.Errorf("vault mismatch: requested vault %q does not match the supplied token's vault %q — set GATEHOUSE_VAULT (or --vault) to %q, or use a token for %q",
 			vault, dr.Vault, dr.Vault, vault)
 	}
 	return nil
@@ -552,7 +553,7 @@ func resolveAddress(cmd *cobra.Command) string {
 	if addr, _ := cmd.Flags().GetString("address"); addr != "" {
 		return addr
 	}
-	if addr := os.Getenv("AGENT_VAULT_ADDR"); addr != "" {
+	if addr := envcompat.Getenv("GATEHOUSE_ADDR"); addr != "" {
 		return addr
 	}
 	if sess, err := session.Load(); err == nil && sess != nil {

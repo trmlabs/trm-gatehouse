@@ -204,7 +204,7 @@ func broker() error {
 	var settings map[string]string
 	must(json.Unmarshal([]byte(read("/state/env.json")), &settings))
 	cmd := exec.Command("agent-vault", "server", "--host", "127.0.0.1", "--port", "14321", "--mitm-port", "14322", "--postgres-port", "14323")
-	settings["AGENT_VAULT_EGRESS_RANGES"] = resolve("payments.example") + "/32," + resolve("logs.example") + "/32," + resolve("attacker.example") + "/32," + resolve("database.example") + "/32"
+	settings["GATEHOUSE_EGRESS_RANGES"] = resolve("payments.example") + "/32," + resolve("logs.example") + "/32," + resolve("attacker.example") + "/32," + resolve("database.example") + "/32"
 	cmd.Env = os.Environ()
 	for k, v := range settings {
 		cmd.Env = append(cmd.Env, k+"="+v)

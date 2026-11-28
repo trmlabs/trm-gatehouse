@@ -15,13 +15,13 @@ import (
 
 func TestRunnerPersonDomains(t *testing.T) {
 	env := func(values map[string]string) func(string) string { return func(k string) string { return values[k] } }
-	base := map[string]string{"AGENT_VAULT_RUNNER_JWKS_URL": "https://api.anthropic.com/v1/code/.well-known/jwks.json"}
+	base := map[string]string{"GATEHOUSE_RUNNER_JWKS_URL": "https://api.anthropic.com/v1/code/.well-known/jwks.json"}
 
 	a, err := loadAuthorization(env(base))
 	if err != nil || a.runner == nil || len(a.runner.PersonDomains) != 0 {
 		t.Fatalf("unset: %+v %v", a.runner, err)
 	}
-	with := map[string]string{"AGENT_VAULT_RUNNER_PERSON_DOMAINS": "example.org,example.com"}
+	with := map[string]string{"GATEHOUSE_RUNNER_PERSON_DOMAINS": "example.org,example.com"}
 	for k, v := range base {
 		with[k] = v
 	}
@@ -30,7 +30,7 @@ func TestRunnerPersonDomains(t *testing.T) {
 		t.Fatalf("set: %+v %v", a.runner, err)
 	}
 	for _, bad := range []string{"EXAMPLE.org", "example.org, example.com", "*.example.org", "example", ",", "example.org,"} {
-		with["AGENT_VAULT_RUNNER_PERSON_DOMAINS"] = bad
+		with["GATEHOUSE_RUNNER_PERSON_DOMAINS"] = bad
 		if _, err := loadAuthorization(env(with)); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
@@ -39,8 +39,8 @@ func TestRunnerPersonDomains(t *testing.T) {
 
 func TestCursorSettings(t *testing.T) {
 	env := func(values map[string]string) func(string) string { return func(k string) string { return values[k] } }
-	good := map[string]string{"AGENT_VAULT_CURSOR_AUDIENCE": "gatehouse-broker", "AGENT_VAULT_CURSOR_TEAM_IDS": "123,456",
-		"AGENT_VAULT_CURSOR_PERSON_DOMAINS": "example.org"}
+	good := map[string]string{"GATEHOUSE_CURSOR_AUDIENCE": "gatehouse-broker", "GATEHOUSE_CURSOR_TEAM_IDS": "123,456",
+		"GATEHOUSE_CURSOR_PERSON_DOMAINS": "example.org"}
 	a, err := loadAuthorization(env(good))
 	if err != nil || a.cursor == nil || a.runner != nil || len(a.cursor.TeamIDs) != 2 || a.cursor.PersonDomains[0] != "example.org" ||
 		a.cursor.JWKSURL != "https://api.cursor.com/keys" || a.cursor.Issuer != "https://api.cursor.com" || a.verifier() == nil {
@@ -50,10 +50,10 @@ func TestCursorSettings(t *testing.T) {
 		t.Fatalf("unset: %+v %v", a.cursor, err)
 	}
 	bad := map[string]string{
-		"AGENT_VAULT_CURSOR_TEAM_IDS":       "",
-		"AGENT_VAULT_CURSOR_AUDIENCE":       "has space",
-		"AGENT_VAULT_CURSOR_PERSON_DOMAINS": "*.example.org",
-		"AGENT_VAULT_CURSOR_JWKS_URL":       "http://api.cursor.com/keys",
+		"GATEHOUSE_CURSOR_TEAM_IDS":       "",
+		"GATEHOUSE_CURSOR_AUDIENCE":       "has space",
+		"GATEHOUSE_CURSOR_PERSON_DOMAINS": "*.example.org",
+		"GATEHOUSE_CURSOR_JWKS_URL":       "http://api.cursor.com/keys",
 	}
 	for key, value := range bad {
 		with := map[string]string{}
@@ -66,7 +66,7 @@ func TestCursorSettings(t *testing.T) {
 		}
 	}
 	for _, teams := range []string{"abc", "123,", "12 3"} {
-		with := map[string]string{"AGENT_VAULT_CURSOR_AUDIENCE": "gatehouse-broker", "AGENT_VAULT_CURSOR_TEAM_IDS": teams}
+		with := map[string]string{"GATEHOUSE_CURSOR_AUDIENCE": "gatehouse-broker", "GATEHOUSE_CURSOR_TEAM_IDS": teams}
 		if _, err := loadAuthorization(env(with)); err == nil {
 			t.Errorf("teams %q accepted", teams)
 		}
@@ -84,8 +84,8 @@ func TestCursorPeopleFile(t *testing.T) {
 		return path
 	}
 	with := func(path string) map[string]string {
-		return map[string]string{"AGENT_VAULT_CURSOR_AUDIENCE": "gatehouse-broker", "AGENT_VAULT_CURSOR_TEAM_IDS": "7",
-			"AGENT_VAULT_CURSOR_PERSON_DOMAINS": "example.org", "AGENT_VAULT_CURSOR_PEOPLE_FILE": path}
+		return map[string]string{"GATEHOUSE_CURSOR_AUDIENCE": "gatehouse-broker", "GATEHOUSE_CURSOR_TEAM_IDS": "7",
+			"GATEHOUSE_CURSOR_PERSON_DOMAINS": "example.org", "GATEHOUSE_CURSOR_PEOPLE_FILE": path}
 	}
 	a, err := loadAuthorization(env(with(write(`{"42": "` + a1 + `", "user_abc-1.x": "` + a2 + `"}`))))
 	if err != nil || a.cursor == nil || len(a.cursor.People) != 2 || a.cursor.People["42"] != a1 {
@@ -121,7 +121,7 @@ func TestCursorPeopleFile(t *testing.T) {
 	}
 }
 
-// AGENT_VAULT_SANDBOX_PERSON_DOMAINS alone yields a verifier that names
+// GATEHOUSE_SANDBOX_PERSON_DOMAINS alone yields a verifier that names
 // attested persons; unset, there is none.
 func TestSandboxPersonDomains(t *testing.T) {
 	env := func(values map[string]string) func(string) string { return func(k string) string { return values[k] } }
@@ -129,7 +129,7 @@ func TestSandboxPersonDomains(t *testing.T) {
 	if err != nil || a.verifier() != nil {
 		t.Fatalf("unset: %v", err)
 	}
-	a, err = loadAuthorization(env(map[string]string{"AGENT_VAULT_SANDBOX_PERSON_DOMAINS": "example.org"}))
+	a, err = loadAuthorization(env(map[string]string{"GATEHOUSE_SANDBOX_PERSON_DOMAINS": "example.org"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,25 +142,25 @@ func TestSandboxPersonDomains(t *testing.T) {
 	if person, err := persons.AttestedPerson("alice.smith@example.org"); err != nil || person != "alice.smith@example.org" {
 		t.Fatalf("person %q %v", person, err)
 	}
-	if _, err := loadAuthorization(env(map[string]string{"AGENT_VAULT_SANDBOX_PERSON_DOMAINS": "*.example.org"})); err == nil {
+	if _, err := loadAuthorization(env(map[string]string{"GATEHOUSE_SANDBOX_PERSON_DOMAINS": "*.example.org"})); err == nil {
 		t.Fatal("wildcard domain accepted")
 	}
 }
 
 func TestGraphSettings(t *testing.T) {
 	env := func(values map[string]string) func(string) string { return func(k string) string { return values[k] } }
-	good := map[string]string{"AGENT_VAULT_ENTITLEMENTS": "graph",
-		"AGENT_VAULT_GRAPH_TENANT_ID":  "11111111-1111-1111-1111-111111111111",
-		"AGENT_VAULT_GRAPH_CLIENT_ID":  "22222222-2222-2222-2222-222222222222",
-		"AGENT_VAULT_GRAPH_TOKEN_FILE": "/var/run/secrets/azure/tokens/azure-identity-token"}
+	good := map[string]string{"GATEHOUSE_ENTITLEMENTS": "graph",
+		"GATEHOUSE_GRAPH_TENANT_ID":  "11111111-1111-1111-1111-111111111111",
+		"GATEHOUSE_GRAPH_CLIENT_ID":  "22222222-2222-2222-2222-222222222222",
+		"GATEHOUSE_GRAPH_TOKEN_FILE": "/var/run/secrets/azure/tokens/azure-identity-token"}
 	a, err := loadAuthorization(env(good))
 	if err != nil || a.entitlements == nil {
 		t.Fatalf("set: %+v %v", a.entitlements, err)
 	}
 	for key, bad := range map[string]string{
-		"AGENT_VAULT_GRAPH_TENANT_ID":  "",
-		"AGENT_VAULT_GRAPH_CLIENT_ID":  "22222222-2222-2222-2222-22222222222Z",
-		"AGENT_VAULT_GRAPH_TOKEN_FILE": "relative/token",
+		"GATEHOUSE_GRAPH_TENANT_ID":  "",
+		"GATEHOUSE_GRAPH_CLIENT_ID":  "22222222-2222-2222-2222-22222222222Z",
+		"GATEHOUSE_GRAPH_TOKEN_FILE": "relative/token",
 	} {
 		with := map[string]string{}
 		for k, v := range good {
@@ -171,7 +171,7 @@ func TestGraphSettings(t *testing.T) {
 			t.Errorf("%s=%q accepted", key, bad)
 		}
 	}
-	if _, err := loadAuthorization(env(map[string]string{"AGENT_VAULT_ENTITLEMENTS": "graph"})); err == nil {
+	if _, err := loadAuthorization(env(map[string]string{"GATEHOUSE_ENTITLEMENTS": "graph"})); err == nil {
 		t.Error("graph without its settings accepted")
 	}
 }
@@ -179,12 +179,12 @@ func TestGraphSettings(t *testing.T) {
 func TestEntitlementLookupsPerMinute(t *testing.T) {
 	env := func(values map[string]string) func(string) string { return func(k string) string { return values[k] } }
 	with := func(budget, ceiling string) map[string]string {
-		values := map[string]string{"AGENT_VAULT_ENTITLEMENTS": "file:/nonexistent/entitlements.json"}
+		values := map[string]string{"GATEHOUSE_ENTITLEMENTS": "file:/nonexistent/entitlements.json"}
 		if budget != "" {
-			values["AGENT_VAULT_ENTITLEMENT_LOOKUPS_PER_MINUTE"] = budget
+			values["GATEHOUSE_ENTITLEMENT_LOOKUPS_PER_MINUTE"] = budget
 		}
 		if ceiling != "" {
-			values["AGENT_VAULT_ENTITLEMENT_LOOKUPS_PER_MINUTE_MAX"] = ceiling
+			values["GATEHOUSE_ENTITLEMENT_LOOKUPS_PER_MINUTE_MAX"] = ceiling
 		}
 		return values
 	}
@@ -214,21 +214,21 @@ func TestEntitlementLookupsPerMinute(t *testing.T) {
 
 func TestGumloopSettings(t *testing.T) {
 	env := func(values map[string]string) func(string) string { return func(k string) string { return values[k] } }
-	good := map[string]string{"AGENT_VAULT_GUMLOOP_JWKS_URL": "https://gumloop.example/jwks", "AGENT_VAULT_GUMLOOP_AUDIENCE": "gatehouse-broker", "AGENT_VAULT_STATIC_TOKEN_PORT": "8443"}
+	good := map[string]string{"GATEHOUSE_GUMLOOP_JWKS_URL": "https://gumloop.example/jwks", "GATEHOUSE_GUMLOOP_AUDIENCE": "gatehouse-broker", "GATEHOUSE_STATIC_TOKEN_PORT": "8443"}
 	v, err := gumloopVerifier(env(good))
-	if err != nil || v == nil || v.Issuer != "https://api.gumloop.com" || v.Audience != "gatehouse-broker" || v.JWKSURL != good["AGENT_VAULT_GUMLOOP_JWKS_URL"] {
+	if err != nil || v == nil || v.Issuer != "https://api.gumloop.com" || v.Audience != "gatehouse-broker" || v.JWKSURL != good["GATEHOUSE_GUMLOOP_JWKS_URL"] {
 		t.Fatalf("set: %+v %v", v, err)
 	}
 	if v, err := gumloopVerifier(env(nil)); err != nil || v != nil {
 		t.Fatalf("unset: %+v %v", v, err)
 	}
 	for name, with := range map[string]map[string]string{
-		"http url":             {"AGENT_VAULT_GUMLOOP_JWKS_URL": "http://gumloop.example/jwks", "AGENT_VAULT_GUMLOOP_AUDIENCE": "gatehouse-broker", "AGENT_VAULT_STATIC_TOKEN_PORT": "8443"},
-		"no audience":          {"AGENT_VAULT_GUMLOOP_JWKS_URL": "https://gumloop.example/jwks", "AGENT_VAULT_STATIC_TOKEN_PORT": "8443"},
-		"no url":               {"AGENT_VAULT_GUMLOOP_AUDIENCE": "gatehouse-broker", "AGENT_VAULT_STATIC_TOKEN_PORT": "8443"},
-		"bad audience":         {"AGENT_VAULT_GUMLOOP_JWKS_URL": "https://gumloop.example/jwks", "AGENT_VAULT_GUMLOOP_AUDIENCE": "has space", "AGENT_VAULT_STATIC_TOKEN_PORT": "8443"},
-		"issuer alone":         {"AGENT_VAULT_GUMLOOP_ISSUER": "https://api.gumloop.com", "AGENT_VAULT_STATIC_TOKEN_PORT": "8443"},
-		"no static-token port": {"AGENT_VAULT_GUMLOOP_JWKS_URL": "https://gumloop.example/jwks", "AGENT_VAULT_GUMLOOP_AUDIENCE": "gatehouse-broker"},
+		"http url":             {"GATEHOUSE_GUMLOOP_JWKS_URL": "http://gumloop.example/jwks", "GATEHOUSE_GUMLOOP_AUDIENCE": "gatehouse-broker", "GATEHOUSE_STATIC_TOKEN_PORT": "8443"},
+		"no audience":          {"GATEHOUSE_GUMLOOP_JWKS_URL": "https://gumloop.example/jwks", "GATEHOUSE_STATIC_TOKEN_PORT": "8443"},
+		"no url":               {"GATEHOUSE_GUMLOOP_AUDIENCE": "gatehouse-broker", "GATEHOUSE_STATIC_TOKEN_PORT": "8443"},
+		"bad audience":         {"GATEHOUSE_GUMLOOP_JWKS_URL": "https://gumloop.example/jwks", "GATEHOUSE_GUMLOOP_AUDIENCE": "has space", "GATEHOUSE_STATIC_TOKEN_PORT": "8443"},
+		"issuer alone":         {"GATEHOUSE_GUMLOOP_ISSUER": "https://api.gumloop.com", "GATEHOUSE_STATIC_TOKEN_PORT": "8443"},
+		"no static-token port": {"GATEHOUSE_GUMLOOP_JWKS_URL": "https://gumloop.example/jwks", "GATEHOUSE_GUMLOOP_AUDIENCE": "gatehouse-broker"},
 	} {
 		if _, err := gumloopVerifier(env(with)); err == nil {
 			t.Errorf("%s accepted", name)
@@ -238,20 +238,20 @@ func TestGumloopSettings(t *testing.T) {
 
 func TestGoogleSettings(t *testing.T) {
 	env := func(values map[string]string) func(string) string { return func(k string) string { return values[k] } }
-	good := map[string]string{"AGENT_VAULT_GOOGLE_AUDIENCE": "gatehouse-broker", "AGENT_VAULT_GOOGLE_JWKS_URL": "https://keys.example/jwks", "AGENT_VAULT_STATIC_TOKEN_PORT": "8443"}
+	good := map[string]string{"GATEHOUSE_GOOGLE_AUDIENCE": "gatehouse-broker", "GATEHOUSE_GOOGLE_JWKS_URL": "https://keys.example/jwks", "GATEHOUSE_STATIC_TOKEN_PORT": "8443"}
 	v, err := googleVerifier(env(good))
-	if err != nil || v == nil || v.Issuer != "https://accounts.google.com" || v.Audience != "gatehouse-broker" || v.JWKSURL != good["AGENT_VAULT_GOOGLE_JWKS_URL"] {
+	if err != nil || v == nil || v.Issuer != "https://accounts.google.com" || v.Audience != "gatehouse-broker" || v.JWKSURL != good["GATEHOUSE_GOOGLE_JWKS_URL"] {
 		t.Fatalf("set: %+v %v", v, err)
 	}
 	if v, err := googleVerifier(env(nil)); err != nil || v != nil {
 		t.Fatalf("unset: %+v %v", v, err)
 	}
 	for name, with := range map[string]map[string]string{
-		"http url":             {"AGENT_VAULT_GOOGLE_AUDIENCE": "gatehouse-broker", "AGENT_VAULT_GOOGLE_JWKS_URL": "http://keys.example/jwks", "AGENT_VAULT_STATIC_TOKEN_PORT": "8443"},
-		"no url":               {"AGENT_VAULT_GOOGLE_AUDIENCE": "gatehouse-broker", "AGENT_VAULT_STATIC_TOKEN_PORT": "8443"},
-		"no audience":          {"AGENT_VAULT_GOOGLE_JWKS_URL": "https://keys.example/jwks", "AGENT_VAULT_STATIC_TOKEN_PORT": "8443"},
-		"bad audience":         {"AGENT_VAULT_GOOGLE_AUDIENCE": "has space", "AGENT_VAULT_GOOGLE_JWKS_URL": "https://keys.example/jwks", "AGENT_VAULT_STATIC_TOKEN_PORT": "8443"},
-		"no static-token port": {"AGENT_VAULT_GOOGLE_AUDIENCE": "gatehouse-broker", "AGENT_VAULT_GOOGLE_JWKS_URL": "https://keys.example/jwks"},
+		"http url":             {"GATEHOUSE_GOOGLE_AUDIENCE": "gatehouse-broker", "GATEHOUSE_GOOGLE_JWKS_URL": "http://keys.example/jwks", "GATEHOUSE_STATIC_TOKEN_PORT": "8443"},
+		"no url":               {"GATEHOUSE_GOOGLE_AUDIENCE": "gatehouse-broker", "GATEHOUSE_STATIC_TOKEN_PORT": "8443"},
+		"no audience":          {"GATEHOUSE_GOOGLE_JWKS_URL": "https://keys.example/jwks", "GATEHOUSE_STATIC_TOKEN_PORT": "8443"},
+		"bad audience":         {"GATEHOUSE_GOOGLE_AUDIENCE": "has space", "GATEHOUSE_GOOGLE_JWKS_URL": "https://keys.example/jwks", "GATEHOUSE_STATIC_TOKEN_PORT": "8443"},
+		"no static-token port": {"GATEHOUSE_GOOGLE_AUDIENCE": "gatehouse-broker", "GATEHOUSE_GOOGLE_JWKS_URL": "https://keys.example/jwks"},
 	} {
 		if _, err := googleVerifier(env(with)); err == nil {
 			t.Errorf("%s accepted", name)
@@ -284,13 +284,13 @@ func TestCursorPeopleFileLogsThatDomainsAreIgnored(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"42": "11111111-1111-1111-1111-111111111111"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := map[string]string{"AGENT_VAULT_CURSOR_AUDIENCE": "gatehouse-broker", "AGENT_VAULT_CURSOR_TEAM_IDS": "7",
-		"AGENT_VAULT_CURSOR_PERSON_DOMAINS": "example.org", "AGENT_VAULT_CURSOR_PEOPLE_FILE": path}
-	if _, err := loadAuthorization(func(k string) string { return env[k] }); err != nil || !strings.Contains(buf.String(), "AGENT_VAULT_CURSOR_PERSON_DOMAINS is ignored") {
+	env := map[string]string{"GATEHOUSE_CURSOR_AUDIENCE": "gatehouse-broker", "GATEHOUSE_CURSOR_TEAM_IDS": "7",
+		"GATEHOUSE_CURSOR_PERSON_DOMAINS": "example.org", "GATEHOUSE_CURSOR_PEOPLE_FILE": path}
+	if _, err := loadAuthorization(func(k string) string { return env[k] }); err != nil || !strings.Contains(buf.String(), "GATEHOUSE_CURSOR_PERSON_DOMAINS is ignored") {
 		t.Fatalf("no warning: %v %q", err, buf.String())
 	}
 	buf.Reset()
-	delete(env, "AGENT_VAULT_CURSOR_PERSON_DOMAINS")
+	delete(env, "GATEHOUSE_CURSOR_PERSON_DOMAINS")
 	if _, err := loadAuthorization(func(k string) string { return env[k] }); err != nil || buf.Len() != 0 {
 		t.Fatalf("warned without domains: %v %q", err, buf.String())
 	}

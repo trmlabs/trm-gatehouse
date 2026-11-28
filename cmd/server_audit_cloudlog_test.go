@@ -18,14 +18,14 @@ import (
 
 func TestAuditOutputIsStdoutAloneUnlessCloudLoggingIsOn(t *testing.T) {
 	var stdout bytes.Buffer
-	for _, env := range []map[string]string{{}, {"AGENT_VAULT_AUDIT_CLOUD_LOGGING": "false"}} {
+	for _, env := range []map[string]string{{}, {"GATEHOUSE_AUDIT_CLOUD_LOGGING": "false"}} {
 		out, sink, err := auditOutput(context.Background(), &stdout, func(k string) string { return env[k] }, slog.New(slog.DiscardHandler))
 		if err != nil || sink != nil || out != io.Writer(&stdout) {
 			t.Fatalf("env %v: out %v sink %v err %v, want stdout alone", env, out, sink, err)
 		}
 	}
 	if _, _, err := auditOutput(context.Background(), &stdout, func(string) string { return "maybe" }, slog.New(slog.DiscardHandler)); err == nil {
-		t.Fatal("an unreadable AGENT_VAULT_AUDIT_CLOUD_LOGGING was accepted")
+		t.Fatal("an unreadable GATEHOUSE_AUDIT_CLOUD_LOGGING was accepted")
 	}
 }
 
@@ -47,7 +47,7 @@ func TestAuditOutputWritesStdoutFirstAndMirrorsToCloudLogging(t *testing.T) {
 	}
 	var stdout bytes.Buffer
 	out, sink, err := auditOutput(context.Background(), &stdout, func(k string) string {
-		return map[string]string{"AGENT_VAULT_AUDIT_CLOUD_LOGGING": "true"}[k]
+		return map[string]string{"GATEHOUSE_AUDIT_CLOUD_LOGGING": "true"}[k]
 	}, slog.New(slog.DiscardHandler))
 	if err != nil || sink == nil {
 		t.Fatalf("sink %v err %v", sink, err)
@@ -68,8 +68,8 @@ func TestAuditOutputWritesStdoutFirstAndMirrorsToCloudLogging(t *testing.T) {
 func TestAuditCloudLogNeedsThePodLabelsBeforeAnyCredentialLookup(t *testing.T) {
 	for _, env := range []map[string]string{
 		{},
-		{"AGENT_VAULT_AUDIT_CLOUD_LOGGING_NAMESPACE": "gatehouse", "AGENT_VAULT_AUDIT_CLOUD_LOGGING_POD": "broker-0"},
-		{"AGENT_VAULT_AUDIT_CLOUD_LOGGING_POD": "broker-0", "AGENT_VAULT_AUDIT_CLOUD_LOGGING_CONTAINER": "app"},
+		{"GATEHOUSE_AUDIT_CLOUD_LOGGING_NAMESPACE": "gatehouse", "GATEHOUSE_AUDIT_CLOUD_LOGGING_POD": "broker-0"},
+		{"GATEHOUSE_AUDIT_CLOUD_LOGGING_POD": "broker-0", "GATEHOUSE_AUDIT_CLOUD_LOGGING_CONTAINER": "app"},
 	} {
 		sink, err := buildAuditCloudLog(context.Background(), func(k string) string { return env[k] }, slog.New(slog.DiscardHandler))
 		if err == nil || sink != nil {

@@ -139,7 +139,7 @@ func TestAllowPrivateFromEnv(t *testing.T) {
 		{"garbage", false}, // unparseable falls back to safe default
 	}
 	for _, c := range cases {
-		t.Setenv("AGENT_VAULT_ALLOW_PRIVATE_RANGES", c.env)
+		t.Setenv("GATEHOUSE_ALLOW_PRIVATE_RANGES", c.env)
 		if got := AllowPrivateFromEnv(); got != c.want {
 			t.Errorf("AllowPrivateFromEnv() with env=%q = %v, want %v", c.env, got, c.want)
 		}
@@ -148,13 +148,13 @@ func TestAllowPrivateFromEnv(t *testing.T) {
 
 func TestAllowlistFromEnv(t *testing.T) {
 	// Empty env var returns nil.
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "")
 	if ranges := AllowlistFromEnv(); ranges != nil {
-		t.Error("empty AGENT_VAULT_NETWORK_ALLOWLIST should return nil")
+		t.Error("empty GATEHOUSE_NETWORK_ALLOWLIST should return nil")
 	}
 
 	// Single CIDR.
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "10.20.0.0/16")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "10.20.0.0/16")
 	ranges := AllowlistFromEnv()
 	if len(ranges) != 1 {
 		t.Fatalf("expected 1 range, got %d", len(ranges))
@@ -164,14 +164,14 @@ func TestAllowlistFromEnv(t *testing.T) {
 	}
 
 	// Multiple CIDRs.
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "10.20.0.0/16,192.168.1.0/24")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "10.20.0.0/16,192.168.1.0/24")
 	ranges = AllowlistFromEnv()
 	if len(ranges) != 2 {
 		t.Fatalf("expected 2 ranges, got %d", len(ranges))
 	}
 
 	// Bare IPv4 → /32.
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "192.168.1.1")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "192.168.1.1")
 	ranges = AllowlistFromEnv()
 	if len(ranges) != 1 {
 		t.Fatalf("expected 1 range, got %d", len(ranges))
@@ -184,7 +184,7 @@ func TestAllowlistFromEnv(t *testing.T) {
 	}
 
 	// Bare IPv6 → /128, NOT /32 (regression for IPv6 sizing bug).
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "fd00::1")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "fd00::1")
 	ranges = AllowlistFromEnv()
 	if len(ranges) != 1 {
 		t.Fatalf("expected 1 range, got %d", len(ranges))
@@ -197,28 +197,28 @@ func TestAllowlistFromEnv(t *testing.T) {
 	}
 
 	// Mixed CIDR and bare IP.
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "10.20.0.0/16,192.168.1.1")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "10.20.0.0/16,192.168.1.1")
 	ranges = AllowlistFromEnv()
 	if len(ranges) != 2 {
 		t.Fatalf("expected 2 ranges, got %d", len(ranges))
 	}
 
 	// Whitespace is trimmed.
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "  10.20.0.0/16  ,  192.168.1.1  ")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "  10.20.0.0/16  ,  192.168.1.1  ")
 	ranges = AllowlistFromEnv()
 	if len(ranges) != 2 {
 		t.Fatalf("expected 2 ranges after trimming, got %d", len(ranges))
 	}
 
 	// Invalid entries are skipped.
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "10.20.0.0/16,invalid,192.168.1.0/24")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "10.20.0.0/16,invalid,192.168.1.0/24")
 	ranges = AllowlistFromEnv()
 	if len(ranges) != 2 {
 		t.Fatalf("expected 2 valid ranges (invalid skipped), got %d", len(ranges))
 	}
 
 	// Whole-family entries are accepted (operator escape hatch) — startup warns separately.
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "0.0.0.0/0")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "0.0.0.0/0")
 	ranges = AllowlistFromEnv()
 	if len(ranges) != 1 {
 		t.Fatalf("expected 1 range, got %d", len(ranges))
@@ -249,7 +249,7 @@ func TestParseCIDRList(t *testing.T) {
 }
 
 func TestEgressRangesConfineEveryDestination(t *testing.T) {
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "")
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -265,7 +265,7 @@ func TestEgressRangesConfineEveryDestination(t *testing.T) {
 		}
 	}()
 	dial := func(ranges string) error {
-		t.Setenv("AGENT_VAULT_EGRESS_RANGES", ranges)
+		t.Setenv("GATEHOUSE_EGRESS_RANGES", ranges)
 		conn, err := SafeDialContext(true)(context.Background(), "tcp", listener.Addr().String())
 		if err == nil {
 			_ = conn.Close()
@@ -288,7 +288,7 @@ func TestEgressRangesConfineEveryDestination(t *testing.T) {
 
 // Names are checked by the addresses they resolve to and the connection goes to the checked address, so a name cannot be rebound.
 func TestEgressRangesCheckResolvedAddressesOfNames(t *testing.T) {
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "")
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -318,7 +318,7 @@ func TestEgressRangesCheckResolvedAddressesOfNames(t *testing.T) {
 		}()
 	}
 	dial := func(ranges string) (net.Conn, error) {
-		t.Setenv("AGENT_VAULT_EGRESS_RANGES", ranges)
+		t.Setenv("GATEHOUSE_EGRESS_RANGES", ranges)
 		return SafeDialContext(true)(context.Background(), "tcp", net.JoinHostPort("localhost", port))
 	}
 	if conn, err := dial("10.0.0.0/8"); err == nil {
@@ -376,7 +376,7 @@ func TestCheckDialAddress(t *testing.T) {
 }
 
 func TestSafeDialContext_BlocksBeforeConnecting(t *testing.T) {
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "")
 	listener := listenTCP(t, "tcp4", "127.0.0.1:0")
 
 	_, err := SafeDialContext(false)(context.Background(), "tcp", listener.Addr().String())
@@ -707,15 +707,15 @@ func TestParseHostAddresses(t *testing.T) {
 
 // The egress ranges file adds addresses at run time: a bad file keeps the last good set and never widens it, and a missing file adds nothing.
 func TestEgressRangesFileIsReReadAndFailsSafe(t *testing.T) {
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "")
 	listener := acceptAndClose(t)
 	path := filepath.Join(t.TempDir(), "egress")
 	now := time.Now()
 	f := &fileRanges{path: path, now: func() time.Time { return now }}
 	fileRangesByPath.Store(path, f)
 	t.Cleanup(func() { fileRangesByPath.Delete(path) })
-	t.Setenv("AGENT_VAULT_EGRESS_RANGES", "203.0.113.0/24")
-	t.Setenv("AGENT_VAULT_EGRESS_RANGES_FILE", path)
+	t.Setenv("GATEHOUSE_EGRESS_RANGES", "203.0.113.0/24")
+	t.Setenv("GATEHOUSE_EGRESS_RANGES_FILE", path)
 	dial := func() error {
 		conn, err := SafeDialContext(true)(context.Background(), "tcp", listener.Addr().String())
 		if err == nil {
@@ -798,14 +798,14 @@ func TestEgressRangesFileLogsAMissingFile(t *testing.T) {
 	previous, out, flags := slog.Default(), log.Writer(), log.Flags()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(previous); log.SetOutput(out); log.SetFlags(flags) })
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "")
 	listener := acceptAndClose(t)
 	path := filepath.Join(t.TempDir(), "egress")
 	now := time.Now()
 	fileRangesByPath.Store(path, &fileRanges{path: path, now: func() time.Time { return now }})
 	t.Cleanup(func() { fileRangesByPath.Delete(path) })
-	t.Setenv("AGENT_VAULT_EGRESS_RANGES", "")
-	t.Setenv("AGENT_VAULT_EGRESS_RANGES_FILE", path)
+	t.Setenv("GATEHOUSE_EGRESS_RANGES", "")
+	t.Setenv("GATEHOUSE_EGRESS_RANGES_FILE", path)
 	for range 3 {
 		if conn, err := SafeDialContext(true)(context.Background(), "tcp", listener.Addr().String()); err == nil {
 			_ = conn.Close()
@@ -853,17 +853,17 @@ func TestEgressRangesFileNeverLogsItsEntries(t *testing.T) {
 	}
 }
 
-// The file adds to AGENT_VAULT_EGRESS_RANGES rather than replacing it.
+// The file adds to GATEHOUSE_EGRESS_RANGES rather than replacing it.
 func TestEgressRangesFileAddsToStaticRanges(t *testing.T) {
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "")
 	listener := acceptAndClose(t)
 	path := filepath.Join(t.TempDir(), "egress")
 	t.Cleanup(func() { fileRangesByPath.Delete(path) })
 	if err := os.WriteFile(path, []byte("127.0.0.2\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AGENT_VAULT_EGRESS_RANGES", "127.0.0.1/32")
-	t.Setenv("AGENT_VAULT_EGRESS_RANGES_FILE", path)
+	t.Setenv("GATEHOUSE_EGRESS_RANGES", "127.0.0.1/32")
+	t.Setenv("GATEHOUSE_EGRESS_RANGES_FILE", path)
 	conn, err := SafeDialContext(true)(context.Background(), "tcp", listener.Addr().String())
 	if err != nil {
 		t.Fatalf("address in the static ranges refused once the file is set: %v", err)
@@ -873,12 +873,12 @@ func TestEgressRangesFileAddsToStaticRanges(t *testing.T) {
 
 // Setting only the file confines egress to it.
 func TestEgressRangesFileAloneConfines(t *testing.T) {
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "")
 	listener := acceptAndClose(t)
 	path := filepath.Join(t.TempDir(), "egress")
 	t.Cleanup(func() { fileRangesByPath.Delete(path) })
-	t.Setenv("AGENT_VAULT_EGRESS_RANGES", "")
-	t.Setenv("AGENT_VAULT_EGRESS_RANGES_FILE", path)
+	t.Setenv("GATEHOUSE_EGRESS_RANGES", "")
+	t.Setenv("GATEHOUSE_EGRESS_RANGES_FILE", path)
 	if conn, err := SafeDialContext(true)(context.Background(), "tcp", listener.Addr().String()); err == nil {
 		_ = conn.Close()
 		t.Fatal("dialed before the file was written")
@@ -896,15 +896,15 @@ func TestEgressRangesFileAloneConfines(t *testing.T) {
 
 // The private and metadata blocks run before the egress ranges, so the file never opens a blocked address.
 func TestEgressRangesFileNeverOpensBlockedAddresses(t *testing.T) {
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "")
 	listener := acceptAndClose(t)
 	path := filepath.Join(t.TempDir(), "egress")
 	t.Cleanup(func() { fileRangesByPath.Delete(path) })
 	if err := os.WriteFile(path, []byte("127.0.0.1\n169.254.169.254\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AGENT_VAULT_EGRESS_RANGES", "")
-	t.Setenv("AGENT_VAULT_EGRESS_RANGES_FILE", path)
+	t.Setenv("GATEHOUSE_EGRESS_RANGES", "")
+	t.Setenv("GATEHOUSE_EGRESS_RANGES_FILE", path)
 	for _, tc := range []struct {
 		name         string
 		allowPrivate bool
@@ -1016,13 +1016,13 @@ func TestPrivateHostsAllowOnlyListedNames(t *testing.T) {
 
 // Egress ranges still confine a listed private host, and a private address in the file opens nothing for an unlisted name.
 func TestPrivateHostsStayInsideEgressRanges(t *testing.T) {
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "")
-	t.Setenv("AGENT_VAULT_EGRESS_RANGES_FILE", "")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "")
+	t.Setenv("GATEHOUSE_EGRESS_RANGES_FILE", "")
 	listener := acceptAndClose(t)
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
 	dial := func(hosts, ranges, target string) error {
-		t.Setenv("AGENT_VAULT_PRIVATE_HOSTS", hosts)
-		t.Setenv("AGENT_VAULT_EGRESS_RANGES", ranges)
+		t.Setenv("GATEHOUSE_PRIVATE_HOSTS", hosts)
+		t.Setenv("GATEHOUSE_EGRESS_RANGES", ranges)
 		conn, err := SafeDialContext(false)(context.Background(), "tcp", net.JoinHostPort(target, port))
 		if err == nil {
 			_ = conn.Close()
@@ -1044,8 +1044,8 @@ func TestPrivateHostsStayInsideEgressRanges(t *testing.T) {
 	if err := dial("localhost", "127.0.0.0/8,::1/128", "127.0.0.1"); err == nil {
 		t.Fatal("an address literal dialed because a private host is listed")
 	}
-	t.Setenv("AGENT_VAULT_PRIVATE_HOSTS", "")
-	t.Setenv("AGENT_VAULT_EGRESS_RANGES", "")
+	t.Setenv("GATEHOUSE_PRIVATE_HOSTS", "")
+	t.Setenv("GATEHOUSE_EGRESS_RANGES", "")
 	conn, err := SafeDialContext(true)(context.Background(), "tcp", listener.Addr().String())
 	if err != nil {
 		t.Fatalf("allowPrivate dial refused: %v", err)
@@ -1055,16 +1055,16 @@ func TestPrivateHostsStayInsideEgressRanges(t *testing.T) {
 
 // A private address in the egress file is reachable only by a listed private host's name.
 func TestEgressFilePrivateAddressServesOnlyListedHosts(t *testing.T) {
-	t.Setenv("AGENT_VAULT_NETWORK_ALLOWLIST", "")
-	t.Setenv("AGENT_VAULT_EGRESS_RANGES", "")
+	t.Setenv("GATEHOUSE_NETWORK_ALLOWLIST", "")
+	t.Setenv("GATEHOUSE_EGRESS_RANGES", "")
 	listener := acceptAndClose(t)
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
 	file := filepath.Join(t.TempDir(), "addresses")
 	if err := os.WriteFile(file, []byte("127.0.0.1\n::1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AGENT_VAULT_EGRESS_RANGES_FILE", file)
-	t.Setenv("AGENT_VAULT_PRIVATE_HOSTS", "localhost")
+	t.Setenv("GATEHOUSE_EGRESS_RANGES_FILE", file)
+	t.Setenv("GATEHOUSE_PRIVATE_HOSTS", "localhost")
 	dial := SafeDialContext(false)
 	conn, err := dial(context.Background(), "tcp", net.JoinHostPort("localhost", port))
 	if err != nil {

@@ -140,7 +140,7 @@ func TestAuditTrailStartIsRetried(t *testing.T) {
 	t.Setenv("VAULT_ROLE_ID", "")
 	t.Setenv("VAULT_SECRET_ID", "")
 	t.Setenv("VAULT_JWT_ROLE", "")
-	t.Setenv("AGENT_VAULT_AUDIT_CHAIN", "true")
+	t.Setenv("GATEHOUSE_AUDIT_CHAIN", "true")
 	client, err := hashicorp.NewClient(context.Background(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestAuditTrailStartIsRetried(t *testing.T) {
 		attempts.Add(1)
 		return nil, errors.New("audit HMAC key unavailable: vault sealed")
 	}
-	env := map[string]string{"AGENT_VAULT_AUDIT_REPLICA": "broker-0", "AGENT_VAULT_AUDIT_HMAC_PATH": "audit/hmac", "AGENT_VAULT_AUDIT_TRANSIT_KEY": "audit"}
+	env := map[string]string{"GATEHOUSE_AUDIT_REPLICA": "broker-0", "GATEHOUSE_AUDIT_HMAC_PATH": "audit/hmac", "GATEHOUSE_AUDIT_TRANSIT_KEY": "audit"}
 	_, _, _, _, err = startAuditChain(context.Background(), client, st, func(k string) string { return env[k] }, slog.New(slog.DiscardHandler))
 	if err == nil || attempts.Load() < 2 {
 		t.Fatalf("audit start: err %v after %d attempts, want retries then the error", err, attempts.Load())
@@ -171,7 +171,7 @@ func TestAuditTrailStartIsRetried(t *testing.T) {
 // A missing, refused or malformed audit key stops startup at once, even while the probe wait would retry forever.
 func TestAuditKeyRefusalIsNotRetriedWhileWaitingForVault(t *testing.T) {
 	shortStartupRetry(t, 0)
-	t.Setenv("AGENT_VAULT_AUDIT_CHAIN", "true")
+	t.Setenv("GATEHOUSE_AUDIT_CHAIN", "true")
 	waitingForVault.Store(true)
 	t.Cleanup(func() { waitingForVault.Store(false) })
 	for name, answer := range map[string]func(http.ResponseWriter){
@@ -213,7 +213,7 @@ func TestAuditKeyRefusalIsNotRetriedWhileWaitingForVault(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer st.Close()
-			env := map[string]string{"AGENT_VAULT_AUDIT_REPLICA": "broker-0", "AGENT_VAULT_AUDIT_HMAC_PATH": "audit/hmac", "AGENT_VAULT_AUDIT_TRANSIT_KEY": "audit"}
+			env := map[string]string{"GATEHOUSE_AUDIT_REPLICA": "broker-0", "GATEHOUSE_AUDIT_HMAC_PATH": "audit/hmac", "GATEHOUSE_AUDIT_TRANSIT_KEY": "audit"}
 			done := make(chan error, 1)
 			go func() {
 				_, _, _, _, err := startAuditChain(context.Background(), client, st, func(k string) string { return env[k] }, slog.New(slog.DiscardHandler))
@@ -269,7 +269,7 @@ func TestBrokerCatalogStartsFromTheStoredCopyWhenVaultIsDown(t *testing.T) {
 	if err := st.SaveBrokerCatalog(context.Background(), "gatehouse/catalog", 9, []byte(doc)); err != nil {
 		t.Fatal(err)
 	}
-	env := map[string]string{"AGENT_VAULT_CATALOG_VAULT_PATH": "gatehouse/catalog"}
+	env := map[string]string{"GATEHOUSE_CATALOG_VAULT_PATH": "gatehouse/catalog"}
 	checks := map[string]func() bool{}
 	ready := func(name string, check func() bool) { checks[name] = check }
 	source, err := brokerCatalog(context.Background(), client, st, ready, func(k string) string { return env[k] }, slog.New(slog.DiscardHandler))
@@ -282,7 +282,7 @@ func TestBrokerCatalogStartsFromTheStoredCopyWhenVaultIsDown(t *testing.T) {
 	sharedCatalog.Lock()
 	sharedCatalog.source, sharedCatalog.started = nil, false
 	sharedCatalog.Unlock()
-	env["AGENT_VAULT_CATALOG_VAULT_PATH"] = "gatehouse/never-stored"
+	env["GATEHOUSE_CATALOG_VAULT_PATH"] = "gatehouse/never-stored"
 	source, err = brokerCatalog(context.Background(), client, st, ready, func(k string) string { return env[k] }, slog.New(slog.DiscardHandler))
 	if err != nil || len(source.Current().Entries()) != 0 || checks["catalog"]() {
 		t.Fatalf("empty start: err %v entries %d ready %v", err, len(source.Current().Entries()), checks["catalog"]())

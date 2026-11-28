@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Infisical/agent-vault/internal/envcompat"
 )
 
 // Budget skips a level whose sockets would pass LOADTEST_MAX_SOCKETS (default 2000), counting every end of every connection.
@@ -27,7 +29,7 @@ func Budget(t testing.TB, sessions, socketsPerSession int) {
 // Levels reads LOADTEST_LEVELS, a comma list of concurrent session counts.
 func Levels(t testing.TB) []int {
 	t.Helper()
-	raw := os.Getenv("LOADTEST_LEVELS")
+	raw := envcompat.Getenv("LOADTEST_LEVELS")
 	if raw == "" {
 		raw = "100,500,1000,10000"
 	}
@@ -45,7 +47,7 @@ func Levels(t testing.TB) []int {
 // Int reads a positive integer setting, or def when unset.
 func Int(t testing.TB, name string, def int) int {
 	t.Helper()
-	raw := os.Getenv(name)
+	raw := envcompat.Getenv(name)
 	if raw == "" {
 		return def
 	}
@@ -140,7 +142,7 @@ func Row(fields ...any) {
 // Profile records CPU, mutex and blocking profiles into LOADTEST_PROFILE_DIR until the returned function runs; unset, it does nothing.
 func Profile(t testing.TB, label string) func() {
 	t.Helper()
-	dir := os.Getenv("LOADTEST_PROFILE_DIR")
+	dir := envcompat.Getenv("LOADTEST_PROFILE_DIR")
 	if dir == "" {
 		return func() {}
 	}

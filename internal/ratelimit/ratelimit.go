@@ -1,4 +1,4 @@
-// Package ratelimit is Agent Vault's tiered rate limiter, keyed per tier on the defended principal, with one Registry owning all state.
+// Package ratelimit is Gatehouse's tiered rate limiter, keyed per tier on the defended principal, with one Registry owning all state.
 package ratelimit
 
 import (
@@ -41,7 +41,7 @@ var tierNames = [tierCount]string{
 }
 
 // String returns the stable env-suffix form of a Tier, used for
-// AGENT_VAULT_RATELIMIT_<TIER>_<KNOB> variable names.
+// GATEHOUSE_RATELIMIT_<TIER>_<KNOB> variable names.
 func (t Tier) String() string {
 	if t < 0 || int(t) >= len(tierNames) {
 		return fmt.Sprintf("TIER_%d", int(t))
@@ -109,5 +109,5 @@ func AllowOK(remaining, limit int) Decision {
 }
 
 // ErrLocked is returned by setting mutation when
-// AGENT_VAULT_RATELIMIT_LOCK pins the config.
+// GATEHOUSE_RATELIMIT_LOCK pins the config.
 var ErrLocked = errors.New("rate-limit config is pinned by operator env var")

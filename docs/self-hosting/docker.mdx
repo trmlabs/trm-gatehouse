@@ -1,6 +1,6 @@
 ---
 title: "Docker"
-description: "Run Agent Vault in a Docker container"
+description: "Run Gatehouse in a Docker container"
 ---
 
 For the basic `docker run` command and first-time setup, see [Installation](/installation). This page covers Docker-specific configuration, Compose, and image details.
@@ -13,11 +13,12 @@ make docker
 
 This runs a multi-stage build:
 
-1. **`node:22-alpine`** -- builds the React/Vite frontend
-2. **`golang:1.25-alpine`** -- compiles the Go binary with the embedded frontend
-3. **`alpine:3.21`** -- minimal runtime image
+1. **`node`** -- builds the React/Vite frontend
+2. **`golang`** -- compiles the Go binary with the embedded frontend
+3. **`alpine`** -- supplies only the CA certificate bundle
+4. **`busybox`** -- minimal runtime image (a shell and `wget`, no package manager)
 
-The final image runs as non-root user `agentvault` (UID 65532) and includes a built-in health check at `GET /health`.
+The final image runs as UID:GID `65532:65532` (no named user) and includes a built-in health check at `GET /health`.
 
 ## Build the image
 
@@ -62,7 +63,7 @@ See [transparent proxy setup](/self-hosting/local#transparent-proxy) for install
 </Warning>
 
 <Tip>
-  Agent Vault supports additional configuration for SMTP email notifications, domain restrictions, and more. See [Environment variables](/self-hosting/environment-variables) for the full reference.
+  Gatehouse supports additional configuration for SMTP email notifications, domain restrictions, and more. See [Environment variables](/self-hosting/environment-variables) for the full reference.
 </Tip>
 
 ## Docker Compose
@@ -96,7 +97,7 @@ docker compose up -d
 ```
 
 <Tip>
-  The health check uses `wget` because the minimal Alpine image does not include `curl`. If you swap to a different base image, adjust accordingly.
+  The health check uses `wget` because the minimal busybox image does not include `curl`. If you swap to a different base image, adjust accordingly.
 </Tip>
 
 ## Volume and persistence

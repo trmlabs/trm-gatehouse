@@ -4,13 +4,14 @@ import (
 	"database/sql"
 	"fmt"
 	"math"
-	"os"
 	"strconv"
 	"time"
+
+	"github.com/Infisical/agent-vault/internal/envcompat"
 )
 
 func envInt(key string, fallback int) int {
-	v := os.Getenv(key)
+	v := envcompat.Getenv(key)
 	if v == "" {
 		return fallback
 	}
@@ -22,7 +23,7 @@ func envInt(key string, fallback int) int {
 }
 
 func envDuration(key string, fallback time.Duration) time.Duration {
-	v := os.Getenv(key)
+	v := envcompat.Getenv(key)
 	if v == "" {
 		return fallback
 	}

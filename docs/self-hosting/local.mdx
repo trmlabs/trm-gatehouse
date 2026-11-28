@@ -1,6 +1,6 @@
 ---
 title: "Linux & macOS"
-description: "Install and run Agent Vault on Linux or macOS using the install script"
+description: "Install and run Gatehouse on Linux or macOS using the install script"
 ---
 
 import InstallCommand from "/snippets/install-command.mdx";
@@ -34,9 +34,9 @@ sudo mv agent-vault /usr/local/bin/
 agent-vault server
 ```
 
-On first run, Agent Vault generates a random **data encryption key (DEK)** that encrypts all [credentials](/learn/credentials) at rest with AES-256-GCM. You can optionally set a **master password** to wrap the DEK (leave it empty for passwordless mode). The master password is never stored on disk.
+On first run, Gatehouse generates a random **data encryption key (DEK)** that encrypts all [credentials](/learn/credentials) at rest with AES-256-GCM. You can optionally set a **master password** to wrap the DEK (leave it empty for passwordless mode). The master password is never stored on disk.
 
-For non-interactive or automated environments, set the `AGENT_VAULT_MASTER_PASSWORD` environment variable or pass `--password-stdin` instead. Omit it entirely for passwordless mode. See [environment variables](/self-hosting/environment-variables) for all options.
+For non-interactive or automated environments, set the `GATEHOUSE_MASTER_PASSWORD` environment variable or pass `--password-stdin` instead. Omit it entirely for passwordless mode. See [environment variables](/self-hosting/environment-variables) for all options.
 
 To run in the background:
 
@@ -64,7 +64,7 @@ Any CLI command that needs authentication will walk you through registration and
     ```
   </Tab>
   <Tab title="Web UI">
-    Open [http://localhost:14321/register](http://localhost:14321/register) (or the address you configured with `AGENT_VAULT_ADDR`) and create your account from the browser.
+    Open [http://localhost:14321/register](http://localhost:14321/register) (or the address you configured with `GATEHOUSE_ADDR`) and create your account from the browser.
   </Tab>
 </Tabs>
 
@@ -72,7 +72,7 @@ Subsequent users can self-register via `agent-vault auth register`, the web regi
 
 ## Transparent proxy
 
-Agent Vault exposes a transparent HTTP/HTTPS proxy listener on port `14322` — the canonical ingress agents use. Any standard HTTP client that honors `HTTPS_PROXY`/`HTTP_PROXY` (curl, fetch, requests, axios, the Go stdlib, SDKs, CLIs) transparently routes through the broker. The listener is plain HTTP, handling both CONNECT (for `https://` upstreams) and absolute-form forward-proxy requests (for `http://` upstreams) on the same port.
+Gatehouse exposes a transparent HTTP/HTTPS proxy listener on port `14322` — the canonical ingress agents use. Any standard HTTP client that honors `HTTPS_PROXY`/`HTTP_PROXY` (curl, fetch, requests, axios, the Go stdlib, SDKs, CLIs) transparently routes through the broker. The listener is plain HTTP, handling both CONNECT (for `https://` upstreams) and absolute-form forward-proxy requests (for `http://` upstreams) on the same port.
 
 ```bash
 agent-vault server               # transparent proxy on 14322 (default)

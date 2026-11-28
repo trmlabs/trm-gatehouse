@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Infisical/agent-vault/internal/envcompat"
 	"github.com/Infisical/agent-vault/internal/pidfile"
 	"github.com/Infisical/agent-vault/internal/server"
 )
@@ -23,12 +24,12 @@ func vaultRequired(getenv func(string) string, postgresPort int) bool {
 	if getenv("VAULT_ADDR") == "" {
 		return false
 	}
-	flags := []string{"AGENT_VAULT_CREDENTIAL_PROXY"}
-	settings := []string{"AGENT_VAULT_CATALOG_VAULT_PATH", "AGENT_VAULT_CATALOG_VAULT_PREFIX"}
+	flags := []string{"GATEHOUSE_CREDENTIAL_PROXY"}
+	settings := []string{"GATEHOUSE_CATALOG_VAULT_PATH", "GATEHOUSE_CATALOG_VAULT_PREFIX"}
 	// The database broker uses Vault only when its listener is on.
 	if postgresPort > 0 {
-		flags = append(flags, "AGENT_VAULT_DB_BROKER")
-		settings = append(settings, "AGENT_VAULT_DB_SERVICES", "AGENT_VAULT_DB_SERVICES_FILE")
+		flags = append(flags, "GATEHOUSE_DB_BROKER")
+		settings = append(settings, "GATEHOUSE_DB_SERVICES", "GATEHOUSE_DB_SERVICES_FILE")
 	}
 	for _, name := range flags {
 		if on, _ := strconv.ParseBool(strings.TrimSpace(getenv(name))); on {
@@ -61,7 +62,7 @@ type vaultWait struct {
 
 // startVaultWait answers startup probes on addr while Vault is down; nil when not needed.
 func startVaultWait(addr string, postgresPort int, logger *slog.Logger) *vaultWait {
-	if startupRetry <= 0 || !vaultRequired(os.Getenv, postgresPort) {
+	if startupRetry <= 0 || !vaultRequired(envcompat.Getenv, postgresPort) {
 		return nil
 	}
 	ln, err := net.Listen("tcp", addr)
@@ -70,7 +71,7 @@ func startVaultWait(addr string, postgresPort int, logger *slog.Logger) *vaultWa
 		if ln != nil {
 			_ = ln.Close()
 		}
-		logger.Warn("startup probe listener unavailable; Vault steps give up after AGENT_VAULT_STARTUP_RETRY_SECONDS", slog.String("addr", addr), slog.Any("error", err))
+		logger.Warn("startup probe listener unavailable; Vault steps give up after GATEHOUSE_STARTUP_RETRY_SECONDS", slog.String("addr", addr), slog.Any("error", err))
 		return nil
 	}
 	mux := http.NewServeMux()

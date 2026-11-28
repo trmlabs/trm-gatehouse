@@ -12,13 +12,13 @@ var tokenCmd = &cobra.Command{
 	Long: `Create a temporary vault-scoped session token and print it to stdout.
 
 This is useful when you need a scoped token without wrapping a child process
-via "vault run". The token can be used with AGENT_VAULT_TOKEN and
-AGENT_VAULT_ADDR environment variables.
+via "vault run". The token can be used with GATEHOUSE_TOKEN and
+GATEHOUSE_ADDR environment variables.
 
 Example:
-  export AGENT_VAULT_TOKEN=$(agent-vault vault token)
-  export AGENT_VAULT_ADDR=http://localhost:14321
-  export AGENT_VAULT_VAULT=default`,
+  export GATEHOUSE_TOKEN=$(agent-vault vault token)
+  export GATEHOUSE_ADDR=http://localhost:14321
+  export GATEHOUSE_VAULT=default`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		sess, err := ensureSession()
@@ -43,7 +43,7 @@ Example:
 }
 
 func init() {
-	tokenCmd.Flags().String("address", "", "Agent Vault server address (defaults to session address)")
+	tokenCmd.Flags().String("address", "", "Gatehouse server address (defaults to session address)")
 	tokenCmd.Flags().Int("ttl", 0, "Session TTL in seconds (300–604800; default: server default 24h)")
 
 	vaultCmd.AddCommand(tokenCmd)

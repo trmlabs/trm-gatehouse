@@ -132,7 +132,7 @@ type accessClaims struct {
 	Exp   int64           `json:"exp"`
 }
 
-// EmailClaim (AGENT_VAULT_AUTOMATED_AUTH_EMAIL_CLAIM) names the access token claim holding the user's email; unset, "email".
+// EmailClaim (GATEHOUSE_AUTOMATED_AUTH_EMAIL_CLAIM) names the access token claim holding the user's email; unset, "email".
 var EmailClaim atomic.Value // string
 
 func emailClaim() string {

@@ -3,13 +3,13 @@ title: "Cloud KMS master key"
 description: "Wrap the encryption key with Google Cloud KMS or AWS KMS so there is no master password to hold."
 ---
 
-By default Agent Vault wraps its data encryption key (DEK) under a key derived from a master password. With a cloud key service the wrap is done by a key that never leaves the service, and the broker needs no master password at all. Both services are FIPS-validated, so the wrapping step is covered by an approved module.
+By default Gatehouse wraps its data encryption key (DEK) under a key derived from a master password. With a cloud key service the wrap is done by a key that never leaves the service, and the broker needs no master password at all. Both services are FIPS-validated, so the wrapping step is covered by an approved module.
 
 Only the DEK is wrapped. Credentials and the CA key stay encrypted under the same DEK, so switching to KMS re-encrypts nothing.
 
 ## Choose a key
 
-Set `AGENT_VAULT_MASTER_KEY_KMS` to one of:
+Set `GATEHOUSE_MASTER_KEY_KMS` to one of:
 
 | Service | Value |
 |---------|-------|
@@ -23,7 +23,7 @@ Use a symmetric encryption key. Give Google a crypto key, not a key version: enc
 Credentials come from the platform, so nothing secret goes in the setting:
 
 - **Google Cloud**: Application Default Credentials, so Workload Identity on GKE works.
-- **AWS**: the default credential chain, so an EKS service-account role works. The AWS FIPS endpoint is used whenever the key's region is a `us-gov` region. Set `AGENT_VAULT_KMS_FIPS=true` to force it in any other region.
+- **AWS**: the default credential chain, so an EKS service-account role works. The AWS FIPS endpoint is used whenever the key's region is a `us-gov` region. Set `GATEHOUSE_KMS_FIPS=true` to force it in any other region.
 
 Every wrap is bound to this use and to this vault (additional authenticated data on Google, an encryption context on AWS), so a wrap made for one vault does not unwrap under another. The binding does not limit who can call the key, though: anything that can decrypt with it can try any context. Use one key per vault, and do not share the key with other systems.
 
@@ -42,13 +42,13 @@ KMS is checked only at startup. The broker holds the key in memory after that, s
 
 ## New vault
 
-Set `AGENT_VAULT_MASTER_KEY_KMS` before the first start. The broker creates the DEK, wraps it with KMS, reads it back to check it, and only then saves it. No master password is needed or stored, so an older broker image cannot open a vault created this way.
+Set `GATEHOUSE_MASTER_KEY_KMS` before the first start. The broker creates the DEK, wraps it with KMS, reads it back to check it, and only then saves it. No master password is needed or stored, so an older broker image cannot open a vault created this way.
 
 ## Switch an existing vault
 
-1. Grant the IAM above and set `AGENT_VAULT_MASTER_KEY_KMS` on the broker.
-2. Start the broker once with the current master password (`AGENT_VAULT_MASTER_PASSWORD`, `--password-stdin` or the prompt). It unlocks with the password, wraps the same DEK with KMS, unwraps it again to confirm, and only then saves it. If any step fails it stops with an error and changes nothing.
-3. The password wrap stays as a break-glass, exactly as it was, so rolling back to an older broker image still starts with the password. From now on the broker unlocks with KMS first and logs which path unlocked. It uses the password only when KMS fails, `AGENT_VAULT_KMS_BREAK_GLASS=true`, the password wrap still exists and a password was provided (see below).
+1. Grant the IAM above and set `GATEHOUSE_MASTER_KEY_KMS` on the broker.
+2. Start the broker once with the current master password (`GATEHOUSE_MASTER_PASSWORD`, `--password-stdin` or the prompt). It unlocks with the password, wraps the same DEK with KMS, unwraps it again to confirm, and only then saves it. If any step fails it stops with an error and changes nothing.
+3. The password wrap stays as a break-glass, exactly as it was, so rolling back to an older broker image still starts with the password. From now on the broker unlocks with KMS first and logs which path unlocked. It uses the password only when KMS fails, `GATEHOUSE_KMS_BREAK_GLASS=true`, the password wrap still exists and a password was provided (see below).
 4. Run it this way until you trust the KMS setup, then remove the password.
 
 With several instances on one PostgreSQL database, the first instance to start does the switch-over; the others read the saved wrap.
@@ -57,7 +57,7 @@ A vault in passwordless mode has no password wrap to start from. Run `agent-vaul
 
 ## Remove the password
 
-With the server stopped and `AGENT_VAULT_MASTER_KEY_KMS` set to the vault's key, run:
+With the server stopped and `GATEHOUSE_MASTER_KEY_KMS` set to the vault's key, run:
 
 ```bash
 agent-vault master-key remove-password-wrap
@@ -69,9 +69,9 @@ After this, losing access to the KMS key means losing the vault, so keep the key
 
 ## If KMS fails
 
-When `AGENT_VAULT_MASTER_KEY_KMS` is set, every KMS failure stops the start: a wrong key, a different key name, a permission error, an unreachable service, and a key that unwraps something that is not this vault. Nothing is changed.
+When `GATEHOUSE_MASTER_KEY_KMS` is set, every KMS failure stops the start: a wrong key, a different key name, a permission error, an unreachable service, and a key that unwraps something that is not this vault. Nothing is changed.
 
-The one exception is an explicit `AGENT_VAULT_KMS_BREAK_GLASS=true`. Then, if the password wrap still exists and the master password is provided, the broker unlocks with the password and logs an error with the KMS failure. Leave it unset in normal operation. It must be `true` or `false`; anything else stops the start.
+The one exception is an explicit `GATEHOUSE_KMS_BREAK_GLASS=true`. Then, if the password wrap still exists and the master password is provided, the broker unlocks with the password and logs an error with the KMS failure. Leave it unset in normal operation. It must be `true` or `false`; anything else stops the start.
 
 | State | Result |
 |-------|--------|
@@ -80,13 +80,13 @@ The one exception is an explicit `AGENT_VAULT_KMS_BREAK_GLASS=true`. Then, if th
 | KMS fails, break-glass on, no password provided | Refuses to start |
 | Password wrap removed | Refuses to start with the KMS error |
 
-The broker records every unlock that went through the break-glass password, whether KMS failed or `AGENT_VAULT_MASTER_KEY_KMS` was not set. `remove-password-wrap` refuses until a start has unlocked with KMS again, so the password is never removed while KMS may be broken.
+The broker records every unlock that went through the break-glass password, whether KMS failed or `GATEHOUSE_MASTER_KEY_KMS` was not set. `remove-password-wrap` refuses until a start has unlocked with KMS again, so the password is never removed while KMS may be broken.
 
 ## If KMS is not configured
 
-A vault wrapped by KMS that starts without `AGENT_VAULT_MASTER_KEY_KMS` refuses to start, so a lost setting is never mistaken for a normal start. The message names both settings. With no password wrap the message names `AGENT_VAULT_MASTER_KEY_KMS` only, because there is nothing to fall back on.
+A vault wrapped by KMS that starts without `GATEHOUSE_MASTER_KEY_KMS` refuses to start, so a lost setting is never mistaken for a normal start. The message names both settings. With no password wrap the message names `GATEHOUSE_MASTER_KEY_KMS` only, because there is nothing to fall back on.
 
-With `AGENT_VAULT_KMS_BREAK_GLASS=true`, the password wrap still present and the master password provided, the broker unlocks with the password, logs an error, and records the unlock the same way as a KMS failure fallback, so `remove-password-wrap` refuses until a start has unlocked with KMS again.
+With `GATEHOUSE_KMS_BREAK_GLASS=true`, the password wrap still present and the master password provided, the broker unlocks with the password, logs an error, and records the unlock the same way as a KMS failure fallback, so `remove-password-wrap` refuses until a start has unlocked with KMS again.
 
 ## Old plaintext key
 

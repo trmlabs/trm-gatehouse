@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Infisical/agent-vault/internal/envcompat"
 	"github.com/Infisical/agent-vault/internal/httpcatalog"
 	"github.com/Infisical/agent-vault/internal/imagerule"
 )
@@ -25,7 +26,7 @@ schema, exact hosts with no wildcards or IP addresses, unique routes, methods,
 key locations and pool grants. --allowed-host-suffix holds every host inside
 the domains the broker's network policy allows, and --require-pools requires
 a pools section that every grant refers to. --image-registry (default
-AGENT_VAULT_IMAGE_REGISTRY) is the registry every harness imagePrefix must lie
+GATEHOUSE_IMAGE_REGISTRY) is the registry every harness imagePrefix must lie
 under. Run it in CI before Terraform
 writes the catalog to Vault.`,
 	Args: cobra.ExactArgs(1),
@@ -86,7 +87,7 @@ func init() {
 	brokerCatalogValidateCmd.Flags().StringSlice("allowed-host-suffix", nil, "domain every host must be in (repeatable), such as .example.com")
 	brokerCatalogValidateCmd.Flags().Bool("require-pools", false, "require a pools section that every grant refers to")
 	brokerCatalogValidateCmd.Flags().String("environment", "", "environment every database role must be named for, such as staging")
-	brokerCatalogValidateCmd.Flags().String("image-registry", os.Getenv(imagerule.RegistryEnv), "registry host and path every harness imagePrefix must lie under, such as us-docker.pkg.dev/example-project/")
+	brokerCatalogValidateCmd.Flags().String("image-registry", envcompat.Getenv(imagerule.RegistryEnv), "registry host and path every harness imagePrefix must lie under, such as us-docker.pkg.dev/example-project/")
 	brokerCatalogCmd.AddCommand(brokerCatalogValidateCmd)
 	rootCmd.AddCommand(brokerCatalogCmd)
 }

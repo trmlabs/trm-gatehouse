@@ -58,7 +58,7 @@ func newActivityBroker(t *testing.T) *activityBroker {
 	b.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodConnect && b.refuseHosts.Load():
-			http.Error(w, "Agent Vault: host not in the catalog", http.StatusForbidden)
+			http.Error(w, "Gatehouse: host not in the catalog", http.StatusForbidden)
 		case r.Method == http.MethodConnect:
 			c, buf, e := w.(http.Hijacker).Hijack()
 			if e != nil {

@@ -215,7 +215,7 @@ func EncryptSecrets(secs []Secret, dek []byte) ([]store.EncryptedKV, error) {
 			return nil, errors.New("infisical returned an empty secret key")
 		}
 		if !broker.CredentialKeyPattern.MatchString(sec.Key) {
-			return nil, fmt.Errorf("%w: %q (Agent Vault requires UPPER_SNAKE_CASE; rename the secret upstream)", ErrInvalidKey, sec.Key)
+			return nil, fmt.Errorf("%w: %q (Gatehouse requires UPPER_SNAKE_CASE; rename the secret upstream)", ErrInvalidKey, sec.Key)
 		}
 		ct, nonce, err := crypto.Encrypt([]byte(sec.Value), dek)
 		if err != nil {

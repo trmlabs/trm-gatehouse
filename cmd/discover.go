@@ -14,8 +14,8 @@ var discoverCmd = &cobra.Command{
 	Long: `Show the services and credentials available in the current vault.
 
 Requires a vault-scoped session token or long-lived agent token (e.g. via
-agent-vault vault run or AGENT_VAULT_TOKEN + AGENT_VAULT_ADDR environment
-variables). In agent mode (AGENT_VAULT_TOKEN set), AGENT_VAULT_VAULT (or
+agent-vault vault run or GATEHOUSE_TOKEN + GATEHOUSE_ADDR environment
+variables). In agent mode (GATEHOUSE_TOKEN set), GATEHOUSE_VAULT (or
 --vault) is required — there is no project-file or interactive-picker fallback.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {

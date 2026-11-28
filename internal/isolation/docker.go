@@ -114,7 +114,7 @@ func BuildRunArgs(cfg Config) ([]string, error) {
 		args = append(args, "-e", kv)
 	}
 	if cfg.NoFirewall {
-		args = append(args, "-e", "AGENT_VAULT_NO_FIREWALL=1")
+		args = append(args, "-e", "GATEHOUSE_NO_FIREWALL=1", "-e", "AGENT_VAULT_NO_FIREWALL=1")
 	}
 	// HOST_UID/HOST_GID remap the claude user so bind-mounted state is writable on the host.
 	if cfg.HostUID > 0 {

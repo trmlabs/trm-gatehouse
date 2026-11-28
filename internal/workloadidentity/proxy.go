@@ -138,7 +138,7 @@ func (p *ProxyBinding) validate(ceiling int64) error {
 			continue
 		}
 		if !imagerule.ValidPrefix(pp.ImagePrefix) {
-			return errors.New("proxy profile image prefix must be a repository or tenant path under AGENT_VAULT_IMAGE_REGISTRY")
+			return errors.New("proxy profile image prefix must be a repository or tenant path under GATEHOUSE_IMAGE_REGISTRY")
 		}
 		for _, other := range p.Profiles[:i] {
 			if other.ImagePrefix != "" && imagerule.Overlap(other.ImagePrefix, pp.ImagePrefix) {

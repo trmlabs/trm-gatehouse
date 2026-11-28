@@ -21,6 +21,7 @@ import (
 
 	"github.com/Infisical/agent-vault/internal/brokercore"
 	"github.com/Infisical/agent-vault/internal/crypto"
+	"github.com/Infisical/agent-vault/internal/envcompat"
 	"github.com/Infisical/agent-vault/internal/hashicorp"
 	"github.com/Infisical/agent-vault/internal/infisical"
 	"github.com/Infisical/agent-vault/internal/mitm"
@@ -61,7 +62,7 @@ type agentVaultJSON struct {
 	VaultRole string `json:"vault_role"`
 }
 
-// Server is the Agent Vault HTTP server.
+// Server is the Gatehouse HTTP server.
 type Server struct {
 	httpServer    *http.Server
 	store         Store
@@ -1192,7 +1193,7 @@ func (s *Server) Start() error {
 			defer func() { _ = tlsLn.Close() }()
 			merged := newMergedListener(pgLn)
 			pgLn = merged
-			fmt.Printf("Agent Vault PostgreSQL TLS listener on %s\n", tlsLn.Addr())
+			fmt.Printf("Gatehouse PostgreSQL TLS listener on %s\n", tlsLn.Addr())
 			go func() { _ = servePostgresTLS(tlsLn, merged, s.pgTLS.config(), s.logger) }()
 		}
 	} else if s.pgTLS != nil {
@@ -1234,7 +1235,7 @@ func (s *Server) Start() error {
 			defer func() { _ = certServer.Close() }()
 			go func() { _ = certServer.Serve(certLn) }()
 		}
-		fmt.Printf("Agent Vault cross-cluster listener on %s (proxy-attested only)\n", crossLn.Addr())
+		fmt.Printf("Gatehouse cross-cluster listener on %s (proxy-attested only)\n", crossLn.Addr())
 		go func() {
 			if err := serveCrossCluster(crossLn, httpMerged, pgMerged, certLn, s.crossClusterLimits.withDefaults(), s.logger); !errors.Is(err, net.ErrClosed) {
 				errCh <- err
@@ -1252,7 +1253,7 @@ func (s *Server) Start() error {
 		defer func() { _ = staticLn.Close() }()
 		httpMerged := newMergedListener(strictMITMLn)
 		strictMITMLn = httpMerged
-		fmt.Printf("Agent Vault static-token listener on %s (static-token only)\n", staticLn.Addr())
+		fmt.Printf("Gatehouse static-token listener on %s (static-token only)\n", staticLn.Addr())
 		go func() {
 			if err := serveStaticToken(staticLn, httpMerged, s.logger); !errors.Is(err, net.ErrClosed) {
 				errCh <- err
@@ -1270,7 +1271,7 @@ func (s *Server) Start() error {
 		defer func() { _ = serviceLn.Close() }()
 		httpMerged := newMergedListener(strictMITMLn)
 		strictMITMLn = httpMerged
-		fmt.Printf("Agent Vault service-token listener on %s (service-token only)\n", serviceLn.Addr())
+		fmt.Printf("Gatehouse service-token listener on %s (service-token only)\n", serviceLn.Addr())
 		go func() {
 			if err := serveServiceToken(serviceLn, httpMerged, s.logger); !errors.Is(err, net.ErrClosed) {
 				errCh <- err
@@ -1288,7 +1289,7 @@ func (s *Server) Start() error {
 		defer func() { _ = signedLn.Close() }()
 		httpMerged := newMergedListener(strictMITMLn)
 		strictMITMLn = httpMerged
-		fmt.Printf("Agent Vault signed-token listener on %s (signed-token only)\n", signedLn.Addr())
+		fmt.Printf("Gatehouse signed-token listener on %s (signed-token only)\n", signedLn.Addr())
 		go func() {
 			if err := serveSignedToken(signedLn, httpMerged, s.logger); !errors.Is(err, net.ErrClosed) {
 				errCh <- err
@@ -1357,7 +1358,7 @@ func (s *Server) Start() error {
 	}
 	released = true
 	go func() {
-		fmt.Printf("Agent Vault server listening on %s\n", s.baseURL)
+		fmt.Printf("Gatehouse server listening on %s\n", s.baseURL)
 		if !s.initialized.Load() {
 			fmt.Printf("Run `agent-vault auth register` or visit %s to create the owner account\n", s.baseURL)
 		}
@@ -1379,7 +1380,7 @@ func (s *Server) Start() error {
 				fmt.Fprintf(os.Stderr, "warning: transparent proxy unavailable: %v\n", err)
 				return
 			}
-			fmt.Printf("Agent Vault transparent proxy listening on %s\n", s.mitm.Addr())
+			fmt.Printf("Gatehouse transparent proxy listening on %s\n", s.mitm.Addr())
 			if err := s.mitm.Serve(l); err != nil && err != http.ErrServerClosed {
 				if s.credentialProxy {
 					errCh <- fmt.Errorf("credential proxy stopped: %w", err)
@@ -1392,7 +1393,7 @@ func (s *Server) Start() error {
 
 	if s.pgBroker != nil {
 		go func() {
-			fmt.Printf("Agent Vault postgres broker listening on %s\n", pgLn.Addr())
+			fmt.Printf("Gatehouse postgres broker listening on %s\n", pgLn.Addr())
 			if err := s.pgBroker.Serve(pgLn); err != nil && !errors.Is(err, net.ErrClosed) {
 				errCh <- fmt.Errorf("postgres broker stopped: %w", err)
 			}
@@ -1541,16 +1542,16 @@ const (
 	userSessionIdleTTL     = 30 * 24 * time.Hour
 )
 
-// trustedProxyCIDRs holds parsed CIDR ranges from AGENT_VAULT_TRUSTED_PROXIES.
+// trustedProxyCIDRs holds parsed CIDR ranges from GATEHOUSE_TRUSTED_PROXIES.
 // When non-empty, X-Forwarded-For is only trusted if RemoteAddr matches one of these.
 var trustedProxyCIDRs []net.IPNet
 
 func init() {
-	trustedProxyCIDRs = netguard.ParseCIDRList(os.Getenv("AGENT_VAULT_TRUSTED_PROXIES"), "AGENT_VAULT_TRUSTED_PROXIES")
+	trustedProxyCIDRs = netguard.ParseCIDRList(envcompat.Getenv("GATEHOUSE_TRUSTED_PROXIES"), "GATEHOUSE_TRUSTED_PROXIES")
 }
 
 // ipKeyer returns a ratelimit.Keyer that keys on the request's client IP
-// (honoring AGENT_VAULT_TRUSTED_PROXIES via clientIP).
+// (honoring GATEHOUSE_TRUSTED_PROXIES via clientIP).
 func (s *Server) ipKeyer() ratelimit.Keyer {
 	return ratelimit.IPKey(clientIP)
 }

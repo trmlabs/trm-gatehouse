@@ -1,17 +1,17 @@
 # PostgreSQL credential broker: end-to-end demo
 
-Agent Vault's PostgreSQL broker lets an agent connect to a database carrying
-**only its Agent Vault token**. Agent Vault mints a
+Gatehouse's PostgreSQL broker lets an agent connect to a database carrying
+**only its Gatehouse token**. Gatehouse mints a
 short-lived, dynamic credential from **HashiCorp Vault's database secrets
 engine**, authenticates to the real database over SCRAM-SHA-256 on the agent's
 behalf, and relays the session. Every connection uses a distinct, least-privilege
 role whose lease the broker attempts to revoke when the connection ends.
 
 ```
-  agent (psql / libpq)            Agent Vault                 HashiCorp Vault
+  agent (psql / libpq)            Gatehouse                 HashiCorp Vault
   ───────────────────             ───────────                 ───────────────
   connect, password =                 │                             │
-    <Agent Vault token> ───────────►  │  validate token (vault      │
+    <Gatehouse token> ───────────►  │  validate token (vault      │
                                        │   scope), resolve service   │
                                        │                             │
                                        │  GET database/creds/<role> ►│  CREATE ROLE
@@ -37,7 +37,7 @@ From the repository root, with Docker running:
 bash examples/postgres-broker/demo.sh
 ```
 
-Docker is the only host dependency. The example builds Agent Vault from this
+Docker is the only host dependency. The example builds Gatehouse from this
 checkout and starts real PostgreSQL 16 and HashiCorp Vault 1.19.4 in one disposable
 container. Image downloads and the Go build need network access; the running
 container has external networking disabled, no published ports, and no host
@@ -45,7 +45,7 @@ mounts. It creates synthetic records, a local owner and a dedicated agent.
 If your environment sets `SSL_CERT_FILE` (for example, a corporate proxy's
 CA bundle), the launcher supplies that bundle to the build; certificate
 verification remains enabled. The bundle is not copied into the runtime image.
-Your local Agent Vault configuration is untouched. Exit or Ctrl+C removes the
+Your local Gatehouse configuration is untouched. Exit or Ctrl+C removes the
 container, its volumes and the per-run image tag; Docker build caches remain.
 
 The example verifies the complete CLI-to-database path:
@@ -68,12 +68,12 @@ load and PostgreSQL-backed store behavior.
 
 ## Supported identity flow
 
-Use a dedicated agent identity with a grant to the intended Agent Vault vault:
+Use a dedicated agent identity with a grant to the intended Gatehouse vault:
 
 ```bash
 # Run as an authenticated owner. The token is captured rather than printed.
-AGENT_VAULT_TOKEN=$(agent-vault agent create database-agent --vault demo:proxy --token-only)
-export AGENT_VAULT_TOKEN
+GATEHOUSE_TOKEN=$(agent-vault agent create database-agent --vault demo:proxy --token-only)
+export GATEHOUSE_TOKEN
 ```
 
 The PostgreSQL broker does **not** support the `agent-vault vault token` scoped-session path for
@@ -90,7 +90,7 @@ broker resolves them live, so there is no restart:
 
 ```bash
 # Enable the broker with no databases configured:
-AGENT_VAULT_DB_BROKER=1 agent-vault server --postgres-port 14323   # VAULT_ADDR set
+GATEHOUSE_DB_BROKER=1 agent-vault server --postgres-port 14323   # VAULT_ADDR set
 
 # Add/update requires an instance owner; list requires membership and remove permits a vault admin:
 agent-vault vault database add --vault demo --name analytics \
@@ -99,11 +99,11 @@ agent-vault vault database list --vault demo
 agent-vault vault database remove analytics --vault demo
 ```
 
-An agent then connects with libpq using its Agent Vault token as the password,
+An agent then connects with libpq using its Gatehouse token as the password,
 **selecting the database by name**:
 
 ```bash
-PGPASSWORD="$AGENT_VAULT_TOKEN" psql "host=127.0.0.1 port=14323 dbname=analytics user=agent"
+PGPASSWORD="$GATEHOUSE_TOKEN" psql "host=127.0.0.1 port=14323 dbname=analytics user=agent"
 ```
 
 The same operations are available over the API at
@@ -111,18 +111,18 @@ The same operations are available over the API at
 vault's databases appear in `/discover` (names and upstream host only — never the
 Vault mount, role, or any credential).
 
-> `AGENT_VAULT_DB_SERVICES` (a vault-name-keyed JSON map) still works as an
+> `GATEHOUSE_DB_SERVICES` (a vault-name-keyed JSON map) still works as an
 > optional startup **bootstrap seed** for vaults that already exist (for example
 > the built-in `default` vault, or any vault from a prior run). Seeding is
 > insert-if-absent, so it never clobbers a database edited at runtime.
 
 > An upstream database on a private network also requires
-> `AGENT_VAULT_ALLOW_PRIVATE_RANGES=true` or an `AGENT_VAULT_NETWORK_ALLOWLIST`
+> `GATEHOUSE_ALLOW_PRIVATE_RANGES=true` or an `GATEHOUSE_NETWORK_ALLOWLIST`
 > entry, the same egress guard the HTTP proxy uses.
 
 ## Security boundary and deployment
 
-The frontend exchanges a reusable Agent Vault token in a PostgreSQL password
+The frontend exchanges a reusable Gatehouse token in a PostgreSQL password
 message. It therefore **only binds loopback**; enabling it with a non-loopback
 `--host` fails. Use a local client or an authenticated encrypted tunnel for remote
 clients. Frontend TLS is not implemented. Query cancellation is brokered with a fresh,
@@ -206,7 +206,7 @@ the Vault role remain the source of SQL authorization.
 Run `bash examples/postgres-broker/verify.sh` from the repository. It requires
 Go, PostgreSQL server/client binaries, Vault and OpenSSL on PATH, and a non-root
 user. It creates and removes disposable databases and a Vault dev server. It
-never changes your Agent Vault home. `AV_VERIFY_PG_PORT` and
+never changes your Gatehouse home. `AV_VERIFY_PG_PORT` and
 `AV_VERIFY_VAULT_PORT` override its default ports 55439 and 18349.
 
 The script runs the real SCRAM, dynamic-role/revocation, churn, saturation,

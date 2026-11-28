@@ -31,8 +31,8 @@ func TestStartupProvisionsPoolBindings(t *testing.T) {
 		os.WriteFile(identity, policy, 0o600) != nil {
 		t.Fatal("writing fixtures")
 	}
-	t.Setenv("AGENT_VAULT_WORKLOAD_IDENTITY_FILE", identity)
-	t.Setenv("AGENT_VAULT_CREDENTIAL_PROXY", "")
+	t.Setenv("GATEHOUSE_WORKLOAD_IDENTITY_FILE", identity)
+	t.Setenv("GATEHOUSE_CREDENTIAL_PROXY", "")
 	t.Setenv("VAULT_ADDR", "")
 	logger := slog.New(slog.DiscardHandler)
 	s := server.New("127.0.0.1:0", db, make([]byte, 32), nil, false, "", logger)

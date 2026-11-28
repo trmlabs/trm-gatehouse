@@ -1,9 +1,9 @@
 ---
 title: "Security"
-description: "How Agent Vault protects credentials at rest, in transit, and across the network."
+description: "How Gatehouse protects credentials at rest, in transit, and across the network."
 ---
 
-Agent Vault is designed around a single principle: **Agent Vault never reveals vault-stored credentials to agents**. Credentials are encrypted at rest, decrypted only in memory at proxy time, and injected into outbound requests server-side. No credential value stored in the vault is ever returned in an API response or written to a log.
+Gatehouse is designed around a single principle: **Gatehouse never reveals vault-stored credentials to agents**. Credentials are encrypted at rest, decrypted only in memory at proxy time, and injected into outbound requests server-side. No credential value stored in the vault is ever returned in an API response or written to a log.
 
 This page covers the cryptographic primitives, token model, network protections, and operational safeguards that make this possible.
 
@@ -20,7 +20,7 @@ This page covers the cryptographic primitives, token model, network protections,
 
 All [credentials](/learn/credentials) stored in a [vault](/learn/vaults) are encrypted using **AES-256-GCM**, an authenticated encryption scheme that provides both confidentiality and tamper detection.
 
-Agent Vault uses a **KEK/DEK key-wrapping architecture**:
+Gatehouse uses a **KEK/DEK key-wrapping architecture**:
 
 1. A random 256-bit **DEK** (Data Encryption Key) is generated on first boot. This key encrypts all credentials and the CA private key.
 2. If a **master password** is set, PBKDF2-HMAC-SHA256 (NIST SP 800-132) derives a **KEK** (Key Encryption Key) that wraps the DEK. The KEK is never stored — it is derived in memory, used to unwrap the DEK, then wiped.
@@ -30,9 +30,9 @@ Agent Vault uses a **KEK/DEK key-wrapping architecture**:
 | --------- | ----- |
 | Data encryption | AES-256-GCM |
 | Key wrapping | AES-256-GCM |
-| KDF (for KEK) | PBKDF2-HMAC-SHA256 when `AGENT_VAULT_KDF_UPGRADE=true`, otherwise Argon2id |
-| Iterations | 600,000 by default, set with `AGENT_VAULT_PBKDF2_ITERATIONS` (600,000 to 10,000,000) |
-| Used when | `AGENT_VAULT_KDF_UPGRADE=true`; otherwise new records are Argon2id (see below) |
+| KDF (for KEK) | PBKDF2-HMAC-SHA256 when `GATEHOUSE_KDF_UPGRADE=true`, otherwise Argon2id |
+| Iterations | 600,000 by default, set with `GATEHOUSE_PBKDF2_ITERATIONS` (600,000 to 10,000,000) |
+| Used when | `GATEHOUSE_KDF_UPGRADE=true`; otherwise new records are Argon2id (see below) |
 | DEK length | 256 bits (random, `crypto/rand`) |
 | KEK length | 256 bits (PBKDF2 output) |
 | Salt length | 128 bits (random per setup) |
@@ -43,20 +43,20 @@ Each encryption operation uses a fresh random nonce generated from `crypto/rand`
 
 <Note>
   The master password is **never stored on disk**. If set via the
-  `AGENT_VAULT_MASTER_PASSWORD` environment variable, Agent Vault unsets it from the process
+  `GATEHOUSE_MASTER_PASSWORD` environment variable, Gatehouse unsets it from the process
   immediately after reading. The KEK derived from the password is wiped from
   memory after unwrapping the DEK.
 </Note>
 
 ## Cloud KMS wrapping
 
-With `AGENT_VAULT_MASTER_KEY_KMS` set, a Google Cloud KMS or AWS KMS key wraps the DEK in place of a password-derived KEK, so no master password has to be held. A password-only vault is switched over on the next start: the DEK is wrapped, unwrapped again to verify it, and then saved, with the password wrap kept as break-glass until `agent-vault master-key remove-password-wrap`. Credentials are not re-encrypted. See [Cloud KMS master key](/self-hosting/kms).
+With `GATEHOUSE_MASTER_KEY_KMS` set, a Google Cloud KMS or AWS KMS key wraps the DEK in place of a password-derived KEK, so no master password has to be held. A password-only vault is switched over on the next start: the DEK is wrapped, unwrapped again to verify it, and then saved, with the password wrap kept as break-glass until `agent-vault master-key remove-password-wrap`. Credentials are not re-encrypted. See [Cloud KMS master key](/self-hosting/kms).
 
 ## Password hashing
 
-With `AGENT_VAULT_KDF_UPGRADE=true`, user passwords are hashed with **PBKDF2-HMAC-SHA256** using the same parameters as master key derivation; by default they are still hashed with Argon2id. Each user gets an independent random salt. Password verification uses constant-time comparison (`crypto/subtle.ConstantTimeCompare`) to prevent timing attacks.
+With `GATEHOUSE_KDF_UPGRADE=true`, user passwords are hashed with **PBKDF2-HMAC-SHA256** using the same parameters as master key derivation; by default they are still hashed with Argon2id. Each user gets an independent random salt. Password verification uses constant-time comparison (`crypto/subtle.ConstantTimeCompare`) to prevent timing attacks.
 
-The algorithm and its parameters are stored per user and on the master key record, so Agent Vault can change them without invalidating existing accounts. Both algorithms are always read and verified. Which one is written is set by `AGENT_VAULT_KDF_UPGRADE`, off by default in this release so an older image can still read every record:
+The algorithm and its parameters are stored per user and on the master key record, so Gatehouse can change them without invalidating existing accounts. Both algorithms are always read and verified. Which one is written is set by `GATEHOUSE_KDF_UPGRADE`, off by default in this release so an older image can still read every record:
 
 - **Off (default):** new and changed passwords are written as Argon2id, and nothing is upgraded.
 - **On:** new and changed passwords are written as PBKDF2. An Argon2id user hash is replaced on that user's next successful login, and an Argon2id-wrapped master key is re-wrapped on the next successful unlock. Each upgrade is skipped if the record changed in the meantime.
@@ -65,7 +65,7 @@ GovCloud and any fresh install should turn it on from day one. A later release w
 
 ## FIPS 140-3 mode
 
-Agent Vault builds with `GOFIPS140=v1.0.0`, which links the frozen Go Cryptographic Module v1.0.0 that went through FIPS 140-3 validation. PBKDF2 is the approved password KDF; Argon2id is not approved. Setting `GODEBUG=fips140=only` at runtime makes the Go standard library refuse unapproved algorithms. It does not cover Argon2id, which comes from `golang.org/x/crypto`, so a FIPS deployment must run with `AGENT_VAULT_KDF_UPGRADE=true`. Every start logs whether FIPS 140-3 mode is on, and `AGENT_VAULT_REQUIRE_FIPS=true` refuses to start unless it is on and the upgrade setting is `true`.
+Gatehouse builds with `GOFIPS140=v1.0.0`, which links the frozen Go Cryptographic Module v1.0.0 that went through FIPS 140-3 validation. PBKDF2 is the approved password KDF; Argon2id is not approved. Setting `GODEBUG=fips140=only` at runtime makes the Go standard library refuse unapproved algorithms. It does not cover Argon2id, which comes from `golang.org/x/crypto`, so a FIPS deployment must run with `GATEHOUSE_KDF_UPGRADE=true`. Every start logs whether FIPS 140-3 mode is on, and `GATEHOUSE_REQUIRE_FIPS=true` refuses to start unless it is on and the upgrade setting is `true`.
 
 Changing a password (`agent-vault account change-password` or `POST /v1/auth/change-password`) invalidates all existing sessions and issues a fresh token.
 
@@ -73,7 +73,7 @@ User sessions are **long-lived but idle-expired**. A login is good for up to a y
 
 ## Token model
 
-All tokens are generated from `crypto/rand` (256 bits of entropy) and hashed before storage. The raw token is returned to the caller exactly once; Agent Vault only stores the hash.
+All tokens are generated from `crypto/rand` (256 bits of entropy) and hashed before storage. The raw token is returned to the caller exactly once; Gatehouse only stores the hash.
 
 | Token | Prefix | Storage hash | TTL | Notes |
 | ----- | ------ | ------------ | --- | ----- |
@@ -91,11 +91,11 @@ The local `internal/actionref` acceptance handler demonstrates fixed read operat
 
 ## Network security
 
-Agent Vault includes a network guard that validates every outbound proxy connection at the IP level, preventing agents from using the proxy to reach internal infrastructure.
+Gatehouse includes a network guard that validates every outbound proxy connection at the IP level, preventing agents from using the proxy to reach internal infrastructure.
 
 ### Policy
 
-Outbound proxy connections are validated against the resolved IP. By default, every RFC-1918, loopback, link-local, IPv6 ULA, and CGN range is blocked, plus cloud metadata endpoints. Set `AGENT_VAULT_ALLOW_PRIVATE_RANGES=true` for local/trusted deployments where the proxy needs to reach internal services on private IPs. To keep the block on but punch narrow holes for known internal services, set `AGENT_VAULT_NETWORK_ALLOWLIST=10.20.0.0/16,192.168.1.1` (CIDRs or bare IPs, comma-separated). Cloud metadata endpoints stay blocked regardless.
+Outbound proxy connections are validated against the resolved IP. By default, every RFC-1918, loopback, link-local, IPv6 ULA, and CGN range is blocked, plus cloud metadata endpoints. Set `GATEHOUSE_ALLOW_PRIVATE_RANGES=true` for local/trusted deployments where the proxy needs to reach internal services on private IPs. To keep the block on but punch narrow holes for known internal services, set `GATEHOUSE_NETWORK_ALLOWLIST=10.20.0.0/16,192.168.1.1` (CIDRs or bare IPs, comma-separated). Cloud metadata endpoints stay blocked regardless.
 
 ### Always blocked
 
@@ -104,7 +104,7 @@ Cloud provider metadata endpoints are blocked unconditionally — including when
 - `169.254.169.254/32` (AWS, GCP, Azure instance metadata)
 - `fd00:ec2::254/128` (AWS IMDSv2 IPv6)
 
-### Blocked when `AGENT_VAULT_ALLOW_PRIVATE_RANGES=false`
+### Blocked when `GATEHOUSE_ALLOW_PRIVATE_RANGES=false`
 
 RFC-1918 and other reserved ranges are additionally blocked under the default policy, unless explicitly allowlisted:
 
@@ -117,7 +117,7 @@ RFC-1918 and other reserved ranges are additionally blocked under the default po
 
 ### DNS rebinding protection
 
-Agent Vault checks the exact IP of every outbound connection attempt against the block list, right before connecting. If a hostname resolves to several addresses, blocked ones are skipped and never contacted. Because the check runs on the address actually being dialed, DNS rebinding (a hostname resolving to a safe IP during validation but an internal one at connection time) can't bypass it.
+Gatehouse checks the exact IP of every outbound connection attempt against the block list, right before connecting. If a hostname resolves to several addresses, blocked ones are skipped and never contacted. Because the check runs on the address actually being dialed, DNS rebinding (a hostname resolving to a safe IP during validation but an internal one at connection time) can't bypass it.
 
 ## Transport security
 
@@ -126,21 +126,21 @@ All proxied requests are forwarded over **HTTPS**. The agent's session token nev
 Other client request headers — vendor headers like `anthropic-version`, conditional request headers, tracing IDs — flow through to the upstream unchanged. The broker only takes over the headers it is responsible for injecting (the auth slot for the configured auth type) plus hop-by-hop and broker-scoped headers; see [Header forwarding](/learn/services#header-forwarding) for the precise rules.
 
 This means:
-- Agents authenticate to Agent Vault with a token that grants no direct access to credentials.
+- Agents authenticate to Gatehouse with a token that grants no direct access to credentials.
 - The agent's token never reaches the target service.
 - Credential values only exist in the outbound request headers, never in the agent's address space.
 
 ### Transparent proxy transport
 
-The MITM listener that backs `HTTPS_PROXY` and `HTTP_PROXY` is a plain HTTP forward proxy. The `Proxy-Authorization` header carrying the session token travels in cleartext between agent and broker. Deploy Agent Vault on a trusted or private network (localhost, VPN, private subnet). CONNECT tunnels to upstream HTTPS destinations are end-to-end encrypted inside the proxy connection.
+The MITM listener that backs `HTTPS_PROXY` and `HTTP_PROXY` is a plain HTTP forward proxy. The `Proxy-Authorization` header carrying the session token travels in cleartext between agent and broker. Deploy Gatehouse on a trusted or private network (localhost, VPN, private subnet). CONNECT tunnels to upstream HTTPS destinations are end-to-end encrypted inside the proxy connection.
 
 - **Root CA private key** is encrypted at rest with the DEK (same key that wraps credentials). See [Encryption at rest](#encryption-at-rest).
-- **DNS rebinding protection** and **[netguard](#network-security)** — every outbound connection is resolved and validated against the IP blocklist before Agent Vault dials the upstream.
+- **DNS rebinding protection** and **[netguard](#network-security)** — every outbound connection is resolved and validated against the IP blocklist before Gatehouse dials the upstream.
 - **Rate limiting** is enforced per `(actor, vault)` budget.
 
 ## Access control
 
-Agent Vault enforces access at two independent layers. For full details, see [Permissions](/learn/permissions).
+Gatehouse enforces access at two independent layers. For full details, see [Permissions](/learn/permissions).
 
 - **Instance roles** (`owner`, `member`, `no-access`) control who can manage users, vaults, and server settings. Both users and agents have instance-level roles. Owners can see and join any vault, but must explicitly join to access vault contents. The `no-access` role grants zero instance-scoped capabilities and is used for actors whose only authority is a per-vault grant.
 - **Vault roles** (`admin`, `member`, `proxy`) control who can approve [proposals](/learn/proposals), manage agents, and use the proxy within a specific [vault](/learn/vaults).
@@ -152,7 +152,7 @@ Agent Vault enforces access at two independent layers. For full details, see [Pe
 
 ### Request rate limiting
 
-Agent Vault enforces a tiered, in-memory rate limiter on every HTTP ingress. Each tier is keyed on the principal appropriate for that endpoint, so one noisy client cannot drown out another:
+Gatehouse enforces a tiered, in-memory rate limiter on every HTTP ingress. Each tier is keyed on the principal appropriate for that endpoint, so one noisy client cannot drown out another:
 
 | Tier | Keyed on | Covers |
 | ---- | -------- | ------ |
@@ -163,7 +163,7 @@ Agent Vault enforces a tiered, in-memory rate limiter on every HTTP ingress. Eac
 
 Requests that exceed a tier return `429 Too Many Requests` with a `Retry-After` header so clients can back off.
 
-Operators pick a profile via `AGENT_VAULT_RATELIMIT_PROFILE` (`default`, `strict`, `loose`, `off`) or tune individual tiers in **Manage Instance → Settings → Rate Limiting**. The default proxy tier is sized for normal agent fan-out while anonymous auth remains tighter. Setting `AGENT_VAULT_RATELIMIT_LOCK=true` pins limits to env vars and makes the UI read-only, which is recommended on PaaS deployments. See [environment variables](/self-hosting/environment-variables) for the full knob list.
+Operators pick a profile via `GATEHOUSE_RATELIMIT_PROFILE` (`default`, `strict`, `loose`, `off`) or tune individual tiers in **Manage Instance → Settings → Rate Limiting**. The default proxy tier is sized for normal agent fan-out while anonymous auth remains tighter. Setting `GATEHOUSE_RATELIMIT_LOCK=true` pins limits to env vars and makes the UI read-only, which is recommended on PaaS deployments. See [environment variables](/self-hosting/environment-variables) for the full knob list.
 
 ### Resource caps
 
@@ -191,7 +191,7 @@ Hard caps prevent unbounded growth in vault state:
 - **Parameterized queries**: Same prepared-statement approach as SQLite, preventing SQL injection.
 - **Foreign key cascades**: Same cascade behavior as SQLite.
 - **TLS**: Use `?sslmode=require` or `?sslmode=verify-full` in your connection URL for encrypted connections to the database.
-- **Access controls**: The database user should have access only to the Agent Vault database. Credentials are encrypted at rest by the DEK regardless of database-level access, but limiting access reduces attack surface.
+- **Access controls**: The database user should have access only to the Gatehouse database. Credentials are encrypted at rest by the DEK regardless of database-level access, but limiting access reduces attack surface.
 - **Advisory locks**: Service-config writes use `pg_advisory_lock` to prevent concurrent conflicting updates across instances.
 
 ## Sensitive data handling

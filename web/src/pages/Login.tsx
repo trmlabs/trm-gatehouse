@@ -134,7 +134,7 @@ function LoginForm({
         Log In
       </h2>
       <p className="text-text-muted text-[15px] mb-8">
-        Access your team's Agent Vault instance.
+        Access your team's Gatehouse instance.
       </p>
 
       <DomainNotice className="mb-6" />

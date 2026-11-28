@@ -17,9 +17,9 @@ import (
 
 const (
 	// EnvAddr is the listen address for the metrics endpoint; unset leaves it off.
-	EnvAddr = "AGENT_VAULT_METRICS_ADDR"
+	EnvAddr = "GATEHOUSE_METRICS_ADDR"
 	// EnvAllowRemote lets the listener bind a non-loopback address.
-	EnvAllowRemote = "AGENT_VAULT_METRICS_ALLOW_REMOTE"
+	EnvAllowRemote = "GATEHOUSE_METRICS_ALLOW_REMOTE"
 
 	maxPlatforms = 16
 	maxSystems   = 64

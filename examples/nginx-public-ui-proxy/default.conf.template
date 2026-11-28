@@ -1,5 +1,5 @@
 upstream agent_vault {
-    server ${AGENT_VAULT_UPSTREAM};
+    server ${GATEHOUSE_UPSTREAM};
     keepalive 16;
 }
 
@@ -7,7 +7,7 @@ server {
     listen ${PORT};
     server_name _;
 
-    # Local liveness probe; Agent Vault's own /health forwards through normally.
+    # Local liveness probe; Gatehouse's own /health forwards through normally.
     location = /healthz {
         access_log off;
         default_type text/plain;

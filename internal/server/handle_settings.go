@@ -45,7 +45,7 @@ func (s *Server) handleEmailTest(w http.ResponseWriter, r *http.Request) {
 
 	if err := s.notifier.SendHTMLMail(
 		[]string{to},
-		"Agent Vault \u2014 Test Email",
+		"Gatehouse \u2014 Test Email",
 		testEmailHTML,
 	); err != nil {
 		jsonError(w, http.StatusBadGateway, fmt.Sprintf("Failed to send test email: %v", err))

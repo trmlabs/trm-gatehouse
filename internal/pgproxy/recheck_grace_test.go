@@ -155,7 +155,7 @@ func TestParseRecheckGrace(t *testing.T) {
 }
 
 func TestRecheckGraceReadsTheEnvironmentOnlyWhenUnset(t *testing.T) {
-	t.Setenv("AGENT_VAULT_DB_RECHECK_GRACE_SECONDS", "45")
+	t.Setenv("GATEHOUSE_DB_RECHECK_GRACE_SECONDS", "45")
 	if got := New("", Options{}).opts.AuthorizationGrace; got != 45*time.Second {
 		t.Fatalf("env grace %s, want 45s", got)
 	}
@@ -189,7 +189,7 @@ func TestRecheckGraceBelowOneMissedCheckSurvivesOneStalledCheck(t *testing.T) {
 }
 
 func TestNegativeGraceIsOffEvenWithTheEnvironmentSet(t *testing.T) {
-	t.Setenv("AGENT_VAULT_DB_RECHECK_GRACE_SECONDS", "45")
+	t.Setenv("GATEHOUSE_DB_RECHECK_GRACE_SECONDS", "45")
 	if got := New("", Options{AuthorizationGrace: -1}).opts.AuthorizationGrace; got != 0 {
 		t.Fatalf("grace %s, want off", got)
 	}

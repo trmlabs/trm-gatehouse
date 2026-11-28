@@ -50,12 +50,12 @@ src/
   agent.ts
 ```
 
-## Agent Vault Wiring
+## Gatehouse Wiring
 
-Outgoing HTTP(S) requests should go through Agent Vault, which swaps placeholder tokens for real credentials. The Dockerfile and `slack.ts` handle two important details:
+Outgoing HTTP(S) requests should go through Gatehouse, which swaps placeholder tokens for real credentials. The Dockerfile and `slack.ts` handle two important details:
 
 1. `@slack/web-api` ignores proxy env vars because it hardcodes `proxy: false` on its axios client. `src/slack.ts` passes an explicit `HttpsProxyAgent` via `clientOptions.agent`.
-2. Slack tokens must stay in Authorization headers behind Agent Vault. Do not pass per-call Slack `token` arguments, because those become form-body parameters the proxy cannot rewrite.
+2. Slack tokens must stay in Authorization headers behind Gatehouse. Do not pass per-call Slack `token` arguments, because those become form-body parameters the proxy cannot rewrite.
 3. The Claude Agent SDK can pick the wrong native binary on glibc Linux. The Dockerfile pins `CLAUDE_CODE_EXECUTABLE` to the glibc binary, and `run-agent.ts` reads that env var.
 
 Do not remove `agent-vault run` from the Docker command for hosted deployments.

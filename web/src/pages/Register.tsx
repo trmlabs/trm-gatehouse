@@ -124,7 +124,7 @@ function InstallCLI({ isAuthenticated }: { isAuthenticated: boolean }) {
       </div>
       <h2 className="text-2xl font-semibold text-text mb-2">Install the CLI</h2>
       <p className="text-text-muted text-[15px] mb-6">
-        Run this command to install the Agent Vault CLI on your machine
+        Run this command to install the Gatehouse CLI on your machine
       </p>
 
       <CommandBlock command={INSTALL_COMMAND} />
@@ -307,7 +307,7 @@ function RegisterForm({ isFirstUser, onStepChange }: { isFirstUser: boolean; onS
         <p className="text-text-muted text-[15px] mb-8">
           {emailSent
             ? <>We sent a 6-digit code to <strong className="text-text">{email}</strong>. Enter it below to activate your account.</>
-            : <>Ask your Agent Vault instance owner for the 6-digit verification code, then enter it below to activate your account.</>
+            : <>Ask your Gatehouse instance owner for the 6-digit verification code, then enter it below to activate your account.</>
           }
         </p>
 
@@ -368,8 +368,8 @@ function RegisterForm({ isFirstUser, onStepChange }: { isFirstUser: boolean; onS
       </h2>
       <p className="text-text-muted text-[15px] mb-8">
         {isFirstUser
-          ? "Set up the first account to initialize your Agent Vault instance."
-          : "Sign up for an account to access your team's Agent Vault instance."}
+          ? "Set up the first account to initialize your Gatehouse instance."
+          : "Sign up for an account to access your team's Gatehouse instance."}
       </p>
 
       {!isFirstUser && <DomainNotice className="mb-6" />}

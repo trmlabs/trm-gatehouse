@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Infisical/agent-vault/internal/envcompat"
 )
 
 // maxDatabaseURLFile bounds DATABASE_URL_FILE; a connection URL is far shorter.
@@ -15,7 +17,7 @@ const maxDatabaseURLFile = 4096
 // databaseURL returns the shared store's URL from DATABASE_URL or the file DATABASE_URL_FILE names;
 // setting both is refused. The value is never logged. An empty result means local SQLite.
 func databaseURL() (string, error) {
-	inline, path := os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_URL_FILE")
+	inline, path := envcompat.Getenv("DATABASE_URL"), envcompat.Getenv("DATABASE_URL_FILE")
 	switch {
 	case path == "":
 		return inline, nil
@@ -56,7 +58,7 @@ func databaseURLWithChange() (string, func() bool, error) {
 
 // databaseURLReload re-reads the file after a refused login so a rotated password needs no restart.
 func databaseURLReload() func() (string, error) {
-	if os.Getenv("DATABASE_URL_FILE") == "" {
+	if envcompat.Getenv("DATABASE_URL_FILE") == "" {
 		return nil
 	}
 	return databaseURL
@@ -64,7 +66,7 @@ func databaseURLReload() func() (string, error) {
 
 // databaseURLChanged reports, per call, whether the URL file changed since the last call. It stats the resolved target, because a Secret mount swaps a symlink.
 func databaseURLChanged() func() bool {
-	path := os.Getenv("DATABASE_URL_FILE")
+	path := envcompat.Getenv("DATABASE_URL_FILE")
 	if path == "" {
 		return nil
 	}
@@ -103,5 +105,5 @@ func urlFileStamp(path string) fileStamp {
 
 // sharedStoreConfigured reports whether either variable names a shared store, without reading the file.
 func sharedStoreConfigured() bool {
-	return os.Getenv("DATABASE_URL") != "" || os.Getenv("DATABASE_URL_FILE") != ""
+	return envcompat.Getenv("DATABASE_URL") != "" || envcompat.Getenv("DATABASE_URL_FILE") != ""
 }

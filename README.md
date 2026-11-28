@@ -248,6 +248,7 @@ Start with the [developer guide](docs/gatehouse/developer-guide.md), then the
 | [Browser sign-in](docs/gatehouse/browser-session.md) | Web apps signed in as a service account |
 | [People sign-in](docs/gatehouse/person-sign-in.md) | Web app sign-in through an OpenID Connect provider, and turning local passwords off |
 | [Signed audit](docs/gatehouse/signed-audit.md) | The audit chain, checkpoints and verification |
+| [Acceptance kit](docs/gatehouse/acceptance-kit.md) | One command that checks a deployment from inside a worker |
 | [Task relay](examples/credential-proxy/task-relay/README.md) | Sandboxes that hold no identity token |
 | [Workload identity](examples/credential-proxy/kubernetes/README.md) | Kubernetes identity setup and fixtures |
 | [Running a fleet](docs/gatehouse/broker-fleet.md) and [database recovery](docs/gatehouse/database-recovery.md) | Several replicas, and recovery of interrupted database logins |

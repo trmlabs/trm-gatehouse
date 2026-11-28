@@ -14,7 +14,7 @@ Each vault contains:
 
 <Tip>
   Note that a **default** vault is created automatically for the first user of
-  Agent Vault (called the instance [`owner`](/learn/permissions#instance-roles)).
+  Gatehouse (called the instance [`owner`](/learn/permissions#instance-roles)).
 </Tip>
 
 ## Create a vault
@@ -24,7 +24,7 @@ agent-vault vault create my-vault
 agent-vault vault list
 ```
 
-Vault names must be **unique** across the Agent Vault instance and use **slug format**: lowercase letters, numbers, and hyphens only.
+Vault names must be **unique** across the Gatehouse instance and use **slug format**: lowercase letters, numbers, and hyphens only.
 
 ## Bind a project to a vault
 
@@ -36,11 +36,11 @@ agent-vault vault init
 
 This file is meant to be committed to version control. When present, all team members and agents running in that directory will automatically target the bound vault without needing `--vault` flags or per-user context.
 
-Vault resolution priority: `--vault` flag > `AGENT_VAULT_VAULT` env var > `agent-vault.json` > user context > `"default"`.
+Vault resolution priority: `--vault` flag > `GATEHOUSE_VAULT` env var > `agent-vault.json` > user context > `"default"`.
 
 ## Add an agent to a vault
 
-For any agent that lives outside `vault run` (cloud-hosted, CI pipelines, always-on assistants), create a named agent and supply its token via `AGENT_VAULT_TOKEN`.
+For any agent that lives outside `vault run` (cloud-hosted, CI pipelines, always-on assistants), create a named agent and supply its token via `GATEHOUSE_TOKEN`.
 
 <Steps>
   <Step title="Create the agent">
@@ -51,7 +51,7 @@ For any agent that lives outside `vault run` (cloud-hosted, CI pipelines, always
     vault access (format: `name:role`).
   </Step>
   <Step title="Supply the token to the agent's runtime">
-    Set `AGENT_VAULT_TOKEN` and `AGENT_VAULT_ADDR` wherever the agent runs (env vars,
+    Set `GATEHOUSE_TOKEN` and `GATEHOUSE_ADDR` wherever the agent runs (env vars,
     secrets store, container config).
   </Step>
 </Steps>

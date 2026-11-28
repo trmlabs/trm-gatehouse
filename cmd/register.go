@@ -18,7 +18,7 @@ import (
 var registerCmd = &cobra.Command{
 	Use:   "register",
 	Short: "Create an account on a running server",
-	Long:  "Self-signup for an Agent Vault account. The first user to register becomes the instance owner.",
+	Long:  "Self-signup for a Gatehouse account. The first user to register becomes the instance owner.",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		address, _ := cmd.Flags().GetString("address")
@@ -92,7 +92,7 @@ var registerCmd = &cobra.Command{
 		} else if result.EmailSent {
 			fmt.Fprintf(cmd.OutOrStdout(), "%s Account created. Check your email for a verification code.\n", successText("✓"))
 		} else {
-			fmt.Fprintf(cmd.OutOrStdout(), "%s Account created. Ask your Agent Vault instance owner for the verification code.\n", successText("✓"))
+			fmt.Fprintf(cmd.OutOrStdout(), "%s Account created. Ask your Gatehouse instance owner for the verification code.\n", successText("✓"))
 		}
 
 		// Prompt for verification code.
@@ -158,7 +158,7 @@ var registerCmd = &cobra.Command{
 }
 
 func init() {
-	registerCmd.Flags().String("address", DefaultAddress, "address of the running Agent Vault server")
+	registerCmd.Flags().String("address", DefaultAddress, "address of the running Gatehouse server")
 	registerCmd.Flags().String("email", "", "email address")
 	registerCmd.Flags().Bool("password-stdin", false, "read password from stdin")
 }

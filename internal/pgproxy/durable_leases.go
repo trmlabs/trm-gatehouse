@@ -204,7 +204,7 @@ func claimOwner(ctx context.Context, journal CleanupJournal, owner string, opts 
 		}
 		if time.Now().After(deadline) {
 			opts.Logger.Error("pgproxy: replica name held by another live broker; refusing to start", slog.String("replica", opts.Replica))
-			return time.Time{}, fmt.Errorf("%w: replica %q (each broker needs its own AGENT_VAULT_REPLICA)", store.ErrReplicaNameInUse, opts.Replica)
+			return time.Time{}, fmt.Errorf("%w: replica %q (each broker needs its own GATEHOUSE_REPLICA)", store.ErrReplicaNameInUse, opts.Replica)
 		}
 		select {
 		case <-ctx.Done():

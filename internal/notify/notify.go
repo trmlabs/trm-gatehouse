@@ -1,4 +1,4 @@
-// Package notify provides SMTP email notification support for Agent Vault.
+// Package notify provides SMTP email notification support for Gatehouse.
 package notify
 
 import (
@@ -7,10 +7,11 @@ import (
 	"net"
 	"net/mail"
 	"net/smtp"
-	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Infisical/agent-vault/internal/envcompat"
 )
 
 // SMTPConfig holds the SMTP server configuration loaded from environment variables.
@@ -20,37 +21,37 @@ type SMTPConfig struct {
 	Username      string
 	Password      string
 	From          string
-	FromName      string // Display name for From header (default "Agent Vault")
+	FromName      string // Display name for From header (default "Gatehouse")
 	TLSMode       string // "opportunistic" (default), "required", "none"
 	TLSSkipVerify bool   // Skip TLS certificate verification
 }
 
-// LoadSMTPConfig reads SMTP configuration from AGENT_VAULT_SMTP_* environment variables.
-// Returns nil if AGENT_VAULT_SMTP_HOST is not set (SMTP disabled).
+// LoadSMTPConfig reads SMTP configuration from GATEHOUSE_SMTP_* environment variables.
+// Returns nil if GATEHOUSE_SMTP_HOST is not set (SMTP disabled).
 func LoadSMTPConfig() *SMTPConfig {
-	host := os.Getenv("AGENT_VAULT_SMTP_HOST")
+	host := envcompat.Getenv("GATEHOUSE_SMTP_HOST")
 	if host == "" {
 		return nil
 	}
 
 	port := 587
-	if p := os.Getenv("AGENT_VAULT_SMTP_PORT"); p != "" {
+	if p := envcompat.Getenv("GATEHOUSE_SMTP_PORT"); p != "" {
 		if v, err := strconv.Atoi(p); err == nil && v > 0 {
 			port = v
 		}
 	}
 
-	from := os.Getenv("AGENT_VAULT_SMTP_FROM")
+	from := envcompat.Getenv("GATEHOUSE_SMTP_FROM")
 	if from == "" {
 		return nil
 	}
 
-	fromName := os.Getenv("AGENT_VAULT_SMTP_FROM_NAME")
+	fromName := envcompat.Getenv("GATEHOUSE_SMTP_FROM_NAME")
 	if fromName == "" {
-		fromName = "Agent Vault"
+		fromName = "Gatehouse"
 	}
 
-	tlsMode := strings.ToLower(os.Getenv("AGENT_VAULT_SMTP_TLS_MODE"))
+	tlsMode := strings.ToLower(envcompat.Getenv("GATEHOUSE_SMTP_TLS_MODE"))
 	switch tlsMode {
 	case "opportunistic", "required", "none":
 		// valid
@@ -58,14 +59,14 @@ func LoadSMTPConfig() *SMTPConfig {
 		tlsMode = "opportunistic"
 	}
 
-	tlsSkipVerify := os.Getenv("AGENT_VAULT_SMTP_TLS_SKIP_VERIFY")
+	tlsSkipVerify := envcompat.Getenv("GATEHOUSE_SMTP_TLS_SKIP_VERIFY")
 	skipVerify := tlsSkipVerify == "true" || tlsSkipVerify == "1"
 
 	return &SMTPConfig{
 		Host:          host,
 		Port:          port,
-		Username:      os.Getenv("AGENT_VAULT_SMTP_USERNAME"),
-		Password:      os.Getenv("AGENT_VAULT_SMTP_PASSWORD"),
+		Username:      envcompat.Getenv("GATEHOUSE_SMTP_USERNAME"),
+		Password:      envcompat.Getenv("GATEHOUSE_SMTP_PASSWORD"),
 		From:          from,
 		FromName:      fromName,
 		TLSMode:       tlsMode,

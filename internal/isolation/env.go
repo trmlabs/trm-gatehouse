@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/url"
 	"strconv"
+
+	"github.com/Infisical/agent-vault/internal/envcompat"
 )
 
 const (
@@ -72,10 +74,10 @@ func BuildContainerEnv(token, vault string, httpPort, mitmPort int) []string {
 		Vault:  vault,
 		CAPath: ContainerCAPath,
 	})
+	env = append(env, envcompat.Entries("GATEHOUSE_TOKEN", token)...)
+	env = append(env, envcompat.Entries("GATEHOUSE_ADDR", fmt.Sprintf("http://%s:%d", ContainerProxyHost, httpPort))...)
+	env = append(env, envcompat.Entries("GATEHOUSE_VAULT", vault)...)
 	return append(env,
-		"AGENT_VAULT_TOKEN="+token,
-		"AGENT_VAULT_ADDR="+fmt.Sprintf("http://%s:%d", ContainerProxyHost, httpPort),
-		"AGENT_VAULT_VAULT="+vault,
 		fmt.Sprintf("VAULT_HTTP_PORT=%d", httpPort),
 		fmt.Sprintf("VAULT_MITM_PORT=%d", mitmPort),
 	)

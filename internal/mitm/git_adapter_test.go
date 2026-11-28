@@ -47,6 +47,7 @@ type gitFixture struct {
 	gitCalls                           []string          // METHOD repo:service seen with a valid token
 	receivePacks                       int               // POSTs to git-receive-pack that reached GitHub at all
 	decoys                             *decoy.Source     // empty until a test plants decoys
+	vendor                             http.Handler      // when set, serves /api/public paths in place of the git backend
 }
 
 func runGit(t *testing.T, dir string, env []string, args ...string) (string, error) {
@@ -117,6 +118,13 @@ func newGitFixtureCatalog(t *testing.T, catalogFor func(port int) string, config
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(map[string]any{"token": token, "expires_at": time.Now().Add(time.Hour).Format(time.RFC3339),
 				"permissions": body.Permissions, "repositories": []map[string]string{{"full_name": "example-org/" + body.Repositories[0]}}})
+			return
+		}
+		f.mu.Lock()
+		vendor := f.vendor
+		f.mu.Unlock()
+		if vendor != nil && strings.HasPrefix(r.URL.Path, "/api/public") {
+			vendor.ServeHTTP(w, r)
 			return
 		}
 		user, token, ok := r.BasicAuth()

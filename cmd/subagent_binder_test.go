@@ -25,7 +25,7 @@ func TestSessionBinderServesSubagentsWithARegistryAndPods(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	t.Setenv("AGENT_VAULT_SUBAGENT_WAIT_SECONDS", "45")
+	t.Setenv("GATEHOUSE_SUBAGENT_WAIT_SECONDS", "45")
 	sub, ok := sessionBinder(st, noPods{}).(*authorize.Subagents)
 	if !ok || sub.Registry == nil || sub.Pods == nil || sub.Binder == nil || sub.Wait != 45*time.Second {
 		t.Fatalf("binder %+v", sub)
@@ -39,7 +39,7 @@ func TestSessionBinderServesSubagentsWithARegistryAndPods(t *testing.T) {
 	if sessionBinder(struct{}{}, noPods{}) != nil {
 		t.Fatal("a store without pins became a binder")
 	}
-	t.Setenv("AGENT_VAULT_SUBAGENT_WAIT_SECONDS", "")
+	t.Setenv("GATEHOUSE_SUBAGENT_WAIT_SECONDS", "")
 	if sub := sessionBinder(st, noPods{}).(*authorize.Subagents); sub.Wait != 0 {
 		t.Fatalf("unset wait %v, want the default (0)", sub.Wait)
 	}

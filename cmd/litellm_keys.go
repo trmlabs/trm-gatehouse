@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Infisical/agent-vault/internal/envcompat"
 	"github.com/Infisical/agent-vault/internal/hashicorp"
 	"github.com/Infisical/agent-vault/internal/litellmkeys"
 )
@@ -37,7 +38,7 @@ It reads the team's admin key from Vault and never prints a key.`,
 		if err != nil {
 			return err
 		}
-		logical, done, err := hashicorp.LoginOnce(cmd.Context(), os.Getenv)
+		logical, done, err := hashicorp.LoginOnce(cmd.Context(), envcompat.Getenv)
 		if err != nil {
 			return err
 		}

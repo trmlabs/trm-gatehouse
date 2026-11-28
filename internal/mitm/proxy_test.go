@@ -91,7 +91,7 @@ func (f *fakeCredProvider) Inject(_ context.Context, _, targetHost string, targe
 func setupProxy(t *testing.T, sr brokercore.SessionResolver, cp brokercore.CredentialProvider, optMutators ...func(*Options)) (proxyURL *url.URL, clientRoots *x509.CertPool, p *Proxy) {
 	t.Helper()
 
-	t.Setenv("AGENT_VAULT_ALLOW_PRIVATE_RANGES", "true")
+	t.Setenv("GATEHOUSE_ALLOW_PRIVATE_RANGES", "true")
 
 	masterKey := make([]byte, 32)
 	if _, err := rand.Read(masterKey); err != nil {
@@ -428,8 +428,8 @@ func TestMITMWebSocketInjectsCredentialsAndPipesFrames(t *testing.T) {
 }
 
 func TestMITMWebSocketXAITTSIntegration(t *testing.T) {
-	if os.Getenv("AGENT_VAULT_XAI_INTEGRATION") != "1" {
-		t.Skip("set AGENT_VAULT_XAI_INTEGRATION=1 to run")
+	if os.Getenv("GATEHOUSE_XAI_INTEGRATION") != "1" {
+		t.Skip("set GATEHOUSE_XAI_INTEGRATION=1 to run")
 	}
 	xaiKey := os.Getenv("XAI_API_KEY")
 	if xaiKey == "" {
@@ -481,7 +481,7 @@ func TestMITMWebSocketXAITTSIntegration(t *testing.T) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if err := writeWebSocketTextFrame(tlsConn, `{"type":"text.delta","delta":"Agent Vault websocket test."}`, true); err != nil {
+	if err := writeWebSocketTextFrame(tlsConn, `{"type":"text.delta","delta":"Gatehouse websocket test."}`, true); err != nil {
 		t.Fatalf("write text.delta: %v", err)
 	}
 	if err := writeWebSocketTextFrame(tlsConn, `{"type":"text.done"}`, true); err != nil {
@@ -518,8 +518,8 @@ func TestMITMWebSocketXAITTSIntegration(t *testing.T) {
 }
 
 func TestMITMWebSocketOpenAIRealtimeIntegration(t *testing.T) {
-	if os.Getenv("AGENT_VAULT_OPENAI_INTEGRATION") != "1" {
-		t.Skip("set AGENT_VAULT_OPENAI_INTEGRATION=1 to run")
+	if os.Getenv("GATEHOUSE_OPENAI_INTEGRATION") != "1" {
+		t.Skip("set GATEHOUSE_OPENAI_INTEGRATION=1 to run")
 	}
 	openAIKey := os.Getenv("OPENAI_API_KEY")
 	if openAIKey == "" {

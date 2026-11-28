@@ -23,18 +23,19 @@ const handshakeTimeout = 10 * time.Second
 const maxConnections = 32
 
 type relay struct {
-	config        FixedConfig
-	pair          *pairVerifier
-	audit         *relayAudit
-	ctx           context.Context
-	cancel        context.CancelFunc
-	slots         chan struct{}
-	wg            sync.WaitGroup
-	cancelMu      sync.Mutex
-	cancellations map[string]*cancelTarget
-	workMu        sync.Mutex
-	stopping      bool
-	foreignPeer   atomic.Bool // set once a non-paired address has connected
+	config         FixedConfig
+	pair           *pairVerifier
+	audit          *relayAudit
+	ctx            context.Context
+	cancel         context.CancelFunc
+	slots          chan struct{}
+	wg             sync.WaitGroup
+	cancelMu       sync.Mutex
+	cancellations  map[string]*cancelTarget
+	workMu         sync.Mutex
+	stopping       bool
+	fileWaitLogged atomic.Bool
+	foreignPeer    atomic.Bool // set once a non-paired address has connected
 	// pgTLS, with a broker-issued certificate, answers SSLRequest; listeners are then plain TCP and refuse plaintext.
 	pgTLS     *tls.Config
 	log       *slog.Logger

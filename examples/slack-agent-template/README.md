@@ -1,6 +1,6 @@
-# Agent Vault Slack Agent Template
+# Gatehouse Slack Agent Template
 
-A TypeScript starter for building custom Slack agents that run behind Gatehouse. It gives you a working Slack Socket Mode bot, a Claude Agent SDK runtime, MCP-style tool registration, Docker deployment, and Agent Vault credential brokering defaults.
+A TypeScript starter for building custom Slack agents that run behind Gatehouse. It gives you a working Slack Socket Mode bot, a Claude Agent SDK runtime, MCP-style tool registration, Docker deployment, and Gatehouse credential brokering defaults.
 
 Use this repo when you want to fork a working Slack agent and replace the persona plus tools with your own workflow.
 
@@ -13,7 +13,7 @@ Use this repo when you want to fork a working Slack agent and replace the person
 - Two starter tools: `echo` and a constrained read-only HTTP API example.
 - Optional Slack email allowlist via `AGENT_ALLOWLIST`.
 - Dockerfile that launches the app through `agent-vault run`.
-- Agent Vault-safe credential pattern: app code uses real API URLs and placeholder secrets; Agent Vault injects real credentials at the proxy boundary.
+- Gatehouse-safe credential pattern: app code uses real API URLs and placeholder secrets; Gatehouse injects real credentials at the proxy boundary.
 
 ## Quickstart
 
@@ -24,7 +24,7 @@ npm install
 cp .env.example .env
 ```
 
-If you are reading this outside the Agent Vault repository, copy the full `examples/slack-agent-template` directory into a new repo for your agent.
+If you are reading this outside the Gatehouse repository, copy the full `examples/slack-agent-template` directory into a new repo for your agent.
 
 Edit `.env`:
 
@@ -37,7 +37,7 @@ SLACK_APP_TOKEN=__slack_app_token__
 EXAMPLE_API_BASE_URL=https://api.example.com
 ```
 
-For local development without Agent Vault, use real local credentials in `.env`. For shared, hosted, or production environments, use placeholders and store the real values in Agent Vault.
+For local development without Gatehouse, use real local credentials in `.env`. For shared, hosted, or production environments, use placeholders and store the real values in Gatehouse.
 
 Run the CLI harness:
 
@@ -112,7 +112,7 @@ src/tools/example-api.ts
 - build URLs from a configured base URL rather than accepting arbitrary hosts
 - call the real upstream URL with `fetch`
 - omit raw credentials from code and tool inputs
-- let Agent Vault inject credentials at the proxy boundary
+- let Gatehouse inject credentials at the proxy boundary
 - test with mocked network calls
 
 This template intentionally does not ship GitHub, Linear, Notion, or write-action tools. Different agents need different access. Fork the template, delete the examples you do not need, and add the smallest tools that fit your agent's job.
@@ -123,16 +123,16 @@ When adding a real integration:
 2. Add one or more narrow tools that call that client.
 3. Register the tools in `src/agent.ts`.
 4. Add only the env vars the integration needs to `.env.example`.
-5. Add the real credential and service rule in Agent Vault.
+5. Add the real credential and service rule in Gatehouse.
 
-Agent Vault works below the SDK/tool layer. Your tool should call the normal upstream API URL and omit real credentials or use placeholder credentials.
+Gatehouse works below the SDK/tool layer. Your tool should call the normal upstream API URL and omit real credentials or use placeholder credentials.
 
 ## Build On It With An Agent
 
 This template is meant to be easy to extend with a coding agent. A good handoff is specific about the service, access level, and tests:
 
 ```text
-Add read-only tools for <service>. Use Agent Vault for credentials.
+Add read-only tools for <service>. Use Gatehouse for credentials.
 Keep tools narrow and typed. Add mocked tests.
 Update .env.example and docs/agent-vault.md.
 Do not add write actions unless explicitly requested.
@@ -146,21 +146,21 @@ Return the draft and required confirmation phrase.
 Do not call mutation endpoints until a user explicitly says "<confirmation phrase>".
 ```
 
-## Agent Vault Deployment
+## Gatehouse Deployment
 
-Agent Vault is a credential proxy and vault. The agent process should not receive real production secrets. Instead:
+Gatehouse is a credential proxy and vault. The agent process should not receive real production secrets. Instead:
 
-1. Store the real credential in Agent Vault.
-2. Configure an Agent Vault service for the upstream host, for example `api.anthropic.com` or `slack.com/api/*`.
+1. Store the real credential in Gatehouse.
+2. Configure a Gatehouse service for the upstream host, for example `api.anthropic.com` or `slack.com/api/*`.
 3. Set this app's env var to a placeholder such as `__anthropic_api_key__`.
 4. Run the app through `agent-vault run`.
 
 Required hosted env vars:
 
 ```text
-AGENT_VAULT_ADDR=http://<agent-vault-host>:14321
-AGENT_VAULT_TOKEN=<agent-token>
-AGENT_VAULT_VAULT=<vault-name>
+GATEHOUSE_ADDR=http://<agent-vault-host>:14321
+GATEHOUSE_TOKEN=<agent-token>
+GATEHOUSE_VAULT=<vault-name>
 ANTHROPIC_API_KEY=__anthropic_api_key__
 SLACK_BOT_TOKEN=__slack_bot_token__
 SLACK_APP_TOKEN=__slack_app_token__
@@ -168,7 +168,7 @@ PORT=3000
 EXAMPLE_API_BASE_URL=https://api.example.com
 ```
 
-The Dockerfile copies the Agent Vault CLI from `gatehouse:local` and starts:
+The Dockerfile copies the Gatehouse CLI from `gatehouse:local` and starts:
 
 ```bash
 agent-vault run -- node dist/slack.js
@@ -183,7 +183,7 @@ Any Docker-capable host works. For Render:
 1. Create a Web Service from this repo.
 2. Choose Docker runtime.
 3. Set health check path to `/health`.
-4. Set the Agent Vault, Slack, model, and agent customization env vars.
+4. Set the Gatehouse, Slack, model, and agent customization env vars.
 
 The service exposes `GET /health` and `GET /` as plain `ok` responses.
 
@@ -201,8 +201,8 @@ The production build uses `tsconfig.build.json` so test files and test helpers d
 
 - Do not commit `.env`.
 - Do not put raw production credentials in hosted environment variables.
-- Keep Agent Vault's proxy port private to the agent network.
-- Use least-privilege Agent Vault service rules for each upstream host.
+- Keep Gatehouse's proxy port private to the agent network.
+- Use least-privilege Gatehouse service rules for each upstream host.
 - Add write tools only after read tools are reliable.
 - Require explicit human intent for tools that post, edit, delete, assign, close, or mutate external state.
 
@@ -211,4 +211,4 @@ The production build uses `tsconfig.build.json` so test files and test helpers d
 - The model runtime is Claude Agent SDK. Switching providers is a runtime migration, not just a config change.
 - The starter ships with an `echo` tool and one constrained HTTP API example, not a suite of domain integrations.
 - Slack OAuth installation is manual through the manifest.
-- Agent Vault is still evolving, so verify deployment commands against the Agent Vault docs before publishing a long-lived public tutorial.
+- Gatehouse is still evolving, so verify deployment commands against the Gatehouse docs before publishing a long-lived public tutorial.

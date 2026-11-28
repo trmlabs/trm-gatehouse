@@ -60,7 +60,7 @@ type Proxy struct {
 	draining     bool
 }
 
-// DefaultMaxTunnels bounds pending or active CONNECT tunnels per replica; AGENT_VAULT_MITM_MAX_TUNNELS overrides it.
+// DefaultMaxTunnels bounds pending or active CONNECT tunnels per replica; GATEHOUSE_MITM_MAX_TUNNELS overrides it.
 const DefaultMaxTunnels = 10000
 
 // DefaultMaxIdleUpstreamConns bounds idle upstream connections kept for reuse, in total and per host; it applies only where keep-alives are on.

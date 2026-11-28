@@ -131,7 +131,7 @@ Each session writes a `bolt.session` row when it opens and when it closes, with 
 
 | Limit | Default | Setting |
 |---|---|---|
-| One Bolt message, either direction | 64 MiB | `AGENT_VAULT_BOLT_MAX_MESSAGE_BYTES` on the broker |
+| One Bolt message, either direction | 64 MiB | `GATEHOUSE_BOLT_MAX_MESSAGE_BYTES` on the broker |
 | Connections to one database | The broker's per-database default | `memgraph.maxConns` |
 | One query's run time | Memgraph's own query timeout | Memgraph's `--query-execution-timeout-sec` |
 

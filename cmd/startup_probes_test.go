@@ -38,7 +38,7 @@ func vaultFixture(t *testing.T) (up *atomic.Bool, attempts *atomic.Int32) {
 	t.Setenv("VAULT_ADDR", vault.URL)
 	t.Setenv("VAULT_TOKEN", "synthetic-test-token")
 	t.Setenv("VAULT_MAX_RETRIES", "0")
-	t.Setenv("AGENT_VAULT_DB_BROKER", "1")
+	t.Setenv("GATEHOUSE_DB_BROKER", "1")
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("VAULT_ROLE_ID", "")
 	t.Setenv("VAULT_SECRET_ID", "")
@@ -181,7 +181,7 @@ func TestNoProbeListenerWhenTryingOnceOrWithoutVault(t *testing.T) {
 func TestOptionalVaultDeploymentStartsReadyAfterTheWindow(t *testing.T) {
 	shortStartupRetry(t, 20*time.Millisecond)
 	_, attempts := vaultFixture(t)
-	for _, name := range []string{"AGENT_VAULT_DB_BROKER", "AGENT_VAULT_CREDENTIAL_PROXY", "AGENT_VAULT_AUDIT_CHAIN", "AGENT_VAULT_DB_SERVICES", "AGENT_VAULT_DB_SERVICES_FILE", "AGENT_VAULT_CATALOG_VAULT_PATH", "AGENT_VAULT_CATALOG_VAULT_PREFIX"} {
+	for _, name := range []string{"GATEHOUSE_DB_BROKER", "GATEHOUSE_CREDENTIAL_PROXY", "GATEHOUSE_AUDIT_CHAIN", "GATEHOUSE_DB_SERVICES", "GATEHOUSE_DB_SERVICES_FILE", "GATEHOUSE_CATALOG_VAULT_PATH", "GATEHOUSE_CATALOG_VAULT_PREFIX"} {
 		t.Setenv(name, "")
 	}
 	addr := freeAddr(t)
@@ -205,7 +205,7 @@ func TestOptionalVaultDeploymentStartsReadyAfterTheWindow(t *testing.T) {
 func TestNoVaultAddressStartsReadyAtOnce(t *testing.T) {
 	shortStartupRetry(t, time.Minute)
 	t.Setenv("VAULT_ADDR", "")
-	t.Setenv("AGENT_VAULT_CREDENTIAL_PROXY", "true")
+	t.Setenv("GATEHOUSE_CREDENTIAL_PROXY", "true")
 	logger := slog.New(slog.DiscardHandler)
 	s := server.New(freeAddr(t), nil, make([]byte, 32), nil, false, "", logger)
 	done := make(chan struct{})
@@ -219,17 +219,17 @@ func TestNoVaultAddressStartsReadyAtOnce(t *testing.T) {
 
 func TestVaultRequiredFollowsConfig(t *testing.T) {
 	t.Setenv("VAULT_ADDR", "http://127.0.0.1:1")
-	for _, name := range []string{"AGENT_VAULT_DB_BROKER", "AGENT_VAULT_CREDENTIAL_PROXY", "AGENT_VAULT_AUDIT_CHAIN", "AGENT_VAULT_DB_SERVICES", "AGENT_VAULT_DB_SERVICES_FILE", "AGENT_VAULT_CATALOG_VAULT_PATH", "AGENT_VAULT_CATALOG_VAULT_PREFIX"} {
+	for _, name := range []string{"GATEHOUSE_DB_BROKER", "GATEHOUSE_CREDENTIAL_PROXY", "GATEHOUSE_AUDIT_CHAIN", "GATEHOUSE_DB_SERVICES", "GATEHOUSE_DB_SERVICES_FILE", "GATEHOUSE_CATALOG_VAULT_PATH", "GATEHOUSE_CATALOG_VAULT_PREFIX"} {
 		t.Setenv(name, "")
 	}
 	if vaultRequired(os.Getenv, 1) {
 		t.Fatal("required with nothing configured")
 	}
-	t.Setenv("AGENT_VAULT_AUDIT_CHAIN", "true")
+	t.Setenv("GATEHOUSE_AUDIT_CHAIN", "true")
 	if vaultRequired(os.Getenv, 1) {
 		t.Fatal("the audit chain flag alone made Vault required")
 	}
-	t.Setenv("AGENT_VAULT_CREDENTIAL_PROXY", "true")
+	t.Setenv("GATEHOUSE_CREDENTIAL_PROXY", "true")
 	if !vaultRequired(os.Getenv, 1) {
 		t.Fatal("not required with the credential proxy on")
 	}
@@ -237,10 +237,10 @@ func TestVaultRequiredFollowsConfig(t *testing.T) {
 
 func TestDatabaseBrokerSettingsCountOnlyWithItsListener(t *testing.T) {
 	t.Setenv("VAULT_ADDR", "http://127.0.0.1:1")
-	for _, name := range []string{"AGENT_VAULT_CREDENTIAL_PROXY", "AGENT_VAULT_AUDIT_CHAIN", "AGENT_VAULT_DB_SERVICES", "AGENT_VAULT_DB_SERVICES_FILE", "AGENT_VAULT_CATALOG_VAULT_PATH", "AGENT_VAULT_CATALOG_VAULT_PREFIX"} {
+	for _, name := range []string{"GATEHOUSE_CREDENTIAL_PROXY", "GATEHOUSE_AUDIT_CHAIN", "GATEHOUSE_DB_SERVICES", "GATEHOUSE_DB_SERVICES_FILE", "GATEHOUSE_CATALOG_VAULT_PATH", "GATEHOUSE_CATALOG_VAULT_PREFIX"} {
 		t.Setenv(name, "")
 	}
-	t.Setenv("AGENT_VAULT_DB_BROKER", "1")
+	t.Setenv("GATEHOUSE_DB_BROKER", "1")
 	if vaultRequired(os.Getenv, 0) {
 		t.Fatal("database broker settings counted with no postgres listener")
 	}

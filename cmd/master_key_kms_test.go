@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -204,7 +205,7 @@ func TestSwitchOverNeedsTheRightPassword(t *testing.T) {
 	before := readRecord(t, db)
 	kms := newFakeKMS(t, testKMSKey)
 
-	if _, err := unlockKMS(db, kms, ""); err == nil || !strings.Contains(err.Error(), "AGENT_VAULT_MASTER_PASSWORD") {
+	if _, err := unlockKMS(db, kms, ""); err == nil || !strings.Contains(err.Error(), "GATEHOUSE_MASTER_PASSWORD") {
 		t.Fatalf("expected a hint to provide the password, got %v", err)
 	}
 	if _, err := unlockKMS(db, kms, "a-wrong-master-password"); err == nil {
@@ -660,7 +661,7 @@ func TestUnlockOrSetupSelectsKMSFromTheEnvironment(t *testing.T) {
 	}
 	t.Cleanup(func() { newKMSWrapper = orig })
 	t.Setenv(keywrap.EnvKMS, testKMSKey)
-	t.Setenv("AGENT_VAULT_MASTER_PASSWORD", "")
+	t.Setenv("GATEHOUSE_MASTER_PASSWORD", "")
 
 	if _, err := unlockOrSetup(&cobra.Command{}, db, false); err != nil {
 		t.Fatal(err)
@@ -676,6 +677,31 @@ func TestUnlockOrSetupSelectsKMSFromTheEnvironment(t *testing.T) {
 	}
 	if _, err := unlockOrSetup(&cobra.Command{}, db, false); err == nil || !strings.Contains(err.Error(), keywrap.EnvKMS) {
 		t.Fatalf("the interactive path should name %s too, got %v", keywrap.EnvKMS, err)
+	}
+}
+
+// An inherited old-name password must not survive in the environment when the new name is set but empty.
+func TestUnlockClearsAnInheritedOldMasterPasswordWhenTheNewNameIsEmpty(t *testing.T) {
+	db := openTestDB(t)
+	kms := newFakeKMS(t, testKMSKey)
+	orig := newKMSWrapper
+	newKMSWrapper = func(context.Context, string) (keywrap.Wrapper, error) { return kms, nil }
+	t.Cleanup(func() { newKMSWrapper = orig })
+	t.Setenv(keywrap.EnvKMS, testKMSKey)
+	t.Setenv("GATEHOUSE_MASTER_PASSWORD", "")
+	t.Setenv("AGENT_VAULT_MASTER_PASSWORD", "inherited-old-password")
+	if _, err := unlockOrSetup(&cobra.Command{}, db, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, set := os.LookupEnv("AGENT_VAULT_MASTER_PASSWORD"); set {
+		t.Error("the KMS path left AGENT_VAULT_MASTER_PASSWORD in the environment")
+	}
+
+	t.Setenv(keywrap.EnvKMS, "")
+	t.Setenv("AGENT_VAULT_MASTER_PASSWORD", "inherited-old-password")
+	_, _ = unlockOrSetup(&cobra.Command{}, db, false)
+	if _, set := os.LookupEnv("AGENT_VAULT_MASTER_PASSWORD"); set {
+		t.Error("the password path left AGENT_VAULT_MASTER_PASSWORD in the environment")
 	}
 }
 

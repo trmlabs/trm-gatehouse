@@ -27,7 +27,7 @@ func TestKVMountSetting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := map[string]string{"AGENT_VAULT_GITHUB_APP_KV_PATH": "github-app"}
+	env := map[string]string{"GATEHOUSE_GITHUB_APP_KV_PATH": "github-app"}
 	getenv := func(k string) string { return env[k] }
 	for value, want := range map[string]string{"": "gatehouse", "agents/kv": "agents/kv"} {
 		env[kvMountEnv] = value

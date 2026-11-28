@@ -252,14 +252,14 @@ func ensureServerStopped(force bool) error {
 			fmt.Fprintln(os.Stderr,
 				"DATABASE_URL is set, which means multiple instances may share this database.",
 				"To proceed: stop ALL instances, then re-run this command with --force.",
-				"After the change, update AGENT_VAULT_MASTER_PASSWORD in your secret store",
+				"After the change, update GATEHOUSE_MASTER_PASSWORD in your secret store",
 				"before restarting any instance.",
 			)
 			return fmt.Errorf("master-password commands require --force when DATABASE_URL is set")
 		}
 		fmt.Fprintln(os.Stderr,
 			"WARNING: DATABASE_URL is set. Make sure ALL instances sharing this database",
-			"are stopped. After the change, update AGENT_VAULT_MASTER_PASSWORD in your",
+			"are stopped. After the change, update GATEHOUSE_MASTER_PASSWORD in your",
 			"secret store before restarting any instance.",
 		)
 	}

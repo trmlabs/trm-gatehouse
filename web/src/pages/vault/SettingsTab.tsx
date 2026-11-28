@@ -203,7 +203,7 @@ function CredentialStoreDisplay({ store }: { store?: CredentialStoreInfo }) {
         <div className="col-span-2">
           <StoreField
             label="Credential store"
-            tooltip="Built-in keeps credentials in Agent Vault. Infisical and HashiCorp Vault sync read-only from your external instance, overwriting the built-in credentials."
+            tooltip="Built-in keeps credentials in Gatehouse. Infisical and HashiCorp Vault sync read-only from your external instance, overwriting the built-in credentials."
             value={kindLabel}
           />
         </div>
@@ -420,7 +420,7 @@ function EditSettingsSheet({
           hashicorpOptionDisabled={currentKind !== "hashicorp"}
           hideHashicorpFields
           error={error}
-          storeTooltip="Built-in keeps credentials in Agent Vault. Infisical and HashiCorp Vault sync read-only from your external instance, overwriting the built-in credentials."
+          storeTooltip="Built-in keeps credentials in Gatehouse. Infisical and HashiCorp Vault sync read-only from your external instance, overwriting the built-in credentials."
         />
       </Sheet>
 

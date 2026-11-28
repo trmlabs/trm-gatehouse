@@ -22,8 +22,8 @@ func TestCredentialProxyRejectsUnsafeStartupSettings(t *testing.T) {
 		{name: "userinfo-vault", enabled: "true", identity: "unused", port: 14322, address: "https://user:credential@vault.example.test", want: "valid Vault address"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("AGENT_VAULT_CREDENTIAL_PROXY", tc.enabled)
-			t.Setenv("AGENT_VAULT_WORKLOAD_IDENTITY_FILE", tc.identity)
+			t.Setenv("GATEHOUSE_CREDENTIAL_PROXY", tc.enabled)
+			t.Setenv("GATEHOUSE_WORKLOAD_IDENTITY_FILE", tc.identity)
 			t.Setenv("VAULT_SKIP_VERIFY", tc.skip)
 			t.Setenv("VAULT_ADDR", tc.address)
 			logger := slog.New(slog.DiscardHandler)

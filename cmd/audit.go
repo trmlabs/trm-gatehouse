@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Infisical/agent-vault/internal/auditchain"
+	"github.com/Infisical/agent-vault/internal/envcompat"
 	"github.com/Infisical/agent-vault/internal/hashicorp"
 	"github.com/Infisical/agent-vault/internal/store"
 )
@@ -145,7 +146,7 @@ func runAuditVerify(r io.Reader, w io.Writer, verifier auditchain.Verifier) erro
 
 func init() {
 	f := auditVerifyCmd.Flags()
-	hmacMount := os.Getenv(kvMountEnv)
+	hmacMount := envcompat.Getenv(kvMountEnv)
 	if hmacMount == "" {
 		hmacMount = defaultKVMount
 	}

@@ -24,7 +24,7 @@ var proposalCreateCmd = &cobra.Command{
 	Short: "Create a proposal to request services or credentials",
 	Long: `Create a proposal to request services or credentials for a vault.
 
-In agent mode (AGENT_VAULT_TOKEN set), AGENT_VAULT_VAULT (or --vault) is
+In agent mode (GATEHOUSE_TOKEN set), GATEHOUSE_VAULT (or --vault) is
 required — there is no project-file or interactive-picker fallback.
 
 Flag-driven mode (common cases). When --host is provided, --name is required
@@ -57,7 +57,7 @@ JSON mode (complex/multi-service proposals):
 			return err
 		}
 
-		// Agent mode requires an explicit --vault or AGENT_VAULT_VAULT; falling back to "default" would target the wrong vault.
+		// Agent mode requires an explicit --vault or GATEHOUSE_VAULT; falling back to "default" would target the wrong vault.
 		vault, err := resolveVaultForCommand(cmd, tokenSource)
 		if err != nil {
 			return err

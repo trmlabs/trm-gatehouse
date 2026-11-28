@@ -77,7 +77,7 @@ func TestProxyAuditCancellationIsNotAcknowledged(t *testing.T) {
 
 // Exits without closing the SQL connection, modelling process loss before any final outcome write.
 func TestProxyAuditAbruptProcessExit(t *testing.T) {
-	const envKey = "AGENT_VAULT_AUDIT_CRASH_TEST_DB"
+	const envKey = "GATEHOUSE_AUDIT_CRASH_TEST_DB"
 	if path := os.Getenv(envKey); path != "" {
 		s, err := Open(path)
 		if err != nil {

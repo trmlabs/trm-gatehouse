@@ -48,7 +48,7 @@ var caCmd = &cobra.Command{
 var caFetchCmd = &cobra.Command{
 	Use:   "fetch",
 	Short: "Fetch the root CA certificate (PEM)",
-	Long: `Fetch the root CA certificate used by Agent Vault's transparent MITM
+	Long: `Fetch the root CA certificate used by Gatehouse's transparent MITM
 proxy. Install the returned PEM into your client trust store so HTTPS
 traffic routed through the proxy validates cleanly.
 

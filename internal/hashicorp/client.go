@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -14,6 +13,8 @@ import (
 	"time"
 
 	vaultapi "github.com/hashicorp/vault/api"
+
+	"github.com/Infisical/agent-vault/internal/envcompat"
 )
 
 // SecretsFetcher is the fetch surface the syncer uses.
@@ -49,12 +50,12 @@ type Client struct {
 
 // NewClient returns ErrNotConfigured when VAULT_ADDR is unset and ErrNoAuthMethod when no auth env vars are set.
 func NewClient(ctx context.Context, logger *slog.Logger) (*Client, error) {
-	addr := os.Getenv("VAULT_ADDR")
+	addr := envcompat.Getenv("VAULT_ADDR")
 	if addr == "" {
 		return nil, ErrNotConfigured
 	}
 
-	method, err := DetectAuthMethod(os.Getenv, logger)
+	method, err := DetectAuthMethod(envcompat.Getenv, logger)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidAuthConfig, err)
 	}
@@ -70,16 +71,16 @@ func NewClient(ctx context.Context, logger *slog.Logger) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("hashicorp client: %w", err)
 	}
-	if ns := os.Getenv("VAULT_NAMESPACE"); ns != "" {
+	if ns := envcompat.Getenv("VAULT_NAMESPACE"); ns != "" {
 		api.SetNamespace(ns)
 	}
 	// DefaultConfig honors VAULT_SKIP_VERIFY silently; warn, since live secrets travel over this channel.
-	if skip, _ := strconv.ParseBool(os.Getenv("VAULT_SKIP_VERIFY")); skip {
+	if skip, _ := strconv.ParseBool(envcompat.Getenv("VAULT_SKIP_VERIFY")); skip {
 		logger.Warn("hashicorp vault TLS verification disabled (VAULT_SKIP_VERIFY=true); the broker↔Vault channel is unauthenticated")
 	}
 
 	if method == AuthJWT {
-		c, err := newJWTClient(ctx, api, logger, os.Getenv, defaultReauthOptions(), time.Now)
+		c, err := newJWTClient(ctx, api, logger, envcompat.Getenv, defaultReauthOptions(), time.Now)
 		if err != nil {
 			return nil, fmt.Errorf("hashicorp login (%s): %w", method, err)
 		}
@@ -196,7 +197,7 @@ func stringValue(v interface{}) string {
 func login(ctx context.Context, api *vaultapi.Client, method AuthMethod) (time.Duration, error) {
 	switch method {
 	case AuthToken:
-		api.SetToken(os.Getenv("VAULT_TOKEN"))
+		api.SetToken(envcompat.Getenv("VAULT_TOKEN"))
 		// Token auth has no login round-trip, so probe lookup-self to fail at startup.
 		secret, err := api.Auth().Token().LookupSelfWithContext(ctx)
 		if err != nil {
@@ -212,13 +213,13 @@ func login(ctx context.Context, api *vaultapi.Client, method AuthMethod) (time.D
 		return ttl, nil
 	case AuthAppRole:
 		// AppRole may be mounted at a non-default path; VAULT_APPROLE_MOUNT overrides it.
-		mount := strings.Trim(strings.TrimSpace(os.Getenv("VAULT_APPROLE_MOUNT")), "/")
+		mount := strings.Trim(strings.TrimSpace(envcompat.Getenv("VAULT_APPROLE_MOUNT")), "/")
 		if mount == "" {
 			mount = "approle"
 		}
 		secret, err := api.Logical().WriteWithContext(ctx, fmt.Sprintf("auth/%s/login", mount), map[string]interface{}{
-			"role_id":   os.Getenv("VAULT_ROLE_ID"),
-			"secret_id": os.Getenv("VAULT_SECRET_ID"),
+			"role_id":   envcompat.Getenv("VAULT_ROLE_ID"),
+			"secret_id": envcompat.Getenv("VAULT_SECRET_ID"),
 		})
 		if err != nil {
 			return 0, err

@@ -275,7 +275,7 @@ export default function AllAgentsTab() {
               </div>
             </FormField>
             <p className="text-xs text-text-muted">
-              Update <code className="text-text-muted">AGENT_VAULT_TOKEN</code> wherever the agent runs. This token will not be shown again.
+              Update <code className="text-text-muted">GATEHOUSE_TOKEN</code> wherever the agent runs. This token will not be shown again.
             </p>
           </div>
         ) : (
@@ -491,7 +491,7 @@ function AddAgentButton({
         open={open}
         onClose={close}
         title={createResult ? "Connect Your Agent" : "Add Agent"}
-        description={createResult ? "The Agent Vault CLI runs alongside your agent and reads these env vars to bootstrap its environment, so every outbound API call routes through Agent Vault for credential injection." : "Connect an agent, app, or service to Agent Vault."}
+        description={createResult ? "The Gatehouse CLI runs alongside your agent and reads these env vars to bootstrap its environment, so every outbound API call routes through Gatehouse for credential injection." : "Connect an agent, app, or service to Gatehouse."}
         footer={
           createResult ? (
             <Button onClick={close}>Done</Button>
@@ -632,7 +632,7 @@ const RUN_SNIPPETS: Record<InstallTab, string> = {
 // Loopback and bind-wildcard values almost never reach a remote agent,
 // so treat them as unset and let the operator fill in the right hostname.
 function resolveAgentVaultAddr(baseURL?: string): string {
-  const placeholder = "<AGENT_VAULT_ADDR>";
+  const placeholder = "<GATEHOUSE_ADDR>";
   if (!baseURL) return placeholder;
   try {
     const host = new URL(baseURL).hostname;
@@ -666,9 +666,9 @@ function ConnectAgentView({
   const addr = resolveAgentVaultAddr(baseURL);
   const vaultHint = vaults.length > 0 ? vaults[0].vault_name : "<VAULT_NAME>";
   const envSnippet = [
-    `export AGENT_VAULT_ADDR="${addr}"`,
-    `export AGENT_VAULT_TOKEN="${agentToken}"`,
-    `export AGENT_VAULT_VAULT="${vaultHint}"`,
+    `export GATEHOUSE_ADDR="${addr}"`,
+    `export GATEHOUSE_TOKEN="${agentToken}"`,
+    `export GATEHOUSE_VAULT="${vaultHint}"`,
   ].join("\n");
 
   return (
@@ -683,7 +683,7 @@ function ConnectAgentView({
         ]}
       />
 
-      <ManualStep n={1} title="Install the Agent Vault CLI">
+      <ManualStep n={1} title="Install the Gatehouse CLI">
         <p className="text-sm text-text-muted">
           Add the <code className="text-text-muted">agent-vault</code> binary to the environment where your agent runs.
         </p>
@@ -692,19 +692,19 @@ function ConnectAgentView({
 
       <ManualStep n={2} title="Set environment variables">
         <p className="text-sm text-text-muted">
-          The CLI reads these on launch to authenticate with Agent Vault and scope its session to the right vault.
+          The CLI reads these on launch to authenticate with Gatehouse and scope its session to the right vault.
         </p>
         <Snippet value={envSnippet} />
         {vaults.length > 1 && (
           <p className="text-xs text-text-muted">
-            Multiple vaults were pre-assigned; this snippet uses <code className="text-text-muted">{vaults[0].vault_name}</code>. Edit <code className="text-text-muted">AGENT_VAULT_VAULT</code> to pick a different one for this run.
+            Multiple vaults were pre-assigned; this snippet uses <code className="text-text-muted">{vaults[0].vault_name}</code>. Edit <code className="text-text-muted">GATEHOUSE_VAULT</code> to pick a different one for this run.
           </p>
         )}
       </ManualStep>
 
       <ManualStep n={3} title="Run your agent under agent-vault">
         <p className="text-sm text-text-muted">
-          <code className="text-text-muted">agent-vault run</code> launches your agent with <code className="text-text-muted">HTTPS_PROXY</code> and <code className="text-text-muted">HTTP_PROXY</code> pre-set so both its HTTPS and plain HTTP calls route through Agent Vault for credential injection.
+          <code className="text-text-muted">agent-vault run</code> launches your agent with <code className="text-text-muted">HTTPS_PROXY</code> and <code className="text-text-muted">HTTP_PROXY</code> pre-set so both its HTTPS and plain HTTP calls route through Gatehouse for credential injection.
         </p>
         <Snippet value={RUN_SNIPPETS[installTab]} />
       </ManualStep>

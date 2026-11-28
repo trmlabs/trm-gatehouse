@@ -715,7 +715,7 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 		b.logger.Warn("pgproxy: admission queue wait exceeded; refusing session",
 			slog.String("stage", stage), slog.Int("concurrency", b.opts.AdmissionConcurrency))
 		_ = conn.SetWriteDeadline(time.Now().Add(noticeWriteTimeout))
-		writeClientError(backend, "53300", "admission_timeout", "Agent Vault: broker busy; retry")
+		writeClientError(backend, "53300", "admission_timeout", "Gatehouse: broker busy; retry")
 	}
 	if errors.Is(err, errAdmissionQueue) {
 		busy("admission_queue")
@@ -733,7 +733,7 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 			b.auditDenied(auditchain.Event{Binding: "decoy/" + presented.match.Label, Decision: presented.match.Surface,
 				Database: auditchain.DatabaseField(requestedDB), Operation: "pg.session"}, outcomeDecoy)
 		}
-		writeClientError(backend, "28000", "authentication", "Agent Vault: authentication failed")
+		writeClientError(backend, "28000", "authentication", "Gatehouse: authentication failed")
 		return
 	}
 	if err != nil || scope == nil || scope.VaultID == "" || scope.ActorID == "" {
@@ -761,7 +761,7 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 			writeClientError(backend, sqlStateRetry, outcomeStoreUnavailable, messageRetry)
 			return
 		}
-		writeClientError(backend, "28000", "authentication", "Agent Vault: authentication failed")
+		writeClientError(backend, "28000", "authentication", "Gatehouse: authentication failed")
 		return
 	}
 	// Audit identity comes only from the verified scope. The binding is added
@@ -794,13 +794,13 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 	}
 	if err := b.auditAdmit(); err != nil {
 		b.logger.Error("pgproxy: audit trail unavailable; refusing session", slog.String("error", err.Error()))
-		refuse("audit_unavailable", "08004", "Agent Vault: audit unavailable")
+		refuse("audit_unavailable", "08004", "Gatehouse: audit unavailable")
 		return
 	}
 	// A replica without a fresh owner row takes no new sessions: it is
 	// starting, or its renewals are failing on the way to a fence.
 	if ready, ok := b.opts.Leases.(interface{ Ready() bool }); ok && !ready.Ready() {
-		refuse("not_ready", "57P03", "Agent Vault: broker not ready; retry")
+		refuse("not_ready", "57P03", "Gatehouse: broker not ready; retry")
 		return
 	}
 	// Until now this connection counted against every actor's cleanup status.
@@ -827,7 +827,7 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 			slog.String("actor", scope.ActorID),
 			slog.String("workload", scope.WorkloadID),
 			slog.Int("limit", b.opts.MaxLeasesPerActor))
-		refuse("actor_limit", "53300", "Agent Vault: too many concurrent database sessions")
+		refuse("actor_limit", "53300", "Gatehouse: too many concurrent database sessions")
 		return
 	}
 	defer b.releaseLeaseSlot(capKey)
@@ -840,7 +840,7 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 				slog.String("vault", scope.VaultID),
 				slog.String("actor", scope.ActorID),
 				slog.Int("limit", b.opts.MaxLeasesPerAgent))
-			refuse("actor_limit", "53300", "Agent Vault: too many concurrent database sessions")
+			refuse("actor_limit", "53300", "Gatehouse: too many concurrent database sessions")
 			return
 		}
 		defer b.releaseLeaseSlot(agentKey)
@@ -864,12 +864,12 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 			b.logger.Warn("pgproxy: per-workload live-credential limit reached across the fleet",
 				slog.String("vault", scope.VaultID), slog.String("actor", scope.ActorID),
 				slog.String("workload", scope.WorkloadID), slog.Int("limit", b.opts.MaxLeasesPerActor))
-			refuse("actor_limit", "53300", "Agent Vault: too many concurrent database sessions")
+			refuse("actor_limit", "53300", "Gatehouse: too many concurrent database sessions")
 			return
 		}
 		if err != nil {
 			b.logger.Error("pgproxy: session ledger unavailable; refusing session", slog.String("stage", "ledger_add"), slog.String("error", err.Error()))
-			refuse("ledger_unavailable", "08004", "Agent Vault: session accounting unavailable")
+			refuse("ledger_unavailable", "08004", "Gatehouse: session accounting unavailable")
 			return
 		}
 		removeSession = remove
@@ -889,14 +889,14 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 		// capacity: say so instead of naming the cap.
 		b.logger.Warn("pgproxy: admission timed out before serving capacity was checked",
 			slog.String("stage", "actor_capacity"), slog.String("vault", scope.VaultID), slog.Duration("timeout", b.opts.AdmissionTimeout))
-		refuse("admission_timeout", "53300", "Agent Vault: broker busy; retry")
+		refuse("admission_timeout", "53300", "Gatehouse: broker busy; retry")
 		return
 	}
 	if !admitted {
 		b.logger.Warn("pgproxy: serving-connection limit reached",
 			slog.String("vault", scope.VaultID),
 			slog.Int("max_conns", b.opts.MaxConns))
-		refuse("capacity", "53300", "Agent Vault: too many concurrent database connections")
+		refuse("capacity", "53300", "Gatehouse: too many concurrent database connections")
 		return
 	}
 	defer b.releaseServeSlot()
@@ -921,11 +921,11 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 			refuse(outcomeStoreUnavailable, sqlStateRetry, messageRetry)
 			return
 		}
-		refuse("authentication", "28000", "Agent Vault: authentication failed")
+		refuse("authentication", "28000", "Gatehouse: authentication failed")
 		return
 	}
 	if !current.NotAfter.IsZero() && !time.Now().Before(current.NotAfter) {
-		refuse("deadline", "28000", "Agent Vault: task deadline passed")
+		refuse("deadline", "28000", "Gatehouse: task deadline passed")
 		return
 	}
 
@@ -953,10 +953,10 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 		b.logger.Warn("pgproxy: database refused by the authorization model",
 			slog.String("vault", scope.VaultID), slog.String("database", requestedDB), slog.String("decision", refused.Outcome))
 		if refused.Transient() {
-			refuse(refused.Outcome, sqlStateRetry, fmt.Sprintf("Agent Vault: could not confirm access just now (%s); retry shortly", refused.Outcome))
+			refuse(refused.Outcome, sqlStateRetry, fmt.Sprintf("Gatehouse: could not confirm access just now (%s); retry shortly", refused.Outcome))
 			return
 		}
-		refuse(refused.Outcome, "42501", fmt.Sprintf("Agent Vault: not authorized for database %q (%s)", requestedDB, refused.Outcome))
+		refuse(refused.Outcome, "42501", fmt.Sprintf("Gatehouse: not authorized for database %q (%s)", requestedDB, refused.Outcome))
 		return
 	}
 	if err != nil && brokercore.StoreUnavailable(err) {
@@ -969,7 +969,7 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 			slog.String("vault", scope.VaultID),
 			slog.String("database", requestedDB),
 			slog.String("error", err.Error()))
-		refuse("no_database", "3D000", fmt.Sprintf("Agent Vault: no database service for %q", requestedDB))
+		refuse("no_database", "3D000", fmt.Sprintf("Gatehouse: no database service for %q", requestedDB))
 		return
 	}
 	event.Binding = databaseBinding(scope.VaultID, svc)
@@ -997,7 +997,7 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 			slog.String("vault", scope.VaultID),
 			slog.String("service", svc.Name),
 			slog.String("upstream", svc.Addr))
-		refuse("database_limit", "53300", "Agent Vault: too many concurrent connections to this database")
+		refuse("database_limit", "53300", "Gatehouse: too many concurrent connections to this database")
 		return
 	}
 	defer b.releaseUpstreamSlot(svc)
@@ -1014,12 +1014,12 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 			b.logger.Warn("pgproxy: per-database connection limit reached across the fleet",
 				slog.String("vault", scope.VaultID), slog.String("service", svc.Name),
 				slog.String("upstream", svc.Addr), slog.Int("limit", b.databaseBudget(svc)))
-			refuse("database_limit", "53300", "Agent Vault: too many concurrent connections to this database")
+			refuse("database_limit", "53300", "Gatehouse: too many concurrent connections to this database")
 			return
 		}
 		if err != nil {
 			b.logger.Error("pgproxy: session ledger unavailable; refusing session", slog.String("stage", "database_ledger_add"), slog.String("error", err.Error()))
-			refuse("ledger_unavailable", "08004", "Agent Vault: session accounting unavailable")
+			refuse("ledger_unavailable", "08004", "Gatehouse: session accounting unavailable")
 			return
 		}
 		removeDatabase = remove
@@ -1032,12 +1032,12 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 			slog.String("vault", scope.VaultID),
 			slog.String("service", svc.Name),
 			slog.String("error", err.Error()))
-		refuse("credential", "08006", "Agent Vault: could not obtain a database credential")
+		refuse("credential", "08006", "Gatehouse: could not obtain a database credential")
 		return
 	}
 	// Once minted, the credential must be revoked when this connection ends.
 	if lease == nil {
-		refuse("credential", "08006", "Agent Vault: invalid database lease")
+		refuse("credential", "08006", "Gatehouse: invalid database lease")
 		return
 	}
 	defer func() {
@@ -1055,7 +1055,7 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 	}()
 
 	if lease.ID == "" || lease.Username == "" || lease.Password == "" || !lease.ExpiresAt.After(time.Now()) {
-		refuse("credential", "08006", "Agent Vault: invalid database lease")
+		refuse("credential", "08006", "Gatehouse: invalid database lease")
 		return
 	}
 	// Never finish a slow handshake using a credential that has expired.
@@ -1067,7 +1067,7 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 			slog.String("service", svc.Name),
 			slog.String("upstream", svc.Addr),
 			slog.String("error", err.Error()))
-		refuse("upstream", "08006", "Agent Vault: could not connect to the database")
+		refuse("upstream", "08006", "Gatehouse: could not connect to the database")
 		return
 	}
 	defer func() { _ = upstream.conn.Close() }()
@@ -1088,7 +1088,7 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 	opened.Duration = time.Since(authenticated).Milliseconds()
 	if err := b.auditRecord(opened); err != nil {
 		b.logger.Error("pgproxy: audit trail unavailable; refusing session", slog.String("error", err.Error()))
-		writeClientError(backend, "08004", "audit_unavailable", "Agent Vault: audit unavailable")
+		writeClientError(backend, "08004", "audit_unavailable", "Gatehouse: audit unavailable")
 		return
 	}
 	defer func() {
@@ -1104,7 +1104,7 @@ func (b *Broker) handleConn(conn net.Conn, releasePending func()) {
 	_ = conn.SetDeadline(time.Time{})
 	cancel()
 
-	// lease.ID is the join key that links this Agent Vault actor to the Vault audit record (which maps lease ->
+	// lease.ID is the join key that links this Gatehouse actor to the Vault audit record (which maps lease ->
 	// minted DB username -> role).
 	b.logger.Info("pgproxy: session established",
 		slog.String("vault", scope.VaultID),

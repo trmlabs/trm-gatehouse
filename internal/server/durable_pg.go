@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"time"
 
 	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/Infisical/agent-vault/internal/envcompat"
 	"github.com/Infisical/agent-vault/internal/hashicorp"
 	"github.com/Infisical/agent-vault/internal/pgproxy"
 	"github.com/Infisical/agent-vault/internal/store"
@@ -20,15 +20,15 @@ func NewDurableVaultLeaseMinter(ctx context.Context, client *hashicorp.Client, s
 	if !ok {
 		return nil, fmt.Errorf("PostgreSQL broker requires durable cleanup storage")
 	}
-	replica, err := brokercore.FleetReplicaName(os.Getenv)
+	replica, err := brokercore.FleetReplicaName(envcompat.Getenv)
 	if err != nil {
 		return nil, err
 	}
 	if !brokercore.ValidReplicaName(replica) {
-		return nil, fmt.Errorf("broker replica name must be a DNS-style name (set AGENT_VAULT_REPLICA from the Pod name)")
+		return nil, fmt.Errorf("broker replica name must be a DNS-style name (set GATEHOUSE_REPLICA from the Pod name)")
 	}
 	opts := pgproxy.DurableLeaseOptions{Replica: replica, Logger: slog.Default()}
-	if v := os.Getenv("AGENT_VAULT_DB_SHARED_ROLE_MAX_TTL"); v != "" {
+	if v := envcompat.Getenv("GATEHOUSE_DB_SHARED_ROLE_MAX_TTL"); v != "" {
 		if opts.SharedRoleMaxTTL, err = parseSharedRoleMaxTTL(v); err != nil {
 			return nil, err
 		}
@@ -43,7 +43,7 @@ const minSharedRoleMaxTTL = 24 * time.Hour
 func parseSharedRoleMaxTTL(v string) (time.Duration, error) {
 	d, err := time.ParseDuration(v)
 	if err != nil || d < 0 || (d != 0 && d < minSharedRoleMaxTTL) {
-		return 0, fmt.Errorf("AGENT_VAULT_DB_SHARED_ROLE_MAX_TTL must be a duration of at least %s, such as 168h, and no shorter than the role's max_ttl", minSharedRoleMaxTTL)
+		return 0, fmt.Errorf("GATEHOUSE_DB_SHARED_ROLE_MAX_TTL must be a duration of at least %s, such as 168h, and no shorter than the role's max_ttl", minSharedRoleMaxTTL)
 	}
 	return d, nil
 }

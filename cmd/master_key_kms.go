@@ -6,12 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"strconv"
 	"time"
 
 	"github.com/Infisical/agent-vault/internal/auth"
 	"github.com/Infisical/agent-vault/internal/crypto"
+	"github.com/Infisical/agent-vault/internal/envcompat"
 	"github.com/Infisical/agent-vault/internal/keywrap"
 	"github.com/Infisical/agent-vault/internal/store"
 	"github.com/spf13/cobra"
@@ -21,11 +21,11 @@ import (
 const kmsTimeout = 30 * time.Second
 
 // envKMSBreakGlass lets a start fall back to the master password when KMS fails; without it every KMS failure refuses to start.
-const envKMSBreakGlass = "AGENT_VAULT_KMS_BREAK_GLASS"
+const envKMSBreakGlass = "GATEHOUSE_KMS_BREAK_GLASS"
 
 // strictBoolEnv parses a true/false setting strictly: unset is false and anything unparseable is an error.
 func strictBoolEnv(name string) (bool, error) {
-	raw := os.Getenv(name)
+	raw := envcompat.Getenv(name)
 	if raw == "" {
 		return false, nil
 	}
@@ -45,14 +45,14 @@ var newKMSWrapper = func(ctx context.Context, value string) (keywrap.Wrapper, er
 	return keywrap.New(ctx, value, fips)
 }
 
-// kmsWrapperFromEnv returns nil when AGENT_VAULT_MASTER_KEY_KMS is unset.
+// kmsWrapperFromEnv returns nil when GATEHOUSE_MASTER_KEY_KMS is unset.
 func kmsWrapperFromEnv(ctx context.Context) (keywrap.Wrapper, error) {
 	for _, name := range []string{keywrap.EnvKMSFIPS, envKMSBreakGlass} {
 		if _, err := strictBoolEnv(name); err != nil {
 			return nil, err
 		}
 	}
-	value := os.Getenv(keywrap.EnvKMS)
+	value := envcompat.Getenv(keywrap.EnvKMS)
 	if value == "" {
 		return nil, nil
 	}
@@ -62,8 +62,9 @@ func kmsWrapperFromEnv(ctx context.Context) (keywrap.Wrapper, error) {
 // unlockOrSetupKMS reads the optional break-glass password, then unlocks, creates or switches the vault over to KMS.
 func unlockOrSetupKMS(cmd *cobra.Command, db store.Store, w keywrap.Wrapper, passwordStdin bool) (*auth.MasterKey, error) {
 	var password []byte
-	if envPw := os.Getenv("AGENT_VAULT_MASTER_PASSWORD"); envPw != "" {
-		_ = os.Unsetenv("AGENT_VAULT_MASTER_PASSWORD")
+	envPw := envcompat.Getenv("GATEHOUSE_MASTER_PASSWORD")
+	_ = envcompat.Unsetenv("GATEHOUSE_MASTER_PASSWORD")
+	if envPw != "" {
 		password = []byte(envPw)
 	} else if passwordStdin {
 		var err error
@@ -78,7 +79,7 @@ func unlockOrSetupKMS(cmd *cobra.Command, db store.Store, w keywrap.Wrapper, pas
 	return unlockWithKMS(context.Background(), db, w, password, prompt)
 }
 
-// unlockWithKMS prefers KMS; a password is used to switch a password-only vault over, or as break-glass only when AGENT_VAULT_KMS_BREAK_GLASS is true.
+// unlockWithKMS prefers KMS; a password is used to switch a password-only vault over, or as break-glass only when GATEHOUSE_KMS_BREAK_GLASS is true.
 // Each KMS step gets its own timeout, started after any password prompt.
 func unlockWithKMS(ctx context.Context, db store.Store, w keywrap.Wrapper, password []byte, prompt func() ([]byte, error)) (*auth.MasterKey, error) {
 	defer crypto.WipeBytes(password)
@@ -138,7 +139,7 @@ func unlockKMSWrap(ctx context.Context, w keywrap.Wrapper, record *store.MasterK
 	return auth.UnlockWithKMS(ctx, w, record.KMSWrappedDEK, buildVerificationRecord(record))
 }
 
-// unlockKMSRecord unlocks with KMS and refuses on any KMS failure; only AGENT_VAULT_KMS_BREAK_GLASS=true with a password and a remaining password wrap falls back, loudly.
+// unlockKMSRecord unlocks with KMS and refuses on any KMS failure; only GATEHOUSE_KMS_BREAK_GLASS=true with a password and a remaining password wrap falls back, loudly.
 func unlockKMSRecord(ctx context.Context, db store.Store, w keywrap.Wrapper, record *store.MasterKeyRecord, password []byte) (*auth.MasterKey, error) {
 	mk, kmsErr := unlockKMSWrap(ctx, w, record)
 	if kmsErr == nil {
@@ -205,7 +206,7 @@ func switchToKMS(ctx context.Context, db store.Store, w keywrap.Wrapper, record 
 	ctx, cancel = context.WithTimeout(ctx, kmsTimeout)
 	defer cancel()
 	if len(password) == 0 {
-		return nil, errors.New("this vault is protected by a master password; provide it once (AGENT_VAULT_MASTER_PASSWORD or --password-stdin) to switch to KMS")
+		return nil, errors.New("this vault is protected by a master password; provide it once (GATEHOUSE_MASTER_PASSWORD or --password-stdin) to switch to KMS")
 	}
 	mk, err := auth.Unlock(password, buildVerificationRecord(record))
 	if err != nil {
@@ -234,7 +235,7 @@ func switchToKMS(ctx context.Context, db store.Store, w keywrap.Wrapper, record 
 	return mk, nil
 }
 
-// kmsGateWithoutKMS refuses to unlock a KMS-wrapped vault when AGENT_VAULT_MASTER_KEY_KMS is unset unless break-glass is on; it reports whether this start is a break-glass one.
+// kmsGateWithoutKMS refuses to unlock a KMS-wrapped vault when GATEHOUSE_MASTER_KEY_KMS is unset unless break-glass is on; it reports whether this start is a break-glass one.
 func kmsGateWithoutKMS(record *store.MasterKeyRecord) (bool, error) {
 	if record.KMSWrappedDEK == nil {
 		return false, nil

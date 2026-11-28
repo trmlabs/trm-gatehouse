@@ -1,6 +1,6 @@
 # PostgreSQL pooling (transaction mode)
 
-With pooling on, the broker multiplexes many client sessions onto a few server connections per worker pool and database, the way a transaction-mode pooler does. Each set of server connections uses one Vault credential, which rotates in the background, so the database sees a small, steady number of logins however many workers connect. Enable it with `AGENT_VAULT_DB_POOLING=true`. Without it, each client session keeps its own server connection and credential.
+With pooling on, the broker multiplexes many client sessions onto a few server connections per worker pool and database, the way a transaction-mode pooler does. Each set of server connections uses one Vault credential, which rotates in the background, so the database sees a small, steady number of logins however many workers connect. Enable it with `GATEHOUSE_DB_POOLING=true`. Without it, each client session keeps its own server connection and credential.
 
 ## How a session runs
 
@@ -34,7 +34,7 @@ The pool key holds everything that decides privileges: the worker pool, the bind
 
 ## Budgets
 
-Each database's server-connection budget is its catalog `maxConns` (for example 150 for core, 300 for others), divided by `AGENT_VAULT_DB_POOL_REPLICAS`. It defaults to `AGENT_VAULT_DB_POOL_BUDGET`, then `AGENT_VAULT_DB_DEFAULT_DATABASE_CONNS`, or 50, when unset. When every connection is busy, a statement waits up to 2 seconds in a queue bounded at twice the budget. Past either bound it is refused with SQLSTATE 53300 and can be retried. `AGENT_VAULT_DB_MAX_CONNS` caps client sessions in pooled mode.
+Each database's server-connection budget is its catalog `maxConns` (for example 150 for core, 300 for others), divided by `GATEHOUSE_DB_POOL_REPLICAS`. It defaults to `GATEHOUSE_DB_POOL_BUDGET`, then `GATEHOUSE_DB_DEFAULT_DATABASE_CONNS`, or 50, when unset. When every connection is busy, a statement waits up to 2 seconds in a queue bounded at twice the budget. Past either bound it is refused with SQLSTATE 53300 and can be retried. `GATEHOUSE_DB_MAX_CONNS` caps client sessions in pooled mode.
 
 ## Credentials
 

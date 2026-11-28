@@ -427,7 +427,7 @@ type CAState struct {
 	UpdatedAt    time.Time
 }
 
-// Store is the persistence interface for Agent Vault.
+// Store is the persistence interface for Gatehouse.
 // All methods are safe for concurrent use.
 type Store interface {
 	// Vaults

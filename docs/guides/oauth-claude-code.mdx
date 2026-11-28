@@ -1,15 +1,15 @@
 ---
 title: "OAuth for Claude Code"
-description: "Manage Claude Code's OAuth tokens through Agent Vault so agents never hold real credentials."
+description: "Manage Claude Code's OAuth tokens through Gatehouse so agents never hold real credentials."
 ---
 
-This guide sets up Agent Vault to manage Claude Code's Anthropic OAuth tokens. The machine where the agent runs has only a placeholder credential file while Agent Vault injects the real token and handles refresh automatically.
+This guide sets up Gatehouse to manage Claude Code's Anthropic OAuth tokens. The machine where the agent runs has only a placeholder credential file while Gatehouse injects the real token and handles refresh automatically.
 
 ## Prerequisites
 
-- A running [Agent Vault instance](/self-hosting/overview).
+- A running [Gatehouse instance](/self-hosting/overview).
 - Claude Code logged in on a machine where you have access to `~/.claude/.credentials.json`.
-- An agent token from Agent Vault with **proxy** role on a vault.
+- An agent token from Gatehouse with **proxy** role on a vault.
 
 ## 1. Get the tokens
 
@@ -23,7 +23,7 @@ You'll need the `accessToken` and `refreshToken` values from this file.
 
 ## 2. Create the OAuth credential
 
-In the Agent Vault dashboard, go to your vault's **Credentials** tab and click **Add credential**.
+In the Gatehouse dashboard, go to your vault's **Credentials** tab and click **Add credential**.
 
 1. Switch to **OAuth** then **Paste tokens**
 2. Fill in:
@@ -58,7 +58,7 @@ In the **Services** tab, add:
 - `mcp-proxy.anthropic.com` handles cloud MCP connectors (Slack, Gmail, Linear, etc.).
 
 <Accordion title="Using a proposal instead">
-If you already have another agent connected to Agent Vault (e.g., using a different LLM provider or an API key), that agent can propose all three services and the OAuth credential in a single proposal:
+If you already have another agent connected to Gatehouse (e.g., using a different LLM provider or an API key), that agent can propose all three services and the OAuth credential in a single proposal:
 
 ```json
 {
@@ -111,13 +111,13 @@ You also need the `.claude.json` onboarding file from the source machine. Copy i
 ## 5. Run Claude Code
 
 ```bash
-export AGENT_VAULT_ADDR="http://<your-agent-vault-host>:14321"
-export AGENT_VAULT_TOKEN="av_agt_..."
-export AGENT_VAULT_VAULT="default"
+export GATEHOUSE_ADDR="http://<your-agent-vault-host>:14321"
+export GATEHOUSE_TOKEN="av_agt_..."
+export GATEHOUSE_VAULT="default"
 agent-vault run -- claude
 ```
 
-Claude Code starts with the placeholder token. The proxy intercepts every API call to `api.anthropic.com`, `platform.claude.com`, and `mcp-proxy.anthropic.com`, replaces `__PLACEHOLDER__` with the real token from Agent Vault, and forwards to the upstream.
+Claude Code starts with the placeholder token. The proxy intercepts every API call to `api.anthropic.com`, `platform.claude.com`, and `mcp-proxy.anthropic.com`, replaces `__PLACEHOLDER__` with the real token from Gatehouse, and forwards to the upstream.
 
 ## How refresh works
 
@@ -134,4 +134,4 @@ cat ~/.claude/.credentials.json
 # Should show "__PLACEHOLDER__" as the accessToken
 ```
 
-Check the Agent Vault **Logs** tab to see proxied requests with `status: 200` and `matched_service: anthropic-api`.
+Check the Gatehouse **Logs** tab to see proxied requests with `status: 200` and `matched_service: anthropic-api`.

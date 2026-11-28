@@ -2,16 +2,16 @@ package cmd
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
 
+	"github.com/Infisical/agent-vault/internal/envcompat"
 	"github.com/Infisical/agent-vault/internal/httpcatalog"
 )
 
 // kvMountEnv names the KV v2 mount for the broker's own documents (audit HMAC key, GitHub App key fallback).
 const (
-	kvMountEnv     = "AGENT_VAULT_KV_MOUNT"
+	kvMountEnv     = "GATEHOUSE_KV_MOUNT"
 	defaultKVMount = "gatehouse"
 )
 
@@ -43,10 +43,10 @@ func catalogSettings(getenv func(string) string) error {
 // validateSettings reads naming settings from validate's flags, defaulting to the broker's own so validate applies the same rules.
 func validateSettings(cmd *cobra.Command) func(string) string {
 	flags := map[string]string{
-		"AGENT_VAULT_CATALOG_ENVIRONMENT": "environment",
-		httpcatalog.KeyPrefixEnv:          "key-prefix",
-		httpcatalog.RolePatternEnv:        "role-pattern",
-		httpcatalog.SettingsMaxBytesEnv:   "settings-max-bytes",
+		"GATEHOUSE_CATALOG_ENVIRONMENT": "environment",
+		httpcatalog.KeyPrefixEnv:        "key-prefix",
+		httpcatalog.RolePatternEnv:      "role-pattern",
+		httpcatalog.SettingsMaxBytesEnv: "settings-max-bytes",
 	}
 	return func(name string) string {
 		value, _ := cmd.Flags().GetString(flags[name])
@@ -56,7 +56,7 @@ func validateSettings(cmd *cobra.Command) func(string) string {
 
 func init() {
 	f := brokerCatalogValidateCmd.Flags()
-	f.String("key-prefix", os.Getenv(httpcatalog.KeyPrefixEnv), "KV path every HTTP key must lie under; empty means "+httpcatalog.DefaultKeyPrefix)
-	f.String("role-pattern", os.Getenv(httpcatalog.RolePatternEnv), "database role naming rule: a regular expression for the role before -readonly or -readwrite, with {environment}; empty means "+httpcatalog.DefaultRolePattern)
-	f.String("settings-max-bytes", os.Getenv(httpcatalog.SettingsMaxBytesEnv), fmt.Sprintf("bytes one Automation's settings may hold, names and values together; empty means %d", httpcatalog.DefaultSettingsMaxBytes))
+	f.String("key-prefix", envcompat.Getenv(httpcatalog.KeyPrefixEnv), "KV path every HTTP key must lie under; empty means "+httpcatalog.DefaultKeyPrefix)
+	f.String("role-pattern", envcompat.Getenv(httpcatalog.RolePatternEnv), "database role naming rule: a regular expression for the role before -readonly or -readwrite, with {environment}; empty means "+httpcatalog.DefaultRolePattern)
+	f.String("settings-max-bytes", envcompat.Getenv(httpcatalog.SettingsMaxBytesEnv), fmt.Sprintf("bytes one Automation's settings may hold, names and values together; empty means %d", httpcatalog.DefaultSettingsMaxBytes))
 }

@@ -17,7 +17,7 @@ export const agentConfig = {
   name: fallback(process.env.AGENT_NAME, "Vaulted Slack Agent"),
   description: fallback(
     process.env.AGENT_DESCRIPTION,
-    "A custom Slack agent that routes outbound API calls through Agent Vault.",
+    "A custom Slack agent that routes outbound API calls through Gatehouse.",
   ),
   mission: fallback(
     process.env.AGENT_MISSION,

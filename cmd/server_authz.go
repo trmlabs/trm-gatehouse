@@ -53,32 +53,32 @@ func attachAuthorization(adapter *mitm.HeaderAdapter, getenv func(string) string
 	return nil
 }
 
-// loadAuthorization reads the HTTP adapter and PostgreSQL broker authorization settings from AGENT_VAULT_* env vars.
+// loadAuthorization reads the HTTP adapter and PostgreSQL broker authorization settings from GATEHOUSE_* env vars.
 // Without a verifier or entitlement source, entries above T0 are refused on the pools that need them.
 func loadAuthorization(getenv func(string) string) (authorization, error) {
 	var a authorization
 	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: runnerid.RefuseRedirects,
 		Transport: &http.Transport{DialContext: netguard.SafeDialContext(netguard.AllowPrivateFromEnv()), TLSHandshakeTimeout: 5 * time.Second}}
-	if url := getenv("AGENT_VAULT_RUNNER_JWKS_URL"); url != "" {
+	if url := getenv("GATEHOUSE_RUNNER_JWKS_URL"); url != "" {
 		if !strings.HasPrefix(url, "https://") {
-			return a, fmt.Errorf("AGENT_VAULT_RUNNER_JWKS_URL must be https")
+			return a, fmt.Errorf("GATEHOUSE_RUNNER_JWKS_URL must be https")
 		}
-		issuer := getenv("AGENT_VAULT_RUNNER_ISSUER")
+		issuer := getenv("GATEHOUSE_RUNNER_ISSUER")
 		if issuer == "" {
 			issuer = "ccr"
 		}
-		domains, err := personDomains("AGENT_VAULT_RUNNER_PERSON_DOMAINS", getenv)
+		domains, err := personDomains("GATEHOUSE_RUNNER_PERSON_DOMAINS", getenv)
 		if err != nil {
 			return a, err
 		}
 		a.runner = &runnerid.Verifier{JWKSURL: url, Issuer: issuer, PersonDomains: domains, Client: client}
 	}
-	sandbox, err := personDomains("AGENT_VAULT_SANDBOX_PERSON_DOMAINS", getenv)
+	sandbox, err := personDomains("GATEHOUSE_SANDBOX_PERSON_DOMAINS", getenv)
 	if err != nil {
 		return a, err
 	}
 	a.sandbox = sandbox
-	if audience := getenv("AGENT_VAULT_CURSOR_AUDIENCE"); audience != "" {
+	if audience := getenv("GATEHOUSE_CURSOR_AUDIENCE"); audience != "" {
 		cursor, err := cursorVerifier(audience, getenv, client)
 		if err != nil {
 			return a, err
@@ -86,33 +86,33 @@ func loadAuthorization(getenv func(string) string) (authorization, error) {
 		a.cursor = cursor
 	}
 	ttl := entitlement.MaxCacheTTL
-	if raw := getenv("AGENT_VAULT_ENTITLEMENT_CACHE_SECONDS"); raw != "" {
+	if raw := getenv("GATEHOUSE_ENTITLEMENT_CACHE_SECONDS"); raw != "" {
 		seconds, err := strconv.Atoi(raw)
 		if err != nil || seconds < 1 || time.Duration(seconds)*time.Second > entitlement.MaxCacheTTL {
-			return a, fmt.Errorf("AGENT_VAULT_ENTITLEMENT_CACHE_SECONDS must be 1 to 300")
+			return a, fmt.Errorf("GATEHOUSE_ENTITLEMENT_CACHE_SECONDS must be 1 to 300")
 		}
 		ttl = time.Duration(seconds) * time.Second
 	}
 	ceiling := entitlement.DefaultMaxLookupsPerMinute
-	if raw := getenv("AGENT_VAULT_ENTITLEMENT_LOOKUPS_PER_MINUTE_MAX"); raw != "" {
+	if raw := getenv("GATEHOUSE_ENTITLEMENT_LOOKUPS_PER_MINUTE_MAX"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 {
-			return a, fmt.Errorf("AGENT_VAULT_ENTITLEMENT_LOOKUPS_PER_MINUTE_MAX must be a positive whole number")
+			return a, fmt.Errorf("GATEHOUSE_ENTITLEMENT_LOOKUPS_PER_MINUTE_MAX must be a positive whole number")
 		}
 		ceiling = n
 	}
 	lookups := entitlement.DefaultLookupsPerMinute
-	if raw := getenv("AGENT_VAULT_ENTITLEMENT_LOOKUPS_PER_MINUTE"); raw != "" {
+	if raw := getenv("GATEHOUSE_ENTITLEMENT_LOOKUPS_PER_MINUTE"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 {
-			return a, fmt.Errorf("AGENT_VAULT_ENTITLEMENT_LOOKUPS_PER_MINUTE must be a positive whole number")
+			return a, fmt.Errorf("GATEHOUSE_ENTITLEMENT_LOOKUPS_PER_MINUTE must be a positive whole number")
 		}
 		lookups = n
 	}
 	if lookups > ceiling {
-		return a, fmt.Errorf("AGENT_VAULT_ENTITLEMENT_LOOKUPS_PER_MINUTE (%d) is above AGENT_VAULT_ENTITLEMENT_LOOKUPS_PER_MINUTE_MAX (%d)", lookups, ceiling)
+		return a, fmt.Errorf("GATEHOUSE_ENTITLEMENT_LOOKUPS_PER_MINUTE (%d) is above GATEHOUSE_ENTITLEMENT_LOOKUPS_PER_MINUTE_MAX (%d)", lookups, ceiling)
 	}
-	switch source := getenv("AGENT_VAULT_ENTITLEMENTS"); {
+	switch source := getenv("GATEHOUSE_ENTITLEMENTS"); {
 	case source == "":
 	case strings.HasPrefix(source, "file:") && strings.HasPrefix(source, "file:/"):
 		a.entitlements = &entitlement.Cache{Source: entitlement.FileSource{Path: strings.TrimPrefix(source, "file:")}, TTL: ttl, LookupsPerMinute: lookups}
@@ -123,19 +123,19 @@ func loadAuthorization(getenv func(string) string) (authorization, error) {
 		}
 		a.entitlements = &entitlement.Cache{Source: g, TTL: ttl, LookupsPerMinute: lookups}
 	default:
-		return a, fmt.Errorf("AGENT_VAULT_ENTITLEMENTS must be unset, graph or file:/absolute/path")
+		return a, fmt.Errorf("GATEHOUSE_ENTITLEMENTS must be unset, graph or file:/absolute/path")
 	}
 	return a, nil
 }
 
 // graphSource reads the Graph settings; all are required so a broker fails at start, not at its first lookup.
 func graphSource(getenv func(string) string, client *http.Client) (entitlement.GraphSource, error) {
-	tenant, app, file := getenv("AGENT_VAULT_GRAPH_TENANT_ID"), getenv("AGENT_VAULT_GRAPH_CLIENT_ID"), getenv("AGENT_VAULT_GRAPH_TOKEN_FILE")
+	tenant, app, file := getenv("GATEHOUSE_GRAPH_TENANT_ID"), getenv("GATEHOUSE_GRAPH_CLIENT_ID"), getenv("GATEHOUSE_GRAPH_TOKEN_FILE")
 	if !uuidPattern.MatchString(tenant) || !uuidPattern.MatchString(app) {
-		return entitlement.GraphSource{}, fmt.Errorf("AGENT_VAULT_ENTITLEMENTS=graph needs AGENT_VAULT_GRAPH_TENANT_ID and AGENT_VAULT_GRAPH_CLIENT_ID as lower-case GUIDs")
+		return entitlement.GraphSource{}, fmt.Errorf("GATEHOUSE_ENTITLEMENTS=graph needs GATEHOUSE_GRAPH_TENANT_ID and GATEHOUSE_GRAPH_CLIENT_ID as lower-case GUIDs")
 	}
 	if !strings.HasPrefix(file, "/") {
-		return entitlement.GraphSource{}, fmt.Errorf("AGENT_VAULT_ENTITLEMENTS=graph needs AGENT_VAULT_GRAPH_TOKEN_FILE as an absolute path")
+		return entitlement.GraphSource{}, fmt.Errorf("GATEHOUSE_ENTITLEMENTS=graph needs GATEHOUSE_GRAPH_TOKEN_FILE as an absolute path")
 	}
 	token := &entitlement.FederatedToken{TenantID: tenant, ClientID: app, AssertionFile: file, Client: client}
 	return entitlement.GraphSource{Endpoint: entitlement.GraphEndpoint, Token: token.Token, Client: client}, nil
@@ -144,27 +144,27 @@ func graphSource(getenv func(string) string, client *http.Client) (entitlement.G
 // A Cursor audience without a team is refused: Cursor does not allowlist audiences, so the team keeps other companies' runs out.
 func cursorVerifier(audience string, getenv func(string) string, client *http.Client) (*runnerid.CursorVerifier, error) {
 	if !audiencePattern.MatchString(audience) {
-		return nil, fmt.Errorf("AGENT_VAULT_CURSOR_AUDIENCE must be printable with no spaces")
+		return nil, fmt.Errorf("GATEHOUSE_CURSOR_AUDIENCE must be printable with no spaces")
 	}
 	var teams []string
-	for _, t := range strings.Split(getenv("AGENT_VAULT_CURSOR_TEAM_IDS"), ",") {
+	for _, t := range strings.Split(getenv("GATEHOUSE_CURSOR_TEAM_IDS"), ",") {
 		if !teamPattern.MatchString(t) {
-			return nil, fmt.Errorf("AGENT_VAULT_CURSOR_TEAM_IDS must be Cursor team IDs (decimal), comma separated")
+			return nil, fmt.Errorf("GATEHOUSE_CURSOR_TEAM_IDS must be Cursor team IDs (decimal), comma separated")
 		}
 		teams = append(teams, t)
 	}
-	domains, err := personDomains("AGENT_VAULT_CURSOR_PERSON_DOMAINS", getenv)
+	domains, err := personDomains("GATEHOUSE_CURSOR_PERSON_DOMAINS", getenv)
 	if err != nil {
 		return nil, err
 	}
-	people, err := cursorPeople(getenv("AGENT_VAULT_CURSOR_PEOPLE_FILE"))
+	people, err := cursorPeople(getenv("GATEHOUSE_CURSOR_PEOPLE_FILE"))
 	if err != nil {
 		return nil, err
 	}
 	if people != nil && len(domains) > 0 {
-		slog.Warn("AGENT_VAULT_CURSOR_PERSON_DOMAINS is ignored because AGENT_VAULT_CURSOR_PEOPLE_FILE is set; the file alone names Cursor persons")
+		slog.Warn("GATEHOUSE_CURSOR_PERSON_DOMAINS is ignored because GATEHOUSE_CURSOR_PEOPLE_FILE is set; the file alone names Cursor persons")
 	}
-	url, issuer := getenv("AGENT_VAULT_CURSOR_JWKS_URL"), getenv("AGENT_VAULT_CURSOR_ISSUER")
+	url, issuer := getenv("GATEHOUSE_CURSOR_JWKS_URL"), getenv("GATEHOUSE_CURSOR_ISSUER")
 	if url == "" {
 		url = runnerid.CursorJWKSURL
 	}
@@ -172,7 +172,7 @@ func cursorVerifier(audience string, getenv func(string) string, client *http.Cl
 		issuer = runnerid.CursorIssuer
 	}
 	if !strings.HasPrefix(url, "https://") {
-		return nil, fmt.Errorf("AGENT_VAULT_CURSOR_JWKS_URL must be https")
+		return nil, fmt.Errorf("GATEHOUSE_CURSOR_JWKS_URL must be https")
 	}
 	return &runnerid.CursorVerifier{JWKSURL: url, Issuer: issuer, Audience: audience, TeamIDs: teams, PersonDomains: domains, People: people, Client: client}, nil
 }
@@ -193,13 +193,13 @@ func personDomains(name string, getenv func(string) string) ([]string, error) {
 	return domains, nil
 }
 
-// cursorPeople reads AGENT_VAULT_CURSOR_PEOPLE_FILE, a JSON object of Cursor user ID to Entra object ID; unset is nil.
+// cursorPeople reads GATEHOUSE_CURSOR_PEOPLE_FILE, a JSON object of Cursor user ID to Entra object ID; unset is nil.
 // Any other problem is an error: a bad map must stop startup, never widen who is named.
 func cursorPeople(path string) (map[string]string, error) {
 	if path == "" {
 		return nil, nil
 	}
-	const name = "AGENT_VAULT_CURSOR_PEOPLE_FILE"
+	const name = "GATEHOUSE_CURSOR_PEOPLE_FILE"
 	if !strings.HasPrefix(path, "/") {
 		return nil, fmt.Errorf("%s must be an absolute path", name)
 	}
@@ -242,7 +242,7 @@ var (
 	uuidPattern     = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
-// maxSubagentWaitSeconds caps AGENT_VAULT_SUBAGENT_WAIT_SECONDS so a huge value cannot overflow or hold a request for hours.
+// maxSubagentWaitSeconds caps GATEHOUSE_SUBAGENT_WAIT_SECONDS so a huge value cannot overflow or hold a request for hours.
 const maxSubagentWaitSeconds = 600
 
 // sessionBinder is the store's runner-session pin table, or nil when it cannot hold one (claude-session pools then refuse every session).
@@ -258,7 +258,7 @@ func sessionBinder(st, pods any) authorize.Binder {
 		return b
 	}
 	return &authorize.Subagents{Binder: b, Registry: registry, Pods: live,
-		Wait: time.Duration(min(intEnvValue("AGENT_VAULT_SUBAGENT_WAIT_SECONDS"), maxSubagentWaitSeconds)) * time.Second}
+		Wait: time.Duration(min(intEnvValue("GATEHOUSE_SUBAGENT_WAIT_SECONDS"), maxSubagentWaitSeconds)) * time.Second}
 }
 
 // subagentsServable refuses to start when the catalog grants subagents but the binder cannot serve them.
@@ -268,7 +268,7 @@ func subagentsServable(adapter *mitm.HeaderAdapter) error {
 	}
 	for _, p := range adapter.Catalog.Current().Pools() {
 		if p.GrantsSubagents() {
-			return fmt.Errorf("the catalog grants subagents, which need a store with registrations and live Pod reads (not AGENT_VAULT_WORKLOAD_ATTESTATION=tokenreview)")
+			return fmt.Errorf("the catalog grants subagents, which need a store with registrations and live Pod reads (not GATEHOUSE_WORKLOAD_ATTESTATION=tokenreview)")
 		}
 	}
 	return nil
@@ -276,18 +276,18 @@ func subagentsServable(adapter *mitm.HeaderAdapter) error {
 
 // gumloopVerifier is nil when no Gumloop setting is set (the issuer alone is a partial config and fails), and refuses Gumloop settings without the static-token port; else the JWKS URL (https) and audience are both required; the issuer env var overrides the default issuer.
 func gumloopVerifier(getenv func(string) string) (*runnerid.GumloopVerifier, error) {
-	url, audience, issuer := getenv("AGENT_VAULT_GUMLOOP_JWKS_URL"), getenv("AGENT_VAULT_GUMLOOP_AUDIENCE"), getenv("AGENT_VAULT_GUMLOOP_ISSUER")
+	url, audience, issuer := getenv("GATEHOUSE_GUMLOOP_JWKS_URL"), getenv("GATEHOUSE_GUMLOOP_AUDIENCE"), getenv("GATEHOUSE_GUMLOOP_ISSUER")
 	if url == "" && audience == "" && issuer == "" {
 		return nil, nil
 	}
-	if getenv("AGENT_VAULT_STATIC_TOKEN_PORT") == "" {
-		return nil, fmt.Errorf("AGENT_VAULT_GUMLOOP_* needs AGENT_VAULT_STATIC_TOKEN_PORT")
+	if getenv("GATEHOUSE_STATIC_TOKEN_PORT") == "" {
+		return nil, fmt.Errorf("GATEHOUSE_GUMLOOP_* needs GATEHOUSE_STATIC_TOKEN_PORT")
 	}
 	if !strings.HasPrefix(url, "https://") {
-		return nil, fmt.Errorf("AGENT_VAULT_GUMLOOP_JWKS_URL must be https")
+		return nil, fmt.Errorf("GATEHOUSE_GUMLOOP_JWKS_URL must be https")
 	}
 	if !audiencePattern.MatchString(audience) {
-		return nil, fmt.Errorf("AGENT_VAULT_GUMLOOP_AUDIENCE must be printable with no spaces")
+		return nil, fmt.Errorf("GATEHOUSE_GUMLOOP_AUDIENCE must be printable with no spaces")
 	}
 	if issuer == "" {
 		issuer = runnerid.GumloopIssuer
@@ -324,18 +324,18 @@ func idTokenVerifier(catalog interface{ Current() httpcatalog.Catalog }, gumloop
 }
 
 func googleVerifier(getenv func(string) string) (*runnerid.GoogleVerifier, error) {
-	audience, url := getenv("AGENT_VAULT_GOOGLE_AUDIENCE"), getenv("AGENT_VAULT_GOOGLE_JWKS_URL")
+	audience, url := getenv("GATEHOUSE_GOOGLE_AUDIENCE"), getenv("GATEHOUSE_GOOGLE_JWKS_URL")
 	if audience == "" && url == "" {
 		return nil, nil
 	}
-	if getenv("AGENT_VAULT_STATIC_TOKEN_PORT") == "" {
-		return nil, fmt.Errorf("AGENT_VAULT_GOOGLE_* needs AGENT_VAULT_STATIC_TOKEN_PORT")
+	if getenv("GATEHOUSE_STATIC_TOKEN_PORT") == "" {
+		return nil, fmt.Errorf("GATEHOUSE_GOOGLE_* needs GATEHOUSE_STATIC_TOKEN_PORT")
 	}
 	if !strings.HasPrefix(url, "https://") {
-		return nil, fmt.Errorf("AGENT_VAULT_GOOGLE_JWKS_URL must be https")
+		return nil, fmt.Errorf("GATEHOUSE_GOOGLE_JWKS_URL must be https")
 	}
 	if !audiencePattern.MatchString(audience) {
-		return nil, fmt.Errorf("AGENT_VAULT_GOOGLE_AUDIENCE must be printable with no spaces")
+		return nil, fmt.Errorf("GATEHOUSE_GOOGLE_AUDIENCE must be printable with no spaces")
 	}
 	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: runnerid.RefuseRedirects,
 		Transport: &http.Transport{DialContext: netguard.SafeDialContext(netguard.AllowPrivateFromEnv()), TLSHandshakeTimeout: 5 * time.Second}}

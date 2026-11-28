@@ -44,7 +44,7 @@ type FixedConfig struct {
 	MaxConnections int `json:"maxConnections,omitempty"`
 	// HandshakeSeconds bounds each connection's setup (default 10, 1 to 300).
 	HandshakeSeconds int `json:"handshakeSeconds,omitempty"`
-	// SessionWaitSeconds is how long a connection waits for a run token (default 3, 1 to 4).
+	// SessionWaitSeconds is how long a connection waits for a Cursor claim, or a Claude session file on CONNECT only (default 3, 1 to 4).
 	SessionWaitSeconds int           `json:"sessionWaitSeconds,omitempty"`
 	Shared             *SharedConfig `json:"shared,omitempty"`
 	// TLS, shared mode only, serves every listener but AdminListen.
@@ -81,6 +81,11 @@ type UpstreamConfig struct {
 	// SessionSocketDir, self mode instead of SessionFile: the Cursor identity socket directory; no claim or several sockets sends nothing.
 	SessionSocketDir string `json:"sessionSocketDir,omitempty"`
 	SessionAudience  string `json:"sessionAudience,omitempty"`
+}
+
+// waitsForSession is true when the upstream has a run token source a connection can wait on.
+func (u UpstreamConfig) waitsForSession() bool {
+	return u.SessionFile != "" || u.SessionSocketDir != ""
 }
 
 func (u UpstreamConfig) hasSession() bool {
@@ -143,7 +148,7 @@ type BrowserConfig struct {
 var safeName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,252}$`)
 var containerName = regexp.MustCompile(`^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$`)
 
-// sessionAudience matches the broker's AGENT_VAULT_CURSOR_AUDIENCE pattern.
+// sessionAudience matches the broker's GATEHOUSE_CURSOR_AUDIENCE pattern.
 var sessionAudience = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,252}$`)
 var errConfig = errors.New("invalid fixed task relay configuration")
 
@@ -191,7 +196,7 @@ func (c FixedConfig) Validate(now time.Time) error {
 		c.HandshakeSeconds < 0 || c.HandshakeSeconds > 300 {
 		return errConfig
 	}
-	if c.SessionWaitSeconds < 0 || c.SessionWaitSeconds > 4 || (c.SessionWaitSeconds != 0 && !c.hasCursorUpstream()) || c.waitConsumesHandshake() {
+	if c.SessionWaitSeconds < 0 || c.SessionWaitSeconds > 4 || (c.SessionWaitSeconds != 0 && !c.hasSessionUpstream()) || c.waitConsumesHandshake() {
 		return errConfig
 	}
 	if c.ActivityRetentionSeconds != 0 && (c.AdminListen == "" || c.ActivityRetentionSeconds < 60 || c.ActivityRetentionSeconds > 366*24*3600) {
@@ -354,9 +359,9 @@ func (c FixedConfig) activityRetention() time.Duration {
 	return time.Duration(c.ActivityRetentionSeconds) * time.Second
 }
 
-// hasCursorUpstream is true when any upstream reads its run token from a Cursor identity socket.
-func (c FixedConfig) hasCursorUpstream() bool {
-	cursor := c.Connect != nil && c.Connect.Upstream.SessionSocketDir != ""
+// hasSessionUpstream is true when any upstream waits for a run token: a Cursor socket, or a Claude session file on Connect only.
+func (c FixedConfig) hasSessionUpstream() bool {
+	cursor := c.Connect != nil && c.Connect.Upstream.waitsForSession()
 	for _, p := range c.postgresBindings() {
 		cursor = cursor || p.Upstream.SessionSocketDir != ""
 	}
@@ -378,7 +383,7 @@ func (c FixedConfig) waitConsumesHandshake() bool {
 	if c.HandshakeSeconds != 0 {
 		handshake = time.Duration(c.HandshakeSeconds) * time.Second
 	}
-	return c.hasCursorUpstream() && wait+sessionReserve > handshake
+	return c.hasSessionUpstream() && wait+sessionReserve > handshake
 }
 
 func (c FixedConfig) postgresBindings() []PostgresConfig {

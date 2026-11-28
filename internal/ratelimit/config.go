@@ -2,10 +2,11 @@ package ratelimit
 
 import (
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Infisical/agent-vault/internal/envcompat"
 )
 
 // Profile is a named bundle of tier defaults.
@@ -34,7 +35,7 @@ type TierConfig struct {
 type Config struct {
 	Profile Profile
 	Off     bool
-	Locked  bool // true when AGENT_VAULT_RATELIMIT_LOCK=true
+	Locked  bool // true when GATEHOUSE_RATELIMIT_LOCK=true
 	Tiers   [tierCount]TierConfig
 }
 
@@ -113,45 +114,45 @@ type EnvSetMask struct {
 // so callers can hold it in a variable without referencing tierCount.
 type EnvMasks [tierCount]EnvSetMask
 
-// LoadFromEnv returns a Config from the environment plus a mask of env-set knobs; AGENT_VAULT_RATELIMIT_LOCK=true pins it against UI overrides.
+// LoadFromEnv returns a Config from the environment plus a mask of env-set knobs; GATEHOUSE_RATELIMIT_LOCK=true pins it against UI overrides.
 func LoadFromEnv() (Config, EnvMasks) {
-	profile := Profile(strings.ToLower(os.Getenv("AGENT_VAULT_RATELIMIT_PROFILE")))
+	profile := Profile(strings.ToLower(envcompat.Getenv("GATEHOUSE_RATELIMIT_PROFILE")))
 	if profile == "" {
 		profile = ProfileDefault
 	}
 	cfg := DefaultsFor(profile)
-	cfg.Locked = strings.EqualFold(os.Getenv("AGENT_VAULT_RATELIMIT_LOCK"), "true")
+	cfg.Locked = strings.EqualFold(envcompat.Getenv("GATEHOUSE_RATELIMIT_LOCK"), "true")
 	var mask EnvMasks
 	if cfg.Off {
 		return cfg, mask
 	}
 	for t := Tier(0); t < tierCount; t++ {
-		prefix := "AGENT_VAULT_RATELIMIT_" + t.String() + "_"
-		if v := os.Getenv(prefix + "RATE"); v != "" {
+		prefix := "GATEHOUSE_RATELIMIT_" + t.String() + "_"
+		if v := envcompat.Getenv(prefix + "RATE"); v != "" {
 			if f, err := strconv.ParseFloat(v, 64); err == nil {
 				cfg.Tiers[t].Rate = f
 				mask[t].Rate = true
 			}
 		}
-		if v := os.Getenv(prefix + "BURST"); v != "" {
+		if v := envcompat.Getenv(prefix + "BURST"); v != "" {
 			if n, err := strconv.Atoi(v); err == nil {
 				cfg.Tiers[t].Burst = n
 				mask[t].Burst = true
 			}
 		}
-		if v := os.Getenv(prefix + "WINDOW"); v != "" {
+		if v := envcompat.Getenv(prefix + "WINDOW"); v != "" {
 			if d, err := time.ParseDuration(v); err == nil {
 				cfg.Tiers[t].Window = d
 				mask[t].Window = true
 			}
 		}
-		if v := os.Getenv(prefix + "MAX"); v != "" {
+		if v := envcompat.Getenv(prefix + "MAX"); v != "" {
 			if n, err := strconv.Atoi(v); err == nil {
 				cfg.Tiers[t].Max = n
 				mask[t].Max = true
 			}
 		}
-		if v := os.Getenv(prefix + "CONCURRENCY"); v != "" {
+		if v := envcompat.Getenv(prefix + "CONCURRENCY"); v != "" {
 			if n, err := strconv.Atoi(v); err == nil {
 				cfg.Tiers[t].Concurrency = n
 				mask[t].Concurrency = true

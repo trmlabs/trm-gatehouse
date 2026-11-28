@@ -32,13 +32,13 @@ func TestBoolEnvValue(t *testing.T) {
 		"0": false, "false": false, "": false, "nonsense": false,
 	}
 	for raw, want := range cases {
-		t.Setenv("AGENT_VAULT_DB_BROKER", raw)
-		if got := boolEnvValue("AGENT_VAULT_DB_BROKER"); got != want {
+		t.Setenv("GATEHOUSE_DB_BROKER", raw)
+		if got := boolEnvValue("GATEHOUSE_DB_BROKER"); got != want {
 			t.Errorf("boolEnvValue(%q) = %v, want %v", raw, got, want)
 		}
 	}
-	os.Unsetenv("AGENT_VAULT_DB_BROKER")
-	if boolEnvValue("AGENT_VAULT_DB_BROKER") {
+	os.Unsetenv("GATEHOUSE_DB_BROKER")
+	if boolEnvValue("GATEHOUSE_DB_BROKER") {
 		t.Error("unset should be false")
 	}
 }

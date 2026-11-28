@@ -33,7 +33,7 @@ var databaseCmd = &cobra.Command{
 Each database references a HashiCorp Vault database secrets-engine mount and
 role; the broker mints short-lived credentials from them at connect time and
 never stores a database password. An agent connects to the broker carrying only
-its Agent Vault token and selects a database by name.
+its Gatehouse token and selects a database by name.
 
 Changes take effect immediately — the broker resolves databases live, so no
 restart is needed after add or remove.`,

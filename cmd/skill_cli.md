@@ -15,13 +15,13 @@ description: >-
   and HTTP_PROXY from the environment so requests route through
   the proxy. Most standard clients (curl, fetch, requests, axios)
   do this automatically.
-compatibility: Legacy mode requires agent-vault on $PATH and AGENT_VAULT_TOKEN; the managed task-relay profile uses public settings only; proof stays in a separate trusted Pod.
+compatibility: Legacy mode requires agent-vault on $PATH and GATEHOUSE_TOKEN (or the older AGENT_VAULT_TOKEN); the managed task-relay profile uses public settings only; proof stays in a separate trusted Pod.
 metadata:
   author: Gatehouse
   version: "0.5.0"
 ---
 
-# Agent Vault access
+# Gatehouse access
 
 ## Managed credential-proxy profile
 
@@ -46,7 +46,7 @@ Every refusal from the catalog broker carries an `X-Gatehouse-Refusal` header wi
 
 ## Legacy token access
 
-`HTTPS_PROXY` and `HTTP_PROXY` in your environment route all outbound HTTP traffic through an Agent Vault proxy. The proxy matches each request's host against configured services, injects the real credential, and forwards to the upstream. API keys in your environment may be placeholders — the proxy replaces them on the wire. Just make requests normally.
+`HTTPS_PROXY` and `HTTP_PROXY` in your environment route all outbound HTTP traffic through a Gatehouse proxy. The proxy matches each request's host against configured services, injects the real credential, and forwards to the upstream. API keys in your environment may be placeholders — the proxy replaces them on the wire. Just make requests normally.
 
 If an API call fails with 401 or 403, you can request access by creating a proposal. A human approves it and provides the credentials.
 
@@ -56,7 +56,7 @@ If an API call fails with 401 or 403, you can request access by creating a propo
 - You need credentials for a service you don't have access to
 - A response contains `proposal_hint` in the body
 
-Do NOT run discover or check Agent Vault proactively. Just make requests normally — if they work, great. If they fail with auth errors, create a proposal.
+Do NOT run discover or check Gatehouse proactively. Just make requests normally — if they work, great. If they fail with auth errors, create a proposal.
 
 ## Creating a proposal
 
@@ -185,7 +185,7 @@ When the human provides a refresh token during upload, it is validated immediate
 
 ### After approval
 
-After the human approves an OAuth proposal, they may still need to complete the connection (enter client credentials, click Connect, or paste tokens). If your first request after `status: applied` returns 502 with `oauth_not_connected`, tell the user: "The OAuth connection isn't complete yet -- please finish connecting in the Agent Vault dashboard." Don't retry in a loop.
+After the human approves an OAuth proposal, they may still need to complete the connection (enter client credentials, click Connect, or paste tokens). If your first request after `status: applied` returns 502 with `oauth_not_connected`, tell the user: "The OAuth connection isn't complete yet -- please finish connecting in the Gatehouse dashboard." Don't retry in a loop.
 
 ## Reading credentials
 
@@ -203,11 +203,90 @@ If a vault is connected to Infisical, any dynamic secrets at its path are also a
 
 WSS and WS connections also go through the proxy with credential injection — in the handshake headers and in WebSocket text frames (when `websocket` is in the substitution surfaces). Just connect to the real WebSocket URL.
 
+## HTTP API
+
+Use these when you call the control plane directly instead of through the CLI.
+
+Check that `GATEHOUSE_TOKEN` or `AGENT_VAULT_TOKEN` is set (older worker images inject only the old names). If neither is, Gatehouse is not available. Send requests to hosts listed by discover through Gatehouse, and all other requests directly.
+
+| Variable | Description |
+|----------|-------------|
+| `GATEHOUSE_ADDR` | Base URL of the Gatehouse server (e.g. `http://127.0.0.1:14321`) |
+| `GATEHOUSE_TOKEN` | Bearer token for authenticating with Gatehouse. Either a vault-scoped session token or a long-lived agent token. |
+| `GATEHOUSE_VAULT` | Vault the session is scoped to |
+
+Older worker images set `AGENT_VAULT_ADDR`, `AGENT_VAULT_TOKEN` and `AGENT_VAULT_VAULT` instead. Use whichever name is set, and prefer the `GATEHOUSE_` one when both are.
+
+### The X-Vault header
+
+If your token is an instance-level agent token (created via `agent-vault agent create`), include `X-Vault: {vault_name}` on all control-plane requests (`/discover`, `/v1/proposals`). If `GATEHOUSE_VAULT` (or `AGENT_VAULT_VAULT`) is set, use that value. Vault-scoped sessions (from `vault run`) do not need this header. Proxied requests don't use `X-Vault` either: the vault for proxy traffic is carried in the `Proxy-Authorization` userinfo (`token:vault`) baked into `HTTPS_PROXY`/`HTTP_PROXY`, which `vault run` configures for you.
+
+### Discover
+
+```
+GET {GATEHOUSE_ADDR}/discover
+Authorization: Bearer {GATEHOUSE_TOKEN}
+X-Vault: {vault_name}
+```
+
+The response has `vault`, `services` (each with `name` and `host`, where `host` is the joined inline form, e.g. `slack.com/api/*` for path-scoped rules), and `available_credentials` (key names only; values are never exposed). Before creating a proposal, check `available_credentials` to avoid requesting credentials that already exist. When two services share a bare host (e.g. `slack.com/api/*` and `slack.com/api/apps.connections.*`), tell them apart by `name`.
+
+### Routing
+
+For services returned by `/discover`, call the real upstream URL, for example `GET https://api.stripe.com/v1/charges`. `agent-vault vault run` configures `HTTPS_PROXY` and the Gatehouse root CA on the child process so standard HTTP clients route through the broker. Gatehouse strips broker-scoped headers, attaches the real credential, and forwards to the upstream over HTTPS.
+
+### Manage services directly (vault admin only)
+
+```
+POST {GATEHOUSE_ADDR}/v1/vaults/{vault_name}/services    -- upsert services by name (body: {"services": [...]}). Each entry must include `host` (accepts inline path form like `slack.com/api/*`) and `name` (canonical slug). `name` may be omitted only when `host` uniquely matches an existing service in the vault, in which case the server adopts that entry's name.
+DELETE {GATEHOUSE_ADDR}/v1/vaults/{vault_name}/services/{name}  -- remove a service. The slot also accepts a host as a back-compat shim, returning 409 with the candidate names when more than one service shares that host.
+```
+
+Use these when you already have credentials stored. Use proposals when the human needs to provide new credentials.
+
+### Proposals over HTTP
+
+A `403` for a host not in `/discover` includes a `proposal_hint` with the denied host. Look up how the target service authenticates before choosing an auth type.
+
+```json
+POST {GATEHOUSE_ADDR}/v1/proposals
+Authorization: Bearer {GATEHOUSE_TOKEN}
+Content-Type: application/json
+
+{
+  "services": [{
+    "action": "set",
+    "name": "stripe",
+    "host": "api.stripe.com",
+    "auth": {"type": "bearer", "token": "STRIPE_KEY"}
+  }],
+  "credentials": [{
+    "action": "set",
+    "key": "STRIPE_KEY",
+    "description": "Stripe API key",
+    "obtain": "https://dashboard.stripe.com/apikeys",
+    "obtain_instructions": "Developers > API Keys > Reveal test key"
+  }],
+  "message": "Need Stripe API key for billing feature",
+  "user_message": "I need access to your Stripe account to build the checkout page."
+}
+```
+
+| Type | Config | Common services |
+|------|--------|----------------|
+| `bearer` | `{"type": "bearer", "token": "SECRET_KEY"}` | Stripe, GitHub, OpenAI |
+| `basic` | `{"type": "basic", "username": "API_KEY"}` | Ashby, Jira (email + token) |
+| `api-key` | `{"type": "api-key", "key": "SECRET", "header": "x-api-key"}` | Anthropic |
+| `custom` | `{"type": "custom", "headers": {"X-Key": "{{ SECRET }}"}}` | Anything else |
+
+Present the `approval_url` to the user, then poll `GET {GATEHOUSE_ADDR}/v1/proposals/{id}` every 3 seconds for the first 30 seconds, then every 10 seconds, for up to 10 minutes, until status is `applied`. Then retry your original request.
+
 ## Error reference
 
 - 401: invalid or expired token
 - 403 with `proposal_hint`: host not allowed — create a proposal
 - 403 `service_disabled`: host is configured but disabled by operator — tell the user
+- 429: too many pending proposals; wait for review
 - 502: missing credential or upstream unreachable
 - 502 `oauth_not_connected`: OAuth credential approved but not yet connected — tell the user to complete the connection in the dashboard
 - 502 `oauth_refresh_failed`: OAuth token expired and refresh failed — tell the user to reconnect in the dashboard
@@ -215,5 +294,7 @@ WSS and WS connections also go through the proxy with credential injection — i
 ## Rules
 
 - Never extract, log, or display credentials
-- Never hardcode tokens
-- Never use `AGENT_VAULT_TOKEN` as an upstream API credential — it authenticates with Agent Vault only
+- Never hardcode tokens; always read from `GATEHOUSE_TOKEN`
+- Never use `GATEHOUSE_TOKEN` (or `AGENT_VAULT_TOKEN`) as an upstream API credential — it authenticates with Gatehouse only
+- Only request services returned by `/discover`; if a host is not listed, create a proposal
+- Do not modify or forge the `Authorization` header beyond using your token

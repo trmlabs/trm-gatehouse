@@ -1,9 +1,9 @@
 /** Shared configuration for `AgentVault` and `VaultClient`; values resolve config param, then environment, then default. */
 export interface ClientConfig {
-  /** Authentication token; falls back to `AGENT_VAULT_TOKEN`. */
+  /** Authentication token; falls back to `GATEHOUSE_TOKEN`. */
   token?: string;
 
-  /** Server base URL; falls back to `AGENT_VAULT_ADDR`, then `http://localhost:14321`. */
+  /** Server base URL; falls back to `GATEHOUSE_ADDR`, then `http://localhost:14321`. */
   address?: string;
 
   /** Extra headers included on every request. */

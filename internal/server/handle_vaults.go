@@ -588,7 +588,7 @@ type infisicalSnapshot struct {
 func (s *Server) prepareInfisicalSnapshot(w http.ResponseWriter, ctx context.Context, logName string, cs *vaultCreateCredentialStoreRequest) (infisicalSnapshot, bool) {
 	if s.infisicalClient == nil {
 		jsonCodedError(w, http.StatusServiceUnavailable, "infisical_not_configured",
-			"Infisical is not configured on this Agent Vault instance. Set INFISICAL_URL and a supported auth method's env vars.")
+			"Infisical is not configured on this Gatehouse instance. Set INFISICAL_URL and a supported auth method's env vars.")
 		return infisicalSnapshot{}, false
 	}
 	if cs.Kind != store.CredentialStoreInfisical {
@@ -760,7 +760,7 @@ func (s *Server) handleVaultCredentialStorePatch(w http.ResponseWriter, r *http.
 func (s *Server) createHashicorpVault(w http.ResponseWriter, ctx context.Context, actor *Actor, req vaultCreateRequest) {
 	if s.hashicorpClient == nil {
 		jsonCodedError(w, http.StatusServiceUnavailable, "hashicorp_not_configured",
-			"HashiCorp Vault is not configured on this Agent Vault instance. Set VAULT_ADDR and a supported auth method's env vars.")
+			"HashiCorp Vault is not configured on this Gatehouse instance. Set VAULT_ADDR and a supported auth method's env vars.")
 		return
 	}
 	cs := req.CredentialStore

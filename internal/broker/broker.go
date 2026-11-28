@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/Infisical/agent-vault/internal/envcompat"
 )
 
 // Config represents a vault's broker configuration as stored in YAML files.
@@ -782,7 +783,7 @@ func ValidatePort(port *int) error {
 // hostLabelPattern matches a valid hostname (RFC 952 / RFC 1123 style).
 var hostLabelPattern = regexp.MustCompile(`^([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$`)
 
-// internalHosts are blocked by default against SSRF; AGENT_VAULT_DEV_MODE allows them for localhost development.
+// internalHosts are blocked by default against SSRF; GATEHOUSE_DEV_MODE allows them for localhost development.
 var internalHosts = []string{
 	"localhost", "localhost.localdomain", "internal",
 	"kubernetes", "kubernetes.default",
@@ -826,12 +827,12 @@ func ValidateHost(host string) error {
 		return nil
 	}
 
-	devMode := strings.EqualFold(os.Getenv("AGENT_VAULT_DEV_MODE"), "true")
+	devMode := strings.EqualFold(envcompat.Getenv("GATEHOUSE_DEV_MODE"), "true")
 	if !devMode {
 		lower := strings.ToLower(h)
 		for _, internal := range internalHosts {
 			if lower == internal {
-				return fmt.Errorf("host %q is a local/internal name and is not allowed (set AGENT_VAULT_DEV_MODE=true to override)", host)
+				return fmt.Errorf("host %q is a local/internal name and is not allowed (set GATEHOUSE_DEV_MODE=true to override)", host)
 			}
 		}
 	}

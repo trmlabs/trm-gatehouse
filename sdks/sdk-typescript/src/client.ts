@@ -26,7 +26,7 @@ export interface DeleteVaultResult {
   deleted: boolean;
 }
 
-/** Instance-level client for Agent Vault, for an instance-level agent token (`av_agt_...`) that can access multiple vaults. */
+/** Instance-level client for Gatehouse, for an instance-level agent token (`av_agt_...`) that can access multiple vaults. */
 export class AgentVault {
   /** @internal */
   readonly _httpClient: HttpClient;

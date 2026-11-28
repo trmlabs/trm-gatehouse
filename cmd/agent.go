@@ -194,7 +194,7 @@ var agentRotateCmd = &cobra.Command{
 		w := cmd.OutOrStdout()
 		fmt.Fprintf(w, "%s Agent %q token rotated.\n", successText("✓"), name)
 		fmt.Fprintf(w, "\n%s %s\n", fieldLabel("Agent token:"), result.AvAgentToken)
-		fmt.Fprintf(w, "\nUpdate AGENT_VAULT_TOKEN wherever the agent runs. The previous token is now invalid.\n")
+		fmt.Fprintf(w, "\nUpdate GATEHOUSE_TOKEN wherever the agent runs. The previous token is now invalid.\n")
 
 		if err := copyToClipboard(result.AvAgentToken); err == nil {
 			fmt.Fprintf(w, "\n(Token copied to clipboard)\n")

@@ -59,8 +59,8 @@ func TestProjectedProofAcrossHTTPAndPostgres(t *testing.T) {
 }
 
 func exerciseIngress(t *testing.T, resolver *Resolver, proof string, denials []ingressDenial) {
-	t.Setenv("AGENT_VAULT_ALLOW_PRIVATE_RANGES", "true")
-	t.Setenv("AGENT_VAULT_TOKEN", "")
+	t.Setenv("GATEHOUSE_ALLOW_PRIVATE_RANGES", "true")
+	t.Setenv("GATEHOUSE_TOKEN", "")
 	var httpCalls, pgCalls atomic.Int64
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		httpCalls.Add(1)

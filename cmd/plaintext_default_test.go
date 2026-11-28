@@ -20,7 +20,7 @@ func TestProductionBuildRefusesPlaintextDatabases(t *testing.T) {
 	t.Cleanup(func() { httpcatalog.Environment.Store("") })
 	var logs bytes.Buffer
 	testPlaintextDatabases(func(k string) string {
-		if k == "AGENT_VAULT_CATALOG_PLAINTEXT_DATABASES" {
+		if k == "GATEHOUSE_CATALOG_PLAINTEXT_DATABASES" {
 			return "1"
 		}
 		return ""

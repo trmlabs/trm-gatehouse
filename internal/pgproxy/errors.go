@@ -12,7 +12,7 @@ var (
 	// rather than a normal startup. The broker routes it using its session capability.
 	errCancelRequest = errors.New("pgproxy: cancel request")
 	// errMissingToken is returned when the agent presents an empty password. The
-	// Agent Vault token is required to establish the vault scope.
+	// Gatehouse token is required to establish the vault scope.
 	errMissingToken = errors.New("pgproxy: missing agent token")
 )
 
@@ -27,7 +27,7 @@ const (
 	outcomeStoreUnavailable = "store_unavailable"
 	// sqlStateRetry is cannot_connect_now, the code PostgreSQL gives a login it cannot take yet.
 	sqlStateRetry = "57P03"
-	messageRetry  = "Agent Vault: could not confirm access just now; retry shortly"
+	messageRetry  = "Gatehouse: could not confirm access just now; retry shortly"
 )
 
 // unansweredError is an identity check that got no answer, so the login is worth retrying.

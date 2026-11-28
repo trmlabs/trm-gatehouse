@@ -406,7 +406,7 @@ func (s *Server) handleUserInviteCreate(w http.ResponseWriter, r *http.Request) 
 
 	inviteLink := s.baseURL + "/invite/" + inv.Token
 
-	emailSent := s.sendUserInviteEmail(w, req.Email, actor.DisplayLabel(), inviteLink, "You've been invited to Agent Vault", vaults, inv.ExpiresAt)
+	emailSent := s.sendUserInviteEmail(w, req.Email, actor.DisplayLabel(), inviteLink, "You've been invited to Gatehouse", vaults, inv.ExpiresAt)
 	if !emailSent && s.notifier.Enabled() {
 		return // error response already written by sendUserInviteEmail
 	}
@@ -690,7 +690,7 @@ func (s *Server) handleUserInviteReinvite(w http.ResponseWriter, r *http.Request
 
 	inviteLink := s.baseURL + "/invite/" + inv.Token
 
-	emailSent := s.sendUserInviteEmail(w, existing.Email, actor.DisplayLabel(), inviteLink, "You've been re-invited to Agent Vault", existing.Vaults, inv.ExpiresAt)
+	emailSent := s.sendUserInviteEmail(w, existing.Email, actor.DisplayLabel(), inviteLink, "You've been re-invited to Gatehouse", existing.Vaults, inv.ExpiresAt)
 	if !emailSent && s.notifier.Enabled() {
 		return // error response already written by sendUserInviteEmail
 	}

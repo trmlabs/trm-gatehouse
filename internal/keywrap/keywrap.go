@@ -10,9 +10,9 @@ import (
 
 const (
 	// EnvKMS selects the key service and key, for example gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k.
-	EnvKMS = "AGENT_VAULT_MASTER_KEY_KMS"
+	EnvKMS = "GATEHOUSE_MASTER_KEY_KMS"
 	// EnvKMSFIPS forces the AWS FIPS endpoint outside us-gov regions; us-gov regions always use it.
-	EnvKMSFIPS = "AGENT_VAULT_KMS_FIPS"
+	EnvKMSFIPS = "GATEHOUSE_KMS_FIPS"
 
 	schemeGCP = "gcpkms://"
 	schemeAWS = "awskms://"

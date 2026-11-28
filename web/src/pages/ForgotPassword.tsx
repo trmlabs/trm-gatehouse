@@ -172,7 +172,7 @@ function ForgotPasswordForm() {
         <p className="text-text-muted text-[15px] mb-8">
           {emailSent
             ? <>We sent a 6-digit code to <strong className="text-text">{email}</strong>. Enter it below with your new password.</>
-            : <>Ask your Agent Vault instance owner for the 6-digit reset code, then enter it below with your new password.</>
+            : <>Ask your Gatehouse instance owner for the 6-digit reset code, then enter it below with your new password.</>
           }
         </p>
 

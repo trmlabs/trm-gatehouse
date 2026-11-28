@@ -1,13 +1,13 @@
 ---
 title: "Permissions"
-description: "Understand how instance roles and vault roles control access across Agent Vault."
+description: "Understand how instance roles and vault roles control access across Gatehouse."
 ---
 
-Agent Vault separates permissions into two independent axes: **instance roles** and **vault roles**. Instance roles control who can manage the Agent Vault server itself (users, agents, global settings, resets). Vault roles control who can operate within a specific [vault](/learn/vaults), approving [proposals](/learn/proposals), managing members, and configuring [credentials](/learn/credentials). The two axes are fully independent, so having one does not imply the other.
+Gatehouse separates permissions into two independent axes: **instance roles** and **vault roles**. Instance roles control who can manage the Gatehouse server itself (users, agents, global settings, resets). Vault roles control who can operate within a specific [vault](/learn/vaults), approving [proposals](/learn/proposals), managing members, and configuring [credentials](/learn/credentials). The two axes are fully independent, so having one does not imply the other.
 
 ## Instance roles
 
-Instance-level roles govern administrative operations across the entire Agent Vault instance. Both **users** and **agents** have instance-level roles. There are three roles: `owner`, `member`, and `no-access`. The hierarchy is `no-access` < `member` < `owner`.
+Instance-level roles govern administrative operations across the entire Gatehouse instance. Both **users** and **agents** have instance-level roles. There are three roles: `owner`, `member`, and `no-access`. The hierarchy is `no-access` < `member` < `owner`.
 
 | Capability                            | Owner           | Member          | No Access       |
 | ------------------------------------- | --------------- | --------------- | --------------- |
@@ -109,7 +109,7 @@ agent-vault vault agent set-role my-agent --role member --vault my-vault
 ```
 
 <Warning>
-  The last instance owner cannot be demoted. Agent Vault blocks `set-role` if it would
+  The last instance owner cannot be demoted. Gatehouse blocks `set-role` if it would
   leave the instance with zero owners. This applies across both users and agents.
 </Warning>
 

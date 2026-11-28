@@ -19,7 +19,7 @@ A graceful stop does not create a lost request: on SIGTERM the broker starts no 
 
 Vault returns a credential only after registering its lease, and deletes a lease only after the database engine has removed its user. A lease whose revocation is pending or failing, including one Vault marked irrevocable, stays listed. So a credential from the lost request that still exists appears as an unaccounted lease. This is why the warning above holds: token revocation success means only that Vault queued the lease revocations, and an elapsed lifetime means only that the token can do no more. Neither clears a record; they only decide when the list is worth reading. The list is the evidence.
 
-**Orphans.** An unaccounted lease older than the issuance limit plus a minute (by Vault's `issue_time`) cannot belong to a request still under way, because every live session's lease is journaled before it is returned. The broker revokes it by path, each revocation on its own 4 s deadline. If Vault answers and refuses on two checks in a row, the database refuses to drop the role: the broker closes that database, fleet-wide, logs `unknown database issuance stuck` at error level, and retries on every check. A first refusal logs a warning and changes nothing; a timeout, a transport error or a 429, 502, 503 or 504 reply is a blip and counts as neither. Requests never run the check: the broker's background pass does, reading the settled records and the fleet's journal once and listing each mount and role once per pass. A younger unaccounted lease may be another replica's request on its way to the journal, so the check waits. The broker lists, and so revokes, only roles whose name starts with `gatehouse-`, checked in code as well as by Vault policy, so a widened policy still never reaches a shared role. A shared role's records from a lost reply or a 5xx answer stay open, warned about once an hour, until the record's token has been dead for `AGENT_VAULT_DB_SHARED_ROLE_MAX_TTL` (default 768h, Vault's system maximum; at least 24h, and no shorter than the role's `max_ttl`); the broker then closes the record itself, with `shared_role_max_ttl_elapsed` as its evidence, and never lists or revokes the role's leases.
+**Orphans.** An unaccounted lease older than the issuance limit plus a minute (by Vault's `issue_time`) cannot belong to a request still under way, because every live session's lease is journaled before it is returned. The broker revokes it by path, each revocation on its own 4 s deadline. If Vault answers and refuses on two checks in a row, the database refuses to drop the role: the broker closes that database, fleet-wide, logs `unknown database issuance stuck` at error level, and retries on every check. A first refusal logs a warning and changes nothing; a timeout, a transport error or a 429, 502, 503 or 504 reply is a blip and counts as neither. Requests never run the check: the broker's background pass does, reading the settled records and the fleet's journal once and listing each mount and role once per pass. A younger unaccounted lease may be another replica's request on its way to the journal, so the check waits. The broker lists, and so revokes, only roles whose name starts with `gatehouse-`, checked in code as well as by Vault policy, so a widened policy still never reaches a shared role. A shared role's records from a lost reply or a 5xx answer stay open, warned about once an hour, until the record's token has been dead for `GATEHOUSE_DB_SHARED_ROLE_MAX_TTL` (default 768h, Vault's system maximum; at least 24h, and no shorter than the role's `max_ttl`); the broker then closes the record itself, with `shared_role_max_ttl_elapsed` as its evidence, and never lists or revokes the role's leases.
 
 **Records from an older build** name no mount or role. The migration lifts the old quarantine mark, so their databases open at the next start. The first request for the binding adopts the binding's current mount and role and a token expiry one child-token lifetime (one hour) from then: the record already existed, so its token was created earlier, and the Vault policy admits no longer lifetime. The check then runs as above. If the binding had moved to another role between the lost request and the upgrade, a lease under the old role is not listed; Vault revokes it when its token expires, so only one whose revocation also failed could remain, and no one holds its password.
 
@@ -33,8 +33,8 @@ Proposed contributors: the broker operator and a database administrator. Record 
 
    ```sh
    curl --fail --silent --show-error \
-     --header "Authorization: Bearer $AGENT_VAULT_OWNER_SESSION" \
-     "$AGENT_VAULT_ADDR/v1/database-cleanup"
+     --header "Authorization: Bearer $GATEHOUSE_OWNER_SESSION" \
+     "$GATEHOUSE_ADDR/v1/database-cleanup"
    ```
 
    Select one record with `operator_reconciliation_required: true` (Vault cannot revoke its orphan lease). Set `pending_accessor` to its accessor and `pending_binding` to its binding, which is `<vault ID>/<service name>`. Pause the affected workflow. Map the vault ID to its name, preserve the configuration and remove only that binding:
@@ -43,18 +43,18 @@ Proposed contributors: the broker operator and a database administrator. Record 
    binding_vault_id=${pending_binding%%/*}
    binding_service=${pending_binding#*/}
    vault_name=$(curl --fail --silent --show-error \
-     --header "Authorization: Bearer $AGENT_VAULT_OWNER_SESSION" \
-     "$AGENT_VAULT_ADDR/v1/vaults" |
+     --header "Authorization: Bearer $GATEHOUSE_OWNER_SESSION" \
+     "$GATEHOUSE_ADDR/v1/vaults" |
      jq -er --arg id "$binding_vault_id" '.vaults[] | select(.id == $id) | .name')
    vault_component=$(jq -rn --arg name "$vault_name" '$name | @uri')
    service_component=$(jq -rn --arg name "$binding_service" '$name | @uri')
-   binding_url="$AGENT_VAULT_ADDR/v1/vaults/$vault_component/databases/$service_component"
+   binding_url="$GATEHOUSE_ADDR/v1/vaults/$vault_component/databases/$service_component"
    binding_backup=$(mktemp "${TMPDIR:-/tmp}/agent-vault-binding.XXXXXX")
    curl --fail --silent --show-error \
-     --header "Authorization: Bearer $AGENT_VAULT_OWNER_SESSION" "$binding_url" |
+     --header "Authorization: Bearer $GATEHOUSE_OWNER_SESSION" "$binding_url" |
      jq -e '.database | {name,upstream,database,mount,role,sslmode,max_conns}' > "$binding_backup"
    curl --fail --silent --show-error --request DELETE \
-     --header "Authorization: Bearer $AGENT_VAULT_OWNER_SESSION" "$binding_url"
+     --header "Authorization: Bearer $GATEHOUSE_OWNER_SESSION" "$binding_url"
    ```
 
    Stop if any command fails. Review the saved configuration before proceeding. Keep the broker and management API running: confirmation requires the active cleanup owner and serializes with any unfinished issuance. If restarting after a crash, allow the previous 30-second owner claim to expire; do not delete its ownership record.
@@ -127,9 +127,9 @@ jq -n --arg evidence "$RECOVERY_EVIDENCE_URL" \
   '{evidence_reference: $evidence, confirmed_no_database_roles_or_sessions: true}' |
   curl --fail --silent --show-error \
     --request POST --header 'Content-Type: application/json' \
-    --header "Authorization: Bearer $AGENT_VAULT_OWNER_SESSION" \
+    --header "Authorization: Bearer $GATEHOUSE_OWNER_SESSION" \
     --data-binary @- \
-    "$AGENT_VAULT_ADDR/v1/database-cleanup/$pending_accessor/confirm"
+    "$GATEHOUSE_ADDR/v1/database-cleanup/$pending_accessor/confirm"
 ```
 
 Expected response: `manual_assertion_recorded: true` and `automated_verification: false`. The journal retains the owner, time and evidence reference. Confirmation fails if issuance completed with a known lease, the cleanup owner lost authority, or no active minter is attached. Re-list pending records and verify that only this accessor was cleared. Restore the reviewed configuration:
@@ -137,9 +137,9 @@ Expected response: `manual_assertion_recorded: true` and `automated_verification
 ```sh
 curl --fail --silent --show-error --request POST \
   --header 'Content-Type: application/json' \
-  --header "Authorization: Bearer $AGENT_VAULT_OWNER_SESSION" \
+  --header "Authorization: Bearer $GATEHOUSE_OWNER_SESSION" \
   --data-binary "@$binding_backup" \
-  "$AGENT_VAULT_ADDR/v1/vaults/$vault_component/databases"
+  "$GATEHOUSE_ADDR/v1/vaults/$vault_component/databases"
 ```
 
 Resume one authorized workflow and confirm success plus unauthorized denial. Remove the temporary backup after the reviewed configuration and recovery evidence are recorded.

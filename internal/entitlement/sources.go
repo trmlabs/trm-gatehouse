@@ -67,7 +67,7 @@ type GraphSource struct {
 	Endpoint string // https://graph.microsoft.com/v1.0
 	Token    func(context.Context) (string, error)
 	Client   *http.Client
-	// SubjectIsObjectID: the subject is an Entra object ID (a Cursor user mapped by AGENT_VAULT_CURSOR_PEOPLE_FILE).
+	// SubjectIsObjectID: the subject is an Entra object ID (a Cursor user mapped by GATEHOUSE_CURSOR_PEOPLE_FILE).
 	// Otherwise it is looked up as a lower-case user principal name and the returned user must carry exactly that UPN, never a mail alias.
 	SubjectIsObjectID bool
 }

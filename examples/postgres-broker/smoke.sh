@@ -15,7 +15,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 pg() { psql -X -h "$work" -p 55439 -U demo_admin -v ON_ERROR_STOP=1 "$@"; }
-q() { PGPASSWORD="$AGENT_VAULT_TOKEN" psql -X "host=127.0.0.1 port=14423 dbname=$1 user=agent sslmode=disable" -At -v ON_ERROR_STOP=1 -c "$2"; }
+q() { PGPASSWORD="$GATEHOUSE_TOKEN" psql -X "host=127.0.0.1 port=14423 dbname=$1 user=agent sslmode=disable" -At -v ON_ERROR_STOP=1 -c "$2"; }
 add() { agent-vault vault database add --vault demo --name "$1" --upstream 127.0.0.1:55439 --database "$2" --mount database --role "$3" --sslmode disable; }
 wait_ready() {
   local pid=$1 kind=$2
@@ -30,7 +30,7 @@ wait_ready() {
   done
   echo "$kind startup timed out."; exit 1
 }
-echo 'Preparing PostgreSQL, HashiCorp Vault, and Agent Vault. No host ports or credentials are exposed.'
+echo 'Preparing PostgreSQL, HashiCorp Vault, and Gatehouse. No host ports or credentials are exposed.'
 admin_pw=$(openssl rand -hex 24)
 printf '%s' "$admin_pw" > "$work/admin-pw"
 initdb -D "$work/pg" -U demo_admin --auth-local=trust --auth-host=scram-sha-256 --pwfile="$work/admin-pw" > "$work/init.log"
@@ -50,19 +50,19 @@ for binding in 'analytics_db analytics_ro' 'transactions_db transactions_ro' 're
   vault write "database/config/$db" plugin_name=postgresql-database-plugin allowed_roles="$role" connection_url="postgresql://{{username}}:{{password}}@127.0.0.1:55439/$db?sslmode=disable" username=demo_admin password="$admin_pw" >/dev/null
   vault write "database/roles/$role" db_name="$db" creation_statements="CREATE ROLE \"{{name}}\" WITH LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}' IN ROLE ${role}_grants;" revocation_statements="SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = '{{name}}'; DROP ROLE IF EXISTS \"{{name}}\";" default_ttl=30s max_ttl=5m >/dev/null
 done
-export AGENT_VAULT_MASTER_PASSWORD="$(openssl rand -hex 24)" AGENT_VAULT_ALLOW_PRIVATE_RANGES=true AGENT_VAULT_TELEMETRY=false AGENT_VAULT_ADDR=http://127.0.0.1:14421 AGENT_VAULT_DB_BROKER=true
+export GATEHOUSE_MASTER_PASSWORD="$(openssl rand -hex 24)" GATEHOUSE_ALLOW_PRIVATE_RANGES=true GATEHOUSE_TELEMETRY=false GATEHOUSE_ADDR=http://127.0.0.1:14421 GATEHOUSE_DB_BROKER=true
 agent-vault server --port 14421 --mitm-port 0 --postgres-port 14423 > "$work/server.log" 2>&1 &
 server_pid=$!
 wait_ready "$server_pid" Broker
 owner_pw=$(openssl rand -hex 24)
-printf '%s\n' "$owner_pw" | agent-vault auth register --address "$AGENT_VAULT_ADDR" --email owner@demo.test --password-stdin >/dev/null
-printf '%s\n' "$owner_pw" | agent-vault auth login --address "$AGENT_VAULT_ADDR" --email owner@demo.test --password-stdin >/dev/null
+printf '%s\n' "$owner_pw" | agent-vault auth register --address "$GATEHOUSE_ADDR" --email owner@demo.test --password-stdin >/dev/null
+printf '%s\n' "$owner_pw" | agent-vault auth login --address "$GATEHOUSE_ADDR" --email owner@demo.test --password-stdin >/dev/null
 agent-vault vault create demo >/dev/null
 
 echo '[1/5] Owner registers analytics; creates an agent with a proxy grant.'
 add analytics analytics_db analytics_ro
-AGENT_VAULT_TOKEN=$(agent-vault agent create demo-agent --vault demo:proxy --token-only)
-export AGENT_VAULT_TOKEN
+GATEHOUSE_TOKEN=$(agent-vault agent create demo-agent --vault demo:proxy --token-only)
+export GATEHOUSE_TOKEN
 
 echo '[2/5] Same agent identity, two connections, two temporary PostgreSQL users.'
 u1=$(q analytics 'SELECT current_user')

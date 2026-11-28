@@ -1,9 +1,9 @@
 ---
 title: "Instance Settings"
-description: "Configure instance-wide settings for your Agent Vault server."
+description: "Configure instance-wide settings for your Gatehouse server."
 ---
 
-`Instance Settings` are instance-wide configurations that apply across your entire Agent Vault server. Only instance [owners](/learn/permissions#instance-roles) can view or change these settings.
+`Instance Settings` are instance-wide configurations that apply across your entire Gatehouse server. Only instance [owners](/learn/permissions#instance-roles) can view or change these settings.
 
 Currently, instance settings control how new users can register and join:
 
@@ -75,7 +75,7 @@ Both settings stack — invite-only controls *whether* someone can register, and
 
 ## SMTP status
 
-The settings response includes an `smtp_configured` field (boolean) indicating whether [SMTP](/guides/smtp) is configured on the instance. This is visible in the web UI settings page and in the API response from `GET /v1/admin/settings`.
+The settings response includes an `smtp_configured` field (boolean) indicating whether SMTP is configured on the instance. This is visible in the web UI settings page and in the API response from `GET /v1/admin/settings`.
 
 ## View current settings
 

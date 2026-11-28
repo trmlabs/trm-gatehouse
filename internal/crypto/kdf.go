@@ -5,10 +5,11 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
-	"os"
 	"strconv"
 
 	"golang.org/x/crypto/argon2" // goes once the upgrade default is on everywhere and Argon2 records are gone
+
+	"github.com/Infisical/agent-vault/internal/envcompat"
 )
 
 // KDF algorithm names as stored next to the params.
@@ -27,9 +28,9 @@ const (
 	MaxArgon2idMemoryKiB = 1024 * 1024
 	MaxArgon2idPasses    = 10
 	// IterationsEnv sets the PBKDF2 iteration count for new records; existing ones move to it on their next login or unlock.
-	IterationsEnv = "AGENT_VAULT_PBKDF2_ITERATIONS"
+	IterationsEnv = "GATEHOUSE_PBKDF2_ITERATIONS"
 	// KDFUpgradeEnv turns on writing PBKDF2 and upgrading Argon2id records; off by default so an older image can still read every record.
-	KDFUpgradeEnv = "AGENT_VAULT_KDF_UPGRADE"
+	KDFUpgradeEnv = "GATEHOUSE_KDF_UPGRADE"
 )
 
 // KDFParams: Time is PBKDF2 iterations or Argon2id passes; Memory (KiB) and Threads are Argon2id only.
@@ -45,12 +46,12 @@ type KDFParams struct {
 // KDFConfig reads the KDF settings from the environment and rejects invalid values.
 func KDFConfig() (upgrade bool, iterations uint32, err error) {
 	iterations = DefaultPBKDF2Iterations
-	if v := os.Getenv(KDFUpgradeEnv); v != "" {
+	if v := envcompat.Getenv(KDFUpgradeEnv); v != "" {
 		if upgrade, err = strconv.ParseBool(v); err != nil {
 			return false, 0, fmt.Errorf("%s must be true or false, got %q", KDFUpgradeEnv, v)
 		}
 	}
-	if v := os.Getenv(IterationsEnv); v != "" {
+	if v := envcompat.Getenv(IterationsEnv); v != "" {
 		n, perr := strconv.ParseUint(v, 10, 32)
 		if perr != nil || n < MinPBKDF2Iterations || n > MaxPBKDF2Iterations {
 			return false, 0, fmt.Errorf("%s must be a whole number from %d to %d, got %q", IterationsEnv, MinPBKDF2Iterations, MaxPBKDF2Iterations, v)

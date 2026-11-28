@@ -14,11 +14,13 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/Infisical/agent-vault/internal/envcompat"
 )
 
-// AllowPrivateFromEnv reports whether AGENT_VAULT_ALLOW_PRIVATE_RANGES permits private ranges; default false. Metadata endpoints stay blocked.
+// AllowPrivateFromEnv reports whether GATEHOUSE_ALLOW_PRIVATE_RANGES permits private ranges; default false. Metadata endpoints stay blocked.
 func AllowPrivateFromEnv() bool {
-	v := os.Getenv("AGENT_VAULT_ALLOW_PRIVATE_RANGES")
+	v := envcompat.Getenv("GATEHOUSE_ALLOW_PRIVATE_RANGES")
 	if v == "" {
 		return false
 	}
@@ -29,10 +31,10 @@ func AllowPrivateFromEnv() bool {
 	return b
 }
 
-// AllowlistFromEnv reads AGENT_VAULT_NETWORK_ALLOWLIST and returns a list of
+// AllowlistFromEnv reads GATEHOUSE_NETWORK_ALLOWLIST and returns a list of
 // IP networks to allow when private-range blocking is on.
 func AllowlistFromEnv() []net.IPNet {
-	return ParseCIDRList(os.Getenv("AGENT_VAULT_NETWORK_ALLOWLIST"), "AGENT_VAULT_NETWORK_ALLOWLIST")
+	return ParseCIDRList(envcompat.Getenv("GATEHOUSE_NETWORK_ALLOWLIST"), "GATEHOUSE_NETWORK_ALLOWLIST")
 }
 
 // ParseCIDRList parses comma-separated CIDRs or bare IPs, skipping invalid entries; envName labels log messages.
@@ -160,7 +162,7 @@ func SafeDialContext(allowPrivate bool) func(ctx context.Context, network, addr 
 	if !allowPrivate {
 		allowed = AllowlistFromEnv()
 	}
-	setting, file := os.Getenv("AGENT_VAULT_EGRESS_RANGES"), os.Getenv("AGENT_VAULT_EGRESS_RANGES_FILE")
+	setting, file := envcompat.Getenv("GATEHOUSE_EGRESS_RANGES"), envcompat.Getenv("GATEHOUSE_EGRESS_RANGES_FILE")
 	public := withEgressRanges(newSafeDialer(allowPrivate, allowed), setting, file)
 	if allowPrivate {
 		return public.DialContext
@@ -176,9 +178,9 @@ type PrivateHosts struct {
 	suffixes []string // each with its leading dot
 }
 
-// PrivateHostsFromEnv reads AGENT_VAULT_PRIVATE_HOSTS.
+// PrivateHostsFromEnv reads GATEHOUSE_PRIVATE_HOSTS.
 func PrivateHostsFromEnv() PrivateHosts {
-	return ParsePrivateHosts(os.Getenv("AGENT_VAULT_PRIVATE_HOSTS"), "AGENT_VAULT_PRIVATE_HOSTS")
+	return ParsePrivateHosts(envcompat.Getenv("GATEHOUSE_PRIVATE_HOSTS"), "GATEHOUSE_PRIVATE_HOSTS")
 }
 
 // ParsePrivateHosts parses a comma-separated host list; entries that are not host names or allowed wildcards are logged and skipped, so a bad entry never widens access.
@@ -296,7 +298,7 @@ func withEgressRanges(d *net.Dialer, setting, file string) *net.Dialer {
 	if strings.TrimSpace(setting) == "" && strings.TrimSpace(file) == "" {
 		return d
 	}
-	egress := ParseCIDRList(setting, "AGENT_VAULT_EGRESS_RANGES")
+	egress := ParseCIDRList(setting, "GATEHOUSE_EGRESS_RANGES")
 	var extra *fileRanges
 	if strings.TrimSpace(file) != "" {
 		extra = sharedFileRanges(strings.TrimSpace(file))
@@ -351,7 +353,7 @@ func (f *fileRanges) current() []net.IPNet {
 		return f.nets
 	}
 	f.read = f.now()
-	data, err := os.ReadFile(f.path) //nolint:gosec // G703: the path is the operator's AGENT_VAULT_EGRESS_RANGES_FILE setting, not request input
+	data, err := os.ReadFile(f.path) //nolint:gosec // G703: the path is the operator's GATEHOUSE_EGRESS_RANGES_FILE setting, not request input
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		switch {

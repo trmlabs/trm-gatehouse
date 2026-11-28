@@ -41,7 +41,7 @@ With `automated-auth`, Gatehouse calls `POST <url>/v1/auth/login` with the servi
 
 - reads only the top-level `accessToken`, `idToken` and `expiresAt` of the answer. The browser seed the service also returns is never parsed, and the answer is never logged; its error text can name the user.
 - refuses the token unless the access token is a JWT whose `org_id` is the entry's `orgID`, whose `aud` includes the entry's audience, and which has at least two minutes left. An ID token, when present, must name the same user and organization.
-- builds the seed's ID token from the ID token's claims, or from the access token's `sub` and `org_id` when the service returns none (its password sign-in does not). The email, shown only in the app's header, then comes from the access token claim `AGENT_VAULT_AUTOMATED_AUTH_EMAIL_CLAIM` names: `email` by default; set it when the tenant's login action namespaces the claim.
+- builds the seed's ID token from the ID token's claims, or from the access token's `sub` and `org_id` when the service returns none (its password sign-in does not). The email, shown only in the app's header, then comes from the access token claim `GATEHOUSE_AUTOMATED_AUTH_EMAIL_CLAIM` names: `email` by default; set it when the tenant's login action namespaces the claim.
 - revokes the refresh token at `https://<auth0.domain>/oauth/revoke` with the app's public client ID, retrying once. The audit trail records binding `<entry>/revoke` with outcome `refresh_revoked` or `revoke_failed`; alert on `revoke_failed`. A failed revocation does not fail the sign-in, since Gatehouse keeps the token nowhere, but it stays valid in Auth0 until it expires.
 
 With either method, each failed sign-in is recorded as binding `<entry>/signin` with outcome `signin_<stage>`, the HTTP status when there is one, and the duration. The stage is one of `config`, `vault`, `request`, `timeout` (the sign-in deadline or a client timeout expired), `status`, `too_large`, `decode`, `id_token`, `org`, `audience` or `expiry`; `org` and `audience` occur only with `automated-auth`. No response body, email, secret or organization value is recorded.
@@ -97,5 +97,5 @@ HTTPS call: `NODE_EXTRA_CA_CERTS` for Node, the NSS store for Chromium.
 ## Before you enable an entry
 
 - For `password-realm`, an Auth0 confidential client with the grant, limited to the test-user connection, in a non-production tenant. For `automated-auth`, the service's profile for the app and its key in Vault.
-- The broker's egress (`AGENT_VAULT_NETWORK_ALLOWLIST`, `AGENT_VAULT_EGRESS_RANGES` or `AGENT_VAULT_EGRESS_RANGES_FILE`, and the namespace's network policy) allows the Auth0 tenant's addresses and, for `automated-auth`, the service's.
+- The broker's egress (`GATEHOUSE_NETWORK_ALLOWLIST`, `GATEHOUSE_EGRESS_RANGES` or `GATEHOUSE_EGRESS_RANGES_FILE`, and the namespace's network policy) allows the Auth0 tenant's addresses and, for `automated-auth`, the service's.
 - Test users only. SSO and MFA employee accounts cannot use this, and the catalog never lists production.

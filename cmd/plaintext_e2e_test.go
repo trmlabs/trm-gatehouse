@@ -14,7 +14,7 @@ const plaintextCatalog = `{"entries":[{"name":"fixture","kind":"postgres","host"
 
 func TestE2EBuildAllowsPlaintextForClusterServices(t *testing.T) {
 	testPlaintextDatabases(func(k string) string {
-		if k == "AGENT_VAULT_CATALOG_PLAINTEXT_DATABASES" {
+		if k == "GATEHOUSE_CATALOG_PLAINTEXT_DATABASES" {
 			return "1"
 		}
 		return ""

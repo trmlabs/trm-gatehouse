@@ -3,10 +3,11 @@ package hashicorp
 import (
 	"context"
 	"fmt"
-	"os"
 	"strconv"
 
 	vaultapi "github.com/hashicorp/vault/api"
+
+	"github.com/Infisical/agent-vault/internal/envcompat"
 )
 
 // LoginOnce logs in once from the projected token named by VAULT_JWT_MOUNT, VAULT_JWT_ROLE and VAULT_JWT_TOKEN_FILE; done revokes the login.
@@ -33,7 +34,7 @@ func LoginOnce(ctx context.Context, getenv func(string) string) (logical *vaulta
 	if err != nil {
 		return nil, nil, fmt.Errorf("hashicorp client: %w", err)
 	}
-	if ns := os.Getenv("VAULT_NAMESPACE"); ns != "" {
+	if ns := envcompat.Getenv("VAULT_NAMESPACE"); ns != "" {
 		api.SetNamespace(ns)
 	}
 	api.ClearToken()

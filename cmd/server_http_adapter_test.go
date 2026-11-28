@@ -22,7 +22,7 @@ func TestHTTPHeaderAdapterStartupRefusals(t *testing.T) {
 	if adapter, err := httpHeaderAdapter(context.Background(), s, env(nil)); adapter != nil || err != nil {
 		t.Fatalf("adapter without a catalog: %v", err)
 	}
-	if _, err := httpHeaderAdapter(context.Background(), s, env(map[string]string{"AGENT_VAULT_HTTP_CATALOG_FILE": "unused"})); err == nil || !strings.Contains(err.Error(), "CREDENTIAL_PROXY") {
+	if _, err := httpHeaderAdapter(context.Background(), s, env(map[string]string{"GATEHOUSE_HTTP_CATALOG_FILE": "unused"})); err == nil || !strings.Contains(err.Error(), "CREDENTIAL_PROXY") {
 		t.Fatalf("adapter outside the credential proxy: %v", err)
 	}
 	s.EnableCredentialProxy()
@@ -30,7 +30,7 @@ func TestHTTPHeaderAdapterStartupRefusals(t *testing.T) {
 	if err := os.WriteFile(bad, []byte(`{"entries":[{"name":"x","host":"*.example.com"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := httpHeaderAdapter(context.Background(), s, env(map[string]string{"AGENT_VAULT_HTTP_CATALOG_FILE": bad})); err == nil {
+	if _, err := httpHeaderAdapter(context.Background(), s, env(map[string]string{"GATEHOUSE_HTTP_CATALOG_FILE": bad})); err == nil {
 		t.Fatal("invalid catalog accepted")
 	}
 	good := filepath.Join(t.TempDir(), "good.json")
@@ -38,17 +38,17 @@ func TestHTTPHeaderAdapterStartupRefusals(t *testing.T) {
 		"header":"X-Api-Key","placeholder":"__vault_SERPAPI_KEY__","key":{"mount":"gatehouse","path":"vendors/serpapi","field":"key"},"pools":["pool-a"]}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := httpHeaderAdapter(context.Background(), s, env(map[string]string{"AGENT_VAULT_HTTP_CATALOG_FILE": good})); err == nil || !strings.Contains(err.Error(), "Vault client") {
+	if _, err := httpHeaderAdapter(context.Background(), s, env(map[string]string{"GATEHOUSE_HTTP_CATALOG_FILE": good})); err == nil || !strings.Contains(err.Error(), "Vault client") {
 		t.Fatalf("adapter without Vault: %v", err)
 	}
 }
 
 func TestCatalogTakesOneVaultLocation(t *testing.T) {
-	env := map[string]string{"AGENT_VAULT_CATALOG_VAULT_PATH": "gatehouse/catalog", "AGENT_VAULT_CATALOG_VAULT_PREFIX": "gatehouse/catalog"}
+	env := map[string]string{"GATEHOUSE_CATALOG_VAULT_PATH": "gatehouse/catalog", "GATEHOUSE_CATALOG_VAULT_PREFIX": "gatehouse/catalog"}
 	if _, err := brokerCatalog(context.Background(), nil, nil, nil, func(k string) string { return env[k] }, slog.New(slog.DiscardHandler)); err == nil || !strings.Contains(err.Error(), "not both") {
 		t.Fatalf("both locations accepted: %v", err)
 	}
-	delete(env, "AGENT_VAULT_CATALOG_VAULT_PATH")
+	delete(env, "GATEHOUSE_CATALOG_VAULT_PATH")
 	if _, err := brokerCatalog(context.Background(), nil, nil, nil, func(k string) string { return env[k] }, slog.New(slog.DiscardHandler)); err == nil || !strings.Contains(err.Error(), "Vault client") {
 		t.Fatalf("per-entry catalog without Vault: %v", err)
 	}
@@ -159,11 +159,11 @@ func TestShutdownSecondsMustFitTheGrace(t *testing.T) {
 	for raw, ok := range map[string]bool{"": true, "0": true, "60": true, "65": true, "66": false, "300": false, "-1": false, "1m": false} {
 		err := checkShutdownSeconds(func(string) string { return raw })
 		if (err == nil) != ok {
-			t.Errorf("AGENT_VAULT_SHUTDOWN_SECONDS=%q: %v", raw, err)
+			t.Errorf("GATEHOUSE_SHUTDOWN_SECONDS=%q: %v", raw, err)
 		}
 	}
-	t.Setenv("AGENT_VAULT_SHUTDOWN_SECONDS", "75")
-	if err := serverCmd.RunE(serverCmd, nil); err == nil || !strings.Contains(err.Error(), "AGENT_VAULT_SHUTDOWN_SECONDS") {
+	t.Setenv("GATEHOUSE_SHUTDOWN_SECONDS", "75")
+	if err := serverCmd.RunE(serverCmd, nil); err == nil || !strings.Contains(err.Error(), "GATEHOUSE_SHUTDOWN_SECONDS") {
 		t.Fatalf("server started with a 75 s drain: %v", err)
 	}
 }
@@ -188,21 +188,21 @@ func TestGitScopeNamesEveryTokenScope(t *testing.T) {
 
 func TestGitHubGraphQLBudgetSetting(t *testing.T) {
 	env := func(values map[string]string) func(string) string { return func(k string) string { return values[k] } }
-	if b, err := githubGraphQLBudget(env(map[string]string{"AGENT_VAULT_GITHUB_GRAPHQL_BUDGET_FLOOR": "10"})); b != nil || err != nil {
+	if b, err := githubGraphQLBudget(env(map[string]string{"GATEHOUSE_GITHUB_GRAPHQL_BUDGET_FLOOR": "10"})); b != nil || err != nil {
 		t.Fatalf("a floor alone turned the budget on: %v", err)
 	}
-	b, err := githubGraphQLBudget(env(map[string]string{"AGENT_VAULT_GITHUB_GRAPHQL_BUDGET": "enforce"}))
+	b, err := githubGraphQLBudget(env(map[string]string{"GATEHOUSE_GITHUB_GRAPHQL_BUDGET": "enforce"}))
 	if err != nil || b == nil || b.Floor != 500 {
 		t.Fatalf("default floor: %v %v", b, err)
 	}
-	if b, err = githubGraphQLBudget(env(map[string]string{"AGENT_VAULT_GITHUB_GRAPHQL_BUDGET": "enforce", "AGENT_VAULT_GITHUB_GRAPHQL_BUDGET_FLOOR": "250"})); err != nil || b.Floor != 250 {
+	if b, err = githubGraphQLBudget(env(map[string]string{"GATEHOUSE_GITHUB_GRAPHQL_BUDGET": "enforce", "GATEHOUSE_GITHUB_GRAPHQL_BUDGET_FLOOR": "250"})); err != nil || b.Floor != 250 {
 		t.Fatalf("set floor: %v %v", b, err)
 	}
 	for _, bad := range []map[string]string{
-		{"AGENT_VAULT_GITHUB_GRAPHQL_BUDGET": "on"},
-		{"AGENT_VAULT_GITHUB_GRAPHQL_BUDGET": "enforce", "AGENT_VAULT_GITHUB_GRAPHQL_BUDGET_FLOOR": "0"},
-		{"AGENT_VAULT_GITHUB_GRAPHQL_BUDGET": "enforce", "AGENT_VAULT_GITHUB_GRAPHQL_BUDGET_FLOOR": "many"},
-		{"AGENT_VAULT_GITHUB_GRAPHQL_BUDGET": "enforce", "AGENT_VAULT_GITHUB_GRAPHQL_BUDGET_FLOOR": "5000"},
+		{"GATEHOUSE_GITHUB_GRAPHQL_BUDGET": "on"},
+		{"GATEHOUSE_GITHUB_GRAPHQL_BUDGET": "enforce", "GATEHOUSE_GITHUB_GRAPHQL_BUDGET_FLOOR": "0"},
+		{"GATEHOUSE_GITHUB_GRAPHQL_BUDGET": "enforce", "GATEHOUSE_GITHUB_GRAPHQL_BUDGET_FLOOR": "many"},
+		{"GATEHOUSE_GITHUB_GRAPHQL_BUDGET": "enforce", "GATEHOUSE_GITHUB_GRAPHQL_BUDGET_FLOOR": "5000"},
 	} {
 		if b, err := githubGraphQLBudget(env(bad)); err == nil || b != nil {
 			t.Errorf("%v accepted", bad)

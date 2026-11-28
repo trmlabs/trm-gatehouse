@@ -125,7 +125,7 @@ check(b'401 Unauthorized' in old_result.stdout, 'payments service rejects the ol
 
 secrets = [run(role,'cat',path).stdout.strip() for role,path in [('payments','/state/key'),('logs','/state/key'),('relay','/state/token'),('relay','/state/proof'),('database','/state/password'),('vault','/state/root')]]
 settings = json.loads(run('broker','cat','/state/env.json').stdout)
-secrets += [settings['VAULT_TOKEN'].encode(),settings['AGENT_VAULT_MASTER_PASSWORD'].encode(),old_key]
+secrets += [settings['VAULT_TOKEN'].encode(),settings['GATEHOUSE_MASTER_PASSWORD'].encode(),old_key]
 for role in ['sandbox','web']:
     archive = run(role,'tar','-cf','-','/root','/public').stdout
     check(not any(v in archive for v in secrets), role+' filesystem contains none of the protected secrets')

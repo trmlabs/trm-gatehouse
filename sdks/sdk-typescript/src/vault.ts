@@ -13,7 +13,7 @@ interface InternalArgs {
   vaultName: string;
 }
 
-/** Vault-scoped client for Agent Vault, built from a vault-scoped session token. */
+/** Vault-scoped client for Gatehouse, built from a vault-scoped session token. */
 export class VaultClient {
   /** @internal */
   readonly _httpClient: HttpClient;

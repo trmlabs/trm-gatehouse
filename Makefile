@@ -19,17 +19,17 @@ web-dev:
 build: web
 	GOFIPS140=v1.0.0 go build -trimpath -ldflags '$(LDFLAGS)' -o agent-vault .
 
-# Hot-reload dev: Go backend (air) plus Vite frontend; a shell AGENT_VAULT_LOG_LEVEL beats .env, which beats the default (debug).
+# Hot-reload dev: Go backend (air) plus Vite frontend; a shell GATEHOUSE_LOG_LEVEL (or old AGENT_VAULT_LOG_LEVEL) beats .env, then debug.
 dev: web
 	@echo ""
 	@echo "  ➜ Open http://localhost:5173 in your browser (not 14321)"
 	@echo ""
 	@trap 'kill 0' EXIT; \
-	_shell_log_level="$$AGENT_VAULT_LOG_LEVEL"; \
+	_shell_log_level="$${GATEHOUSE_LOG_LEVEL:-$$AGENT_VAULT_LOG_LEVEL}"; \
 	if [ -f .env ]; then set -a; . ./.env; set +a; echo "  ✓ Loaded .env"; fi; \
-	if [ -n "$$_shell_log_level" ]; then export AGENT_VAULT_LOG_LEVEL="$$_shell_log_level"; fi; \
-	export AGENT_VAULT_LOG_LEVEL=$${AGENT_VAULT_LOG_LEVEL:-debug}; \
-	echo "  ✓ Log level: $$AGENT_VAULT_LOG_LEVEL"; \
+	if [ -n "$$_shell_log_level" ]; then export GATEHOUSE_LOG_LEVEL="$$_shell_log_level"; fi; \
+	export GATEHOUSE_LOG_LEVEL=$${GATEHOUSE_LOG_LEVEL:-$${AGENT_VAULT_LOG_LEVEL:-debug}}; \
+	echo "  ✓ Log level: $$GATEHOUSE_LOG_LEVEL"; \
 	$(AIR) & (cd web && npm run dev) & wait
 
 test:

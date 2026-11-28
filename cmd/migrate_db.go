@@ -16,8 +16,8 @@ import (
 var migrateDBCmd = &cobra.Command{
 	Use:   "migrate-db",
 	Short: "Copy data from SQLite to PostgreSQL",
-	Long: `Copies all data from a local SQLite Agent Vault database to a PostgreSQL
-database. The Agent Vault server must be stopped before running this command.
+	Long: `Copies all data from a local SQLite Gatehouse database to a PostgreSQL
+database. The Gatehouse server must be stopped before running this command.
 
 The destination PostgreSQL database should be empty (freshly created with only
 the baseline schema). The command will error if existing user data is found.
@@ -47,7 +47,7 @@ func runMigrateDB(cmd *cobra.Command, args []string) error {
 	// 1. Check the server is not running.
 	if pid, err := pidfile.Read(); err == nil {
 		if pidfile.IsRunning(pid) {
-			return fmt.Errorf("agent vault server is running (PID %d); stop it before migrating", pid)
+			return fmt.Errorf("gatehouse server is running (PID %d); stop it before migrating", pid)
 		}
 	}
 

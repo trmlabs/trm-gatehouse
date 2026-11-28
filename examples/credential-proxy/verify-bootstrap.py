@@ -114,10 +114,10 @@ def main():
                 (work / 'identity.json').write_text(json.dumps(config))
                 management, http, pg = free_port(), free_port(), free_port()
                 base = 'http://127.0.0.1:' + str(management)
-                env = {'PATH': os.environ['PATH'], 'HOME': directory, 'AGENT_VAULT_MASTER_PASSWORD': secrets.token_hex(24),
-                       'AGENT_VAULT_CREDENTIAL_PROXY': 'true', 'AGENT_VAULT_WORKLOAD_IDENTITY_FILE': str(work / 'identity.json'),
-                       'AGENT_VAULT_DB_BROKER': 'true', 'VAULT_ADDR': address, 'VAULT_ROLE_ID': role,
-                       'VAULT_SECRET_ID': secret, 'AGENT_VAULT_REPLICA': 'bootstrap-check', 'DO_NOT_TRACK': '1'}
+                env = {'PATH': os.environ['PATH'], 'HOME': directory, 'GATEHOUSE_MASTER_PASSWORD': secrets.token_hex(24),
+                       'GATEHOUSE_CREDENTIAL_PROXY': 'true', 'GATEHOUSE_WORKLOAD_IDENTITY_FILE': str(work / 'identity.json'),
+                       'GATEHOUSE_DB_BROKER': 'true', 'VAULT_ADDR': address, 'VAULT_ROLE_ID': role,
+                       'VAULT_SECRET_ID': secret, 'GATEHOUSE_REPLICA': 'bootstrap-check', 'DO_NOT_TRACK': '1'}
                 log = open(work / 'server.log', 'wb')
 
                 def start():

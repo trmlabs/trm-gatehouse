@@ -38,7 +38,7 @@ func readStartup(backend *pgproto3.Backend, conn net.Conn) (*pgproto3.StartupMes
 	}
 }
 
-// authenticateAgent requests the agent's Agent Vault token via a cleartext password prompt and validates it.
+// authenticateAgent requests the agent's Gatehouse token via a cleartext password prompt and validates it.
 // The token identifies the agent and its vault scope; it is never a database credential.
 func authenticateAgent(ctx context.Context, backend *pgproto3.Backend, auth AgentAuthenticator, decoys *decoy.Set, startup *pgproto3.StartupMessage,
 	admit func() (context.Context, context.CancelFunc, error)) (*AgentScope, string, error) {

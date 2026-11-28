@@ -48,7 +48,7 @@ func IsValidHost(h string) bool {
 	return !strings.HasPrefix(h, ".") && !strings.HasSuffix(h, ".")
 }
 
-// brokerScopedRequestHeaders authenticate the client to Agent Vault itself and must never reach the target.
+// brokerScopedRequestHeaders authenticate the client to Gatehouse itself and must never reach the target.
 var brokerScopedRequestHeaders = map[string]bool{
 	"X-Vault":             true,
 	"Proxy-Authorization": true,
@@ -110,7 +110,7 @@ func ForbiddenHintBody(targetHost, vaultName, baseURL string) map[string]interfa
 		},
 	}
 	if baseURL != "" {
-		body["help"] = "This request was intercepted by Agent Vault. " + helpLinks(baseURL)
+		body["help"] = "This request was intercepted by Gatehouse. " + helpLinks(baseURL)
 	}
 	return body
 }
@@ -160,10 +160,10 @@ func WriteInjectError(w http.ResponseWriter, err error, targetHost, vaultName, b
 			fmt.Sprintf("Broker service matching host %q in vault %q is currently disabled", targetHost, vaultName), baseURL)
 	case errors.Is(err, ErrOAuthNotConnected):
 		writeProxyErrorWithHelp(w, http.StatusBadGateway, "oauth_not_connected",
-			"OAuth credential is approved but not yet connected — complete the connection in the Agent Vault dashboard", baseURL)
+			"OAuth credential is approved but not yet connected — complete the connection in the Gatehouse dashboard", baseURL)
 	case errors.Is(err, ErrOAuthRefreshFailed):
 		writeProxyErrorWithHelp(w, http.StatusBadGateway, "oauth_refresh_failed",
-			"OAuth token expired and refresh failed — reconnect in the Agent Vault dashboard", baseURL)
+			"OAuth token expired and refresh failed — reconnect in the Gatehouse dashboard", baseURL)
 	case errors.Is(err, ErrCredentialMissing):
 		writeProxyErrorWithHelp(w, http.StatusBadGateway, "credential_not_found",
 			"A required credential could not be resolved; check vault configuration", baseURL)

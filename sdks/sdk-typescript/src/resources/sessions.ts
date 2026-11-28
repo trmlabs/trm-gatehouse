@@ -29,7 +29,7 @@ export interface Session {
   token: string;
   /** ISO 8601 expiration timestamp. */
   expiresAt: string;
-  /** Agent Vault server base URL. */
+  /** Gatehouse server base URL. */
   address: string;
   /** Container configuration for transparent MITM proxy routing.
    *  `null` when the server has MITM disabled (`--mitm-port 0`). */

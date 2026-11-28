@@ -25,27 +25,27 @@ func TestSecretsManagerSourcesOffUnlessConfigured(t *testing.T) {
 	}
 	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
-	for _, m := range []map[string]string{nil, {"AGENT_VAULT_SECRETS_MANAGER_REGION": "us-east-1"}, {"AGENT_VAULT_SECRETS_MANAGER_MOUNTS": "  "}} {
+	for _, m := range []map[string]string{nil, {"GATEHOUSE_SECRETS_MANAGER_REGION": "us-east-1"}, {"GATEHOUSE_SECRETS_MANAGER_MOUNTS": "  "}} {
 		if got, err := secretsManagerSources(context.Background(), env(m), factory); got != nil || err != nil || calls != 0 {
 			t.Fatalf("unset: %v %v, client built %d times", got, err, calls)
 		}
 	}
 	for name, m := range map[string]map[string]string{
-		"no region":            {"AGENT_VAULT_SECRETS_MANAGER_MOUNTS": "aws-keys"},
-		"bad mount":            {"AGENT_VAULT_SECRETS_MANAGER_MOUNTS": "aws-keys,../x", "AGENT_VAULT_SECRETS_MANAGER_REGION": "us-east-1"},
-		"catalog mount":        {"AGENT_VAULT_SECRETS_MANAGER_MOUNTS": "keys", "AGENT_VAULT_SECRETS_MANAGER_REGION": "us-east-1", "AGENT_VAULT_CATALOG_VAULT_PATH": "keys/catalog"},
-		"catalog prefix mount": {"AGENT_VAULT_SECRETS_MANAGER_MOUNTS": "keys", "AGENT_VAULT_SECRETS_MANAGER_REGION": "us-east-1", "AGENT_VAULT_CATALOG_VAULT_PREFIX": "keys/entries"},
-		"audit key mount":      {"AGENT_VAULT_SECRETS_MANAGER_MOUNTS": "keys", "AGENT_VAULT_SECRETS_MANAGER_REGION": "us-east-1", "AGENT_VAULT_AUDIT_HMAC_MOUNT": "keys"},
-		"default kv mount":     {"AGENT_VAULT_SECRETS_MANAGER_MOUNTS": defaultKVMount, "AGENT_VAULT_SECRETS_MANAGER_REGION": "us-east-1"},
-		"configured kv mount":  {"AGENT_VAULT_SECRETS_MANAGER_MOUNTS": "keys", "AGENT_VAULT_SECRETS_MANAGER_REGION": "us-east-1", kvMountEnv: "keys"},
-		"empty member":         {"AGENT_VAULT_SECRETS_MANAGER_MOUNTS": "aws-keys,", "AGENT_VAULT_SECRETS_MANAGER_REGION": "us-east-1"},
+		"no region":            {"GATEHOUSE_SECRETS_MANAGER_MOUNTS": "aws-keys"},
+		"bad mount":            {"GATEHOUSE_SECRETS_MANAGER_MOUNTS": "aws-keys,../x", "GATEHOUSE_SECRETS_MANAGER_REGION": "us-east-1"},
+		"catalog mount":        {"GATEHOUSE_SECRETS_MANAGER_MOUNTS": "keys", "GATEHOUSE_SECRETS_MANAGER_REGION": "us-east-1", "GATEHOUSE_CATALOG_VAULT_PATH": "keys/catalog"},
+		"catalog prefix mount": {"GATEHOUSE_SECRETS_MANAGER_MOUNTS": "keys", "GATEHOUSE_SECRETS_MANAGER_REGION": "us-east-1", "GATEHOUSE_CATALOG_VAULT_PREFIX": "keys/entries"},
+		"audit key mount":      {"GATEHOUSE_SECRETS_MANAGER_MOUNTS": "keys", "GATEHOUSE_SECRETS_MANAGER_REGION": "us-east-1", "GATEHOUSE_AUDIT_HMAC_MOUNT": "keys"},
+		"default kv mount":     {"GATEHOUSE_SECRETS_MANAGER_MOUNTS": defaultKVMount, "GATEHOUSE_SECRETS_MANAGER_REGION": "us-east-1"},
+		"configured kv mount":  {"GATEHOUSE_SECRETS_MANAGER_MOUNTS": "keys", "GATEHOUSE_SECRETS_MANAGER_REGION": "us-east-1", kvMountEnv: "keys"},
+		"empty member":         {"GATEHOUSE_SECRETS_MANAGER_MOUNTS": "aws-keys,", "GATEHOUSE_SECRETS_MANAGER_REGION": "us-east-1"},
 	} {
 		if got, err := secretsManagerSources(context.Background(), env(m), factory); err == nil || got != nil || calls != 0 {
 			t.Fatalf("%s: %v %v, client built %d times", name, got, err, calls)
 		}
 	}
 
-	got, err := secretsManagerSources(context.Background(), env(map[string]string{"AGENT_VAULT_SECRETS_MANAGER_MOUNTS": "aws-keys, other-keys", "AGENT_VAULT_SECRETS_MANAGER_REGION": "us-east-1"}), factory)
+	got, err := secretsManagerSources(context.Background(), env(map[string]string{"GATEHOUSE_SECRETS_MANAGER_MOUNTS": "aws-keys, other-keys", "GATEHOUSE_SECRETS_MANAGER_REGION": "us-east-1"}), factory)
 	if err != nil || len(got) != 2 || calls != 1 {
 		t.Fatalf("configured: %v %v, client built %d times", got, err, calls)
 	}

@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/http"
-	"os"
 	"time"
+
+	"github.com/Infisical/agent-vault/internal/envcompat"
 )
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -71,8 +72,8 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"needs_first_user": !s.initialized.Load(),
 	}
 
-	// Expose base_url only when AGENT_VAULT_ADDR is set; auto-derived values may be unreachable from a remote agent.
-	if os.Getenv("AGENT_VAULT_ADDR") != "" {
+	// Expose base_url only when GATEHOUSE_ADDR is set; auto-derived values may be unreachable from a remote agent.
+	if envcompat.Getenv("GATEHOUSE_ADDR") != "" {
 		resp["base_url"] = s.BaseURL()
 	}
 

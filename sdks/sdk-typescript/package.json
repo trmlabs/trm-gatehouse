@@ -1,7 +1,7 @@
 {
   "name": "@infisical/agent-vault-sdk",
   "version": "0.2.0",
-  "description": "The official TypeScript SDK for Agent Vault",
+  "description": "The official TypeScript SDK for Gatehouse",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",

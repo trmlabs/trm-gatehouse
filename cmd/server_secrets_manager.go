@@ -14,15 +14,15 @@ import (
 	"github.com/Infisical/agent-vault/internal/keywrap"
 )
 
-// secretsManagerSources serves the vendor-key mounts listed in AGENT_VAULT_SECRETS_MANAGER_MOUNTS from AWS Secrets Manager, and returns nil (Vault only) when it is unset.
+// secretsManagerSources serves the vendor-key mounts listed in GATEHOUSE_SECRETS_MANAGER_MOUNTS from AWS Secrets Manager, and returns nil (Vault only) when it is unset.
 func secretsManagerSources(ctx context.Context, getenv func(string) string, newClient func(context.Context, string) (httpcatalog.SecretsManagerAPI, error)) (map[string]httpcatalog.KeySource, error) {
-	list := strings.TrimSpace(getenv("AGENT_VAULT_SECRETS_MANAGER_MOUNTS"))
+	list := strings.TrimSpace(getenv("GATEHOUSE_SECRETS_MANAGER_MOUNTS"))
 	if list == "" {
 		return nil, nil
 	}
-	region := strings.TrimSpace(getenv("AGENT_VAULT_SECRETS_MANAGER_REGION"))
+	region := strings.TrimSpace(getenv("GATEHOUSE_SECRETS_MANAGER_REGION"))
 	if region == "" {
-		return nil, fmt.Errorf("AGENT_VAULT_SECRETS_MANAGER_MOUNTS requires AGENT_VAULT_SECRETS_MANAGER_REGION")
+		return nil, fmt.Errorf("GATEHOUSE_SECRETS_MANAGER_MOUNTS requires GATEHOUSE_SECRETS_MANAGER_REGION")
 	}
 	shared, err := vaultOnlyMounts(getenv)
 	if err != nil {
@@ -32,10 +32,10 @@ func secretsManagerSources(ctx context.Context, getenv func(string) string, newC
 	for _, mount := range strings.Split(list, ",") {
 		mount = strings.TrimSpace(mount)
 		if !httpcatalog.ValidMount(mount) {
-			return nil, fmt.Errorf("AGENT_VAULT_SECRETS_MANAGER_MOUNTS has an invalid mount name")
+			return nil, fmt.Errorf("GATEHOUSE_SECRETS_MANAGER_MOUNTS has an invalid mount name")
 		}
 		if shared[mount] {
-			return nil, fmt.Errorf("AGENT_VAULT_SECRETS_MANAGER_MOUNTS lists a mount that Vault-only settings also use")
+			return nil, fmt.Errorf("GATEHOUSE_SECRETS_MANAGER_MOUNTS lists a mount that Vault-only settings also use")
 		}
 		sources[mount] = nil
 	}
@@ -59,10 +59,10 @@ func vaultOnlyMounts(getenv func(string) string) (map[string]bool, error) {
 		return nil, err
 	}
 	mounts := map[string]bool{kv: true}
-	if m := getenv("AGENT_VAULT_AUDIT_HMAC_MOUNT"); m != "" {
+	if m := getenv("GATEHOUSE_AUDIT_HMAC_MOUNT"); m != "" {
 		mounts[m] = true
 	}
-	for _, name := range []string{"AGENT_VAULT_CATALOG_VAULT_PATH", "AGENT_VAULT_CATALOG_VAULT_PREFIX"} {
+	for _, name := range []string{"GATEHOUSE_CATALOG_VAULT_PATH", "GATEHOUSE_CATALOG_VAULT_PREFIX"} {
 		if m, _, ok := strings.Cut(getenv(name), "/"); ok {
 			mounts[m] = true
 		}
@@ -103,5 +103,5 @@ func checkSecretsManagerFIPSRegion(region string, getenv func(string) string) er
 			return nil
 		}
 	}
-	return fmt.Errorf("%s is true but AGENT_VAULT_SECRETS_MANAGER_REGION has no FIPS endpoint", keywrap.EnvKMSFIPS)
+	return fmt.Errorf("%s is true but GATEHOUSE_SECRETS_MANAGER_REGION has no FIPS endpoint", keywrap.EnvKMSFIPS)
 }

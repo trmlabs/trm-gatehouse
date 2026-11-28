@@ -20,15 +20,15 @@ const defaultStartupRetry = 120 * time.Second
 
 const maxStartupRetry = 3600
 
-// startupRetryWindow reads AGENT_VAULT_STARTUP_RETRY_SECONDS: 0 tries once and exits, unset is 120, anything else fails startup.
+// startupRetryWindow reads GATEHOUSE_STARTUP_RETRY_SECONDS: 0 tries once and exits, unset is 120, anything else fails startup.
 func startupRetryWindow(getenv func(string) string) (time.Duration, error) {
-	raw := getenv("AGENT_VAULT_STARTUP_RETRY_SECONDS")
+	raw := getenv("GATEHOUSE_STARTUP_RETRY_SECONDS")
 	if raw == "" {
 		return defaultStartupRetry, nil
 	}
 	n, err := strconv.Atoi(raw)
 	if err != nil || n < 0 || n > maxStartupRetry {
-		return 0, fmt.Errorf("AGENT_VAULT_STARTUP_RETRY_SECONDS must be 0 to %d", maxStartupRetry)
+		return 0, fmt.Errorf("GATEHOUSE_STARTUP_RETRY_SECONDS must be 0 to %d", maxStartupRetry)
 	}
 	return time.Duration(n) * time.Second, nil
 }

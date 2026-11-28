@@ -15,7 +15,7 @@ import (
 // Settings are an Automation's plain configuration, never credentials; the catalog refuses secret-looking and runtime-owned names and values.
 const (
 	// SettingsMaxBytesEnv sets how many bytes one Automation's settings may hold; empty means DefaultSettingsMaxBytes.
-	SettingsMaxBytesEnv = "AGENT_VAULT_CATALOG_SETTINGS_MAX_BYTES"
+	SettingsMaxBytesEnv = "GATEHOUSE_CATALOG_SETTINGS_MAX_BYTES"
 	// DefaultSettingsMaxBytes is far above what configuration needs: a few
 	// hundred bytes is typical.
 	DefaultSettingsMaxBytes = 64 << 10

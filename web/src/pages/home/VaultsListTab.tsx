@@ -486,7 +486,7 @@ function CreateVaultButton({ onCreated }: { onCreated: (name: string) => void })
           error={error}
           storeTooltip={
             <>
-              Built-in keeps credentials in Agent Vault. Infisical and HashiCorp Vault sync read-only from your external instance.
+              Built-in keeps credentials in Gatehouse. Infisical and HashiCorp Vault sync read-only from your external instance.
               {!infisicalAvailable && (
                 <> Set <code>INFISICAL_URL</code> on the server to enable Infisical-backed vaults.</>
               )}

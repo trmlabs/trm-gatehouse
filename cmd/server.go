@@ -31,6 +31,7 @@ import (
 	"github.com/Infisical/agent-vault/internal/brokercore"
 	"github.com/Infisical/agent-vault/internal/ca"
 	"github.com/Infisical/agent-vault/internal/crypto"
+	"github.com/Infisical/agent-vault/internal/envcompat"
 	"github.com/Infisical/agent-vault/internal/hashicorp"
 	"github.com/Infisical/agent-vault/internal/httpcatalog"
 	"github.com/Infisical/agent-vault/internal/imagerule"
@@ -60,7 +61,7 @@ const maxPasswordAttempts = 3
 func resolveLogLevel(flagValue string, flagChanged bool) (slog.Level, error) {
 	value := flagValue
 	if !flagChanged {
-		if env := os.Getenv("AGENT_VAULT_LOG_LEVEL"); env != "" {
+		if env := envcompat.Getenv("GATEHOUSE_LOG_LEVEL"); env != "" {
 			value = env
 		}
 	}
@@ -75,12 +76,12 @@ func resolveLogLevel(flagValue string, flagChanged bool) (slog.Level, error) {
 }
 
 // resolveBaseURL returns the externally-reachable base URL for the server.
-// Priority: AGENT_VAULT_ADDR env var > FLY_APP_NAME-derived URL > http://{addr}.
+// Priority: GATEHOUSE_ADDR env var > FLY_APP_NAME-derived URL > http://{addr}.
 func resolveBaseURL(addr string) string {
-	if v := os.Getenv("AGENT_VAULT_ADDR"); v != "" {
+	if v := envcompat.Getenv("GATEHOUSE_ADDR"); v != "" {
 		return v
 	}
-	if app := os.Getenv("FLY_APP_NAME"); app != "" {
+	if app := envcompat.Getenv("FLY_APP_NAME"); app != "" {
 		return "https://" + app + ".fly.dev"
 	}
 	return "http://" + addr
@@ -94,7 +95,7 @@ func buildLogger(level slog.Level) *slog.Logger {
 
 var serverCmd = &cobra.Command{
 	Use:   "server",
-	Short: "Start an Agent Vault server",
+	Short: "Start a Gatehouse server",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		port, _ := cmd.Flags().GetInt("port")
 		host, _ := cmd.Flags().GetString("host")
@@ -111,29 +112,29 @@ var serverCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		window, err := startupRetryWindow(os.Getenv)
+		window, err := startupRetryWindow(envcompat.Getenv)
 		if err != nil {
 			return err
 		}
 		startupRetry = window
-		if err := checkShutdownSeconds(os.Getenv); err != nil {
+		if err := checkShutdownSeconds(envcompat.Getenv); err != nil {
 			return err
 		}
 		kdfUpgrade, _, err := crypto.KDFConfig()
 		if err != nil {
 			return err
 		}
-		if err := imagerule.SetRegistry(os.Getenv(imagerule.RegistryEnv)); err != nil {
+		if err := imagerule.SetRegistry(envcompat.Getenv(imagerule.RegistryEnv)); err != nil {
 			return err
 		}
-		httpcatalog.EmailClaim.Store(os.Getenv("AGENT_VAULT_AUTOMATED_AUTH_EMAIL_CLAIM"))
+		httpcatalog.EmailClaim.Store(envcompat.Getenv("GATEHOUSE_AUTOMATED_AUTH_EMAIL_CLAIM"))
 		logger := buildLogger(logLevel)
 		if err := checkFIPS(logger, fips140.Enabled(), kdfUpgrade); err != nil {
 			return err
 		}
 
 		// --- Detached child path: read master key + initialized flag from stdin pipe ---
-		if os.Getenv("_AGENT_VAULT_DETACHED") == "1" {
+		if envcompat.Getenv("_GATEHOUSE_DETACHED") == "1" {
 			return runDetachedChild(host, addr, mitmPort, postgresPort, logger, maxRespBytes, maxReqBytes)
 		}
 
@@ -184,7 +185,7 @@ var serverCmd = &cobra.Command{
 		}
 
 		passwordStdin, _ := cmd.Flags().GetBool("password-stdin")
-		interactive := !passwordStdin && os.Getenv("AGENT_VAULT_MASTER_PASSWORD") == ""
+		interactive := !passwordStdin && envcompat.Getenv("GATEHOUSE_MASTER_PASSWORD") == ""
 
 		masterKey, err := unlockOrSetup(cmd, db, passwordStdin)
 		if err != nil {
@@ -220,7 +221,7 @@ var serverCmd = &cobra.Command{
 		defer masterKey.Wipe()
 		baseURL := resolveBaseURL(addr)
 		smtpCfg := notify.LoadSMTPConfig()
-		_ = os.Unsetenv("AGENT_VAULT_SMTP_PASSWORD")
+		_ = envcompat.Unsetenv("GATEHOUSE_SMTP_PASSWORD")
 		notifier := notify.New(smtpCfg)
 		srv := server.New(addr, db, masterKey.Key(), notifier, initialized, baseURL, logger)
 		srv.SetSkillCLI(skillCLI)
@@ -251,12 +252,12 @@ func attachMITMIfEnabled(srv *server.Server, host string, mitmPort int, masterKe
 		sessions = resolver[0]
 	}
 	// The fallback keeps every caller on online TokenReview; hiding Attest makes pool bindings refuse.
-	switch mode := os.Getenv("AGENT_VAULT_WORKLOAD_ATTESTATION"); mode {
+	switch mode := envcompat.Getenv("GATEHOUSE_WORKLOAD_ATTESTATION"); mode {
 	case "":
 	case "tokenreview":
 		sessions = tokenReviewOnly{sessions}
 	default:
-		return fmt.Errorf("AGENT_VAULT_WORKLOAD_ATTESTATION must be unset or tokenreview")
+		return fmt.Errorf("GATEHOUSE_WORKLOAD_ATTESTATION must be unset or tokenreview")
 	}
 	// Subagent requests are checked against their parent's live Pod, which the workload identity resolver reads.
 	if adapter != nil {
@@ -269,22 +270,22 @@ func attachMITMIfEnabled(srv *server.Server, host string, mitmPort int, masterKe
 	// terminator only a PROXY header supplies; without it, keep token review.
 	var attestor brokercore.Attestor
 	var peerReader mitm.PeerReader
-	if boolEnvValue("AGENT_VAULT_MITM_PROXY_PROTOCOL") {
+	if boolEnvValue("GATEHOUSE_MITM_PROXY_PROTOCOL") {
 		attestor, _ = sessions.(brokercore.Attestor)
 		peerReader = func(c net.Conn) (netip.Addr, error) { return brokercore.ReadProxyV1(c, c.RemoteAddr()) }
 	}
 	// Agent tokens are checked against the live catalog; without one the static-token listener would refuse everyone.
 	var agentTokens agenttoken.Verifier
-	gumloop, err := gumloopVerifier(os.Getenv)
+	gumloop, err := gumloopVerifier(envcompat.Getenv)
 	if err != nil {
 		return err
 	}
-	google, err := googleVerifier(os.Getenv)
+	google, err := googleVerifier(envcompat.Getenv)
 	if err != nil {
 		return err
 	}
-	if os.Getenv("AGENT_VAULT_SERVICE_TOKEN_PORT") != "" && (adapter == nil || adapter.Catalog == nil) {
-		return fmt.Errorf("AGENT_VAULT_SERVICE_TOKEN_PORT needs the HTTP catalog")
+	if envcompat.Getenv("GATEHOUSE_SERVICE_TOKEN_PORT") != "" && (adapter == nil || adapter.Catalog == nil) {
+		return fmt.Errorf("GATEHOUSE_SERVICE_TOKEN_PORT needs the HTTP catalog")
 	}
 	agentTokens, err = agentTokenVerifier(adapter, gumloop, google)
 	if err != nil {
@@ -309,7 +310,7 @@ func attachMITMIfEnabled(srv *server.Server, host string, mitmPort int, masterKe
 		return nil
 	}
 	// A fleet replica drains its tunnels on SIGTERM; unset keeps the 5s stop.
-	drainSeconds := min(intEnvValue("AGENT_VAULT_SHUTDOWN_SECONDS"), maxShutdownSeconds)
+	drainSeconds := min(intEnvValue("GATEHOUSE_SHUTDOWN_SECONDS"), maxShutdownSeconds)
 	if drainSeconds > 0 {
 		srv.SetShutdownTimeout(time.Duration(drainSeconds) * time.Second)
 	}
@@ -333,12 +334,12 @@ func attachMITMIfEnabled(srv *server.Server, host string, mitmPort int, masterKe
 			MaxRequestBytes:       maxReqBytes,
 			DrainTunnels:          drainSeconds > 0,
 			// Pending or active credential-proxy tunnels per replica.
-			MaxCredentialProxyTunnels: intEnvValue("AGENT_VAULT_MITM_MAX_TUNNELS"),
-			MaxIdleUpstreamConns:      intEnvValue("AGENT_VAULT_MITM_MAX_IDLE_UPSTREAM_CONNS"),
+			MaxCredentialProxyTunnels: intEnvValue("GATEHOUSE_MITM_MAX_TUNNELS"),
+			MaxIdleUpstreamConns:      intEnvValue("GATEHOUSE_MITM_MAX_IDLE_UPSTREAM_CONNS"),
 			// Concurrent requests on one HTTP/2 tunnel (gRPC destinations).
-			HTTP2MaxStreams: intEnvValue("AGENT_VAULT_MITM_HTTP2_MAX_STREAMS"),
+			HTTP2MaxStreams: intEnvValue("GATEHOUSE_MITM_HTTP2_MAX_STREAMS"),
 			// Retry-After when an identity check could not complete.
-			IdentityRetrySeconds: intEnvValue("AGENT_VAULT_MITM_IDENTITY_RETRY_SECONDS"),
+			IdentityRetrySeconds: intEnvValue("GATEHOUSE_MITM_IDENTITY_RETRY_SECONDS"),
 		},
 	))
 	return nil
@@ -385,23 +386,23 @@ func logInterceptionCA(logger *slog.Logger, rootPEM []byte) {
 }
 
 // attachProxyCertificates lets shared proxies in another cluster request serving certificates on the cross-cluster listener, signed by a Vault PKI role limited to their names.
-// Set all of AGENT_VAULT_PROXY_PKI_MOUNT, _PKI_ROLE and _CERT_NAMES, or none; _CERT_TTL defaults to 24h.
+// Set all of GATEHOUSE_PROXY_PKI_MOUNT, _PKI_ROLE and _CERT_NAMES, or none; _CERT_TTL defaults to 24h.
 func attachProxyCertificates(srv *server.Server, resolver *workloadidentity.Resolver, logger *slog.Logger, getenv func(string) string) error {
-	mount, role, names := getenv("AGENT_VAULT_PROXY_PKI_MOUNT"), getenv("AGENT_VAULT_PROXY_PKI_ROLE"), getenv("AGENT_VAULT_PROXY_CERT_NAMES")
-	if mount == "" && role == "" && names == "" && getenv("AGENT_VAULT_PROXY_CERT_TTL") == "" {
+	mount, role, names := getenv("GATEHOUSE_PROXY_PKI_MOUNT"), getenv("GATEHOUSE_PROXY_PKI_ROLE"), getenv("GATEHOUSE_PROXY_CERT_NAMES")
+	if mount == "" && role == "" && names == "" && getenv("GATEHOUSE_PROXY_CERT_TTL") == "" {
 		return nil
 	}
 	if mount == "" || role == "" || names == "" {
-		return fmt.Errorf("proxy certificates need AGENT_VAULT_PROXY_PKI_MOUNT, AGENT_VAULT_PROXY_PKI_ROLE and AGENT_VAULT_PROXY_CERT_NAMES")
+		return fmt.Errorf("proxy certificates need GATEHOUSE_PROXY_PKI_MOUNT, GATEHOUSE_PROXY_PKI_ROLE and GATEHOUSE_PROXY_CERT_NAMES")
 	}
-	if getenv("AGENT_VAULT_CROSS_CLUSTER_PORT") == "" || resolver == nil || srv.HashicorpClient() == nil {
+	if getenv("GATEHOUSE_CROSS_CLUSTER_PORT") == "" || resolver == nil || srv.HashicorpClient() == nil {
 		return fmt.Errorf("proxy certificates need the cross-cluster listener, workload identity and Vault")
 	}
 	ttl := proxycert.MaxTTL
-	if raw := getenv("AGENT_VAULT_PROXY_CERT_TTL"); raw != "" {
+	if raw := getenv("GATEHOUSE_PROXY_CERT_TTL"); raw != "" {
 		parsed, err := time.ParseDuration(raw)
 		if err != nil {
-			return fmt.Errorf("AGENT_VAULT_PROXY_CERT_TTL must be a duration such as 24h")
+			return fmt.Errorf("GATEHOUSE_PROXY_CERT_TTL must be a duration such as 24h")
 		}
 		ttl = parsed
 	}
@@ -417,21 +418,21 @@ func attachProxyCertificates(srv *server.Server, resolver *workloadidentity.Reso
 		return err
 	}
 	if chain == nil {
-		return fmt.Errorf("proxy certificates need the signed audit trail (AGENT_VAULT_AUDIT_CHAIN)")
+		return fmt.Errorf("proxy certificates need the signed audit trail (GATEHOUSE_AUDIT_CHAIN)")
 	}
-	// Issuance per proxy binding: AGENT_VAULT_PROXY_CERT_PER_HOUR and _CERT_BURST (default 1,000 each).
+	// Issuance per proxy binding: GATEHOUSE_PROXY_CERT_PER_HOUR and _CERT_BURST (default 1,000 each).
 	return srv.EnableProxyCertificates(&proxycert.Issuer{Mount: mount, Role: role, Names: list, TTL: ttl,
 		Signer: srv.HashicorpClient(), Verifier: resolver, Audit: chain, Logger: logger,
-		PerHour: intEnvValue("AGENT_VAULT_PROXY_CERT_PER_HOUR"), Burst: intEnvValue("AGENT_VAULT_PROXY_CERT_BURST")})
+		PerHour: intEnvValue("GATEHOUSE_PROXY_CERT_PER_HOUR"), Burst: intEnvValue("GATEHOUSE_PROXY_CERT_BURST")})
 }
 
 // attachProxyActivity keeps shared proxies' Sandbox activity in the shared store so the idle janitor's view outlives any proxy replica.
-// Tuned by AGENT_VAULT_PROXY_ACTIVITY_RETENTION (default 24h), _MAX_ROWS and _MAX_STREAMS.
+// Tuned by GATEHOUSE_PROXY_ACTIVITY_RETENTION (default 24h), _MAX_ROWS and _MAX_STREAMS.
 func attachProxyActivity(srv *server.Server, resolver *workloadidentity.Resolver, db store.Store, logger *slog.Logger, getenv func(string) string) error {
-	raw := getenv("AGENT_VAULT_PROXY_ACTIVITY_RETENTION")
-	if getenv("AGENT_VAULT_CROSS_CLUSTER_PORT") == "" || resolver == nil {
+	raw := getenv("GATEHOUSE_PROXY_ACTIVITY_RETENTION")
+	if getenv("GATEHOUSE_CROSS_CLUSTER_PORT") == "" || resolver == nil {
 		if raw != "" {
-			return fmt.Errorf("AGENT_VAULT_PROXY_ACTIVITY_RETENTION needs the cross-cluster listener and workload identity")
+			return fmt.Errorf("GATEHOUSE_PROXY_ACTIVITY_RETENTION needs the cross-cluster listener and workload identity")
 		}
 		return nil
 	}
@@ -443,23 +444,23 @@ func attachProxyActivity(srv *server.Server, resolver *workloadidentity.Resolver
 	if raw != "" {
 		parsed, err := time.ParseDuration(raw)
 		if err != nil {
-			return fmt.Errorf("AGENT_VAULT_PROXY_ACTIVITY_RETENTION must be a duration such as 24h")
+			return fmt.Errorf("GATEHOUSE_PROXY_ACTIVITY_RETENTION must be a duration such as 24h")
 		}
 		retention = parsed
 	}
 	maxRows := 0
-	if raw := getenv("AGENT_VAULT_PROXY_ACTIVITY_MAX_ROWS"); raw != "" {
+	if raw := getenv("GATEHOUSE_PROXY_ACTIVITY_MAX_ROWS"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed < 1 {
-			return fmt.Errorf("AGENT_VAULT_PROXY_ACTIVITY_MAX_ROWS must be a positive whole number")
+			return fmt.Errorf("GATEHOUSE_PROXY_ACTIVITY_MAX_ROWS must be a positive whole number")
 		}
 		maxRows = parsed
 	}
 	maxStreams := 0
-	if raw := getenv("AGENT_VAULT_PROXY_ACTIVITY_MAX_STREAMS"); raw != "" {
+	if raw := getenv("GATEHOUSE_PROXY_ACTIVITY_MAX_STREAMS"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed < 1 {
-			return fmt.Errorf("AGENT_VAULT_PROXY_ACTIVITY_MAX_STREAMS must be a positive whole number")
+			return fmt.Errorf("GATEHOUSE_PROXY_ACTIVITY_MAX_STREAMS must be a positive whole number")
 		}
 		maxStreams = parsed
 	}
@@ -477,7 +478,7 @@ func (p proxyIdentifier) IdentifyProxy(ctx context.Context, token string, peer n
 // attachServerExtensions wires optional subsystems (MITM, Infisical) onto srv.
 // Both bootstrap paths (foreground and detached child) call this.
 func attachServerExtensions(srv *server.Server, host string, mitmPort, postgresPort int, masterKey []byte, db store.Store, logger *slog.Logger, maxRespBytes, maxReqBytes int64) (err error) {
-	if err := attachPersonSignIn(srv, os.Getenv); err != nil {
+	if err := attachPersonSignIn(srv, envcompat.Getenv); err != nil {
 		return err
 	}
 	// Checkpoints stop once the sessions drain; the Cloud Logging copy closes after Vault logout so the last rows reach it.
@@ -485,11 +486,11 @@ func attachServerExtensions(srv *server.Server, host string, mitmPort, postgresP
 	srv.AttachFinalShutdown(closeAuditCloudLog)
 	auditHealth(srv.AttachReadiness, srv.AttachLiveness)
 	strictMode := false
-	if raw := os.Getenv("AGENT_VAULT_CREDENTIAL_PROXY"); raw != "" {
+	if raw := envcompat.Getenv("GATEHOUSE_CREDENTIAL_PROXY"); raw != "" {
 		var err error
 		strictMode, err = strconv.ParseBool(raw)
 		if err != nil {
-			return fmt.Errorf("AGENT_VAULT_CREDENTIAL_PROXY must be true or false")
+			return fmt.Errorf("GATEHOUSE_CREDENTIAL_PROXY must be true or false")
 		}
 	}
 	if strictMode {
@@ -501,7 +502,7 @@ func attachServerExtensions(srv *server.Server, host string, mitmPort, postgresP
 		if listenIP == nil || !listenIP.IsLoopback() {
 			return fmt.Errorf("credential proxy requires loopback listeners behind a verified TLS transport")
 		}
-		if os.Getenv("AGENT_VAULT_WORKLOAD_IDENTITY_FILE") == "" {
+		if envcompat.Getenv("GATEHOUSE_WORKLOAD_IDENTITY_FILE") == "" {
 			return fmt.Errorf("credential proxy requires workload identity configuration")
 		}
 		if boolEnvValue("VAULT_SKIP_VERIFY") {
@@ -510,7 +511,7 @@ func attachServerExtensions(srv *server.Server, host string, mitmPort, postgresP
 		if mitmPort <= 0 {
 			return fmt.Errorf("credential proxy requires its HTTP proxy listener")
 		}
-		vaultURL, err := url.Parse(os.Getenv("VAULT_ADDR"))
+		vaultURL, err := url.Parse(envcompat.Getenv("VAULT_ADDR"))
 		if err != nil || vaultURL.Host == "" || vaultURL.User != nil {
 			return fmt.Errorf("credential proxy requires a valid Vault address")
 		}
@@ -520,46 +521,46 @@ func attachServerExtensions(srv *server.Server, host string, mitmPort, postgresP
 		}
 		srv.EnableCredentialProxy()
 	}
-	if port := os.Getenv("AGENT_VAULT_CROSS_CLUSTER_PORT"); port != "" {
+	if port := envcompat.Getenv("GATEHOUSE_CROSS_CLUSTER_PORT"); port != "" {
 		// Agents in another cluster arrive behind a TLS front that names the source in a PROXY header; both protocol listeners must trust it.
 		n, err := strconv.Atoi(port)
-		if err != nil || n < 1 || n > 65535 || !srv.CredentialProxyEnabled() || !boolEnvValue("AGENT_VAULT_MITM_PROXY_PROTOCOL") ||
-			(postgresPort > 0 && !boolEnvValue("AGENT_VAULT_DB_PROXY_PROTOCOL")) {
-			return fmt.Errorf("AGENT_VAULT_CROSS_CLUSTER_PORT needs a port, the credential proxy and PROXY headers on both protocol listeners")
+		if err != nil || n < 1 || n > 65535 || !srv.CredentialProxyEnabled() || !boolEnvValue("GATEHOUSE_MITM_PROXY_PROTOCOL") ||
+			(postgresPort > 0 && !boolEnvValue("GATEHOUSE_DB_PROXY_PROTOCOL")) {
+			return fmt.Errorf("GATEHOUSE_CROSS_CLUSTER_PORT needs a port, the credential proxy and PROXY headers on both protocol listeners")
 		}
 		if err := srv.EnableCrossCluster(net.JoinHostPort("127.0.0.1", port)); err != nil {
 			return err
 		}
 		if err := srv.SetCrossClusterLimits(server.CrossClusterLimits{
-			Pending:     intEnvValue("AGENT_VAULT_CROSS_CLUSTER_MAX_PENDING"),
-			Open:        intEnvValue("AGENT_VAULT_CROSS_CLUSTER_MAX_CONNS"),
-			Certificate: intEnvValue("AGENT_VAULT_CROSS_CLUSTER_MAX_CERT_CONNS"),
+			Pending:     intEnvValue("GATEHOUSE_CROSS_CLUSTER_MAX_PENDING"),
+			Open:        intEnvValue("GATEHOUSE_CROSS_CLUSTER_MAX_CONNS"),
+			Certificate: intEnvValue("GATEHOUSE_CROSS_CLUSTER_MAX_CERT_CONNS"),
 		}); err != nil {
 			return err
 		}
 	}
-	if port := os.Getenv("AGENT_VAULT_STATIC_TOKEN_PORT"); port != "" {
+	if port := envcompat.Getenv("GATEHOUSE_STATIC_TOKEN_PORT"); port != "" {
 		// Agents with no Kubernetes identity arrive behind a TLS front that names the source in a PROXY header and prove themselves with a per-agent catalog token.
-		if !tokenListenerReady(port, srv.CredentialProxyEnabled(), boolEnvValue("AGENT_VAULT_MITM_PROXY_PROTOCOL")) {
-			return fmt.Errorf("AGENT_VAULT_STATIC_TOKEN_PORT needs a port, the credential proxy and a PROXY header on the HTTP listener")
+		if !tokenListenerReady(port, srv.CredentialProxyEnabled(), boolEnvValue("GATEHOUSE_MITM_PROXY_PROTOCOL")) {
+			return fmt.Errorf("GATEHOUSE_STATIC_TOKEN_PORT needs a port, the credential proxy and a PROXY header on the HTTP listener")
 		}
 		if err := srv.EnableStaticToken(net.JoinHostPort("127.0.0.1", port)); err != nil {
 			return err
 		}
 	}
-	if port := os.Getenv("AGENT_VAULT_SERVICE_TOKEN_PORT"); port != "" {
+	if port := envcompat.Getenv("GATEHOUSE_SERVICE_TOKEN_PORT"); port != "" {
 		// A service's own Pods arrive behind a TLS front that names the source in a PROXY header; only this listener admits their token.
-		if !tokenListenerReady(port, srv.CredentialProxyEnabled(), boolEnvValue("AGENT_VAULT_MITM_PROXY_PROTOCOL")) {
-			return fmt.Errorf("AGENT_VAULT_SERVICE_TOKEN_PORT needs a port, the credential proxy and a PROXY header on the HTTP listener")
+		if !tokenListenerReady(port, srv.CredentialProxyEnabled(), boolEnvValue("GATEHOUSE_MITM_PROXY_PROTOCOL")) {
+			return fmt.Errorf("GATEHOUSE_SERVICE_TOKEN_PORT needs a port, the credential proxy and a PROXY header on the HTTP listener")
 		}
 		if err := srv.EnableServiceToken(net.JoinHostPort("127.0.0.1", port)); err != nil {
 			return err
 		}
 	}
-	if port := os.Getenv("AGENT_VAULT_SIGNED_TOKEN_PORT"); port != "" {
+	if port := envcompat.Getenv("GATEHOUSE_SIGNED_TOKEN_PORT"); port != "" {
 		// CI jobs arrive behind a TLS front; this listener admits only a signed-token harness ID token.
-		if !tokenListenerReady(port, srv.CredentialProxyEnabled(), boolEnvValue("AGENT_VAULT_MITM_PROXY_PROTOCOL")) {
-			return fmt.Errorf("AGENT_VAULT_SIGNED_TOKEN_PORT needs a port, the credential proxy and a PROXY header on the HTTP listener")
+		if !tokenListenerReady(port, srv.CredentialProxyEnabled(), boolEnvValue("GATEHOUSE_MITM_PROXY_PROTOCOL")) {
+			return fmt.Errorf("GATEHOUSE_SIGNED_TOKEN_PORT needs a port, the credential proxy and a PROXY header on the HTTP listener")
 		}
 		if err := srv.EnableSignedToken(net.JoinHostPort("127.0.0.1", port)); err != nil {
 			return err
@@ -568,7 +569,7 @@ func attachServerExtensions(srv *server.Server, host string, mitmPort, postgresP
 	sessions := srv.SessionResolver()
 	var proxyIdentity workloadidentity.Config
 	var proxyResolver *workloadidentity.Resolver
-	if path := os.Getenv("AGENT_VAULT_WORKLOAD_IDENTITY_FILE"); path != "" {
+	if path := envcompat.Getenv("GATEHOUSE_WORKLOAD_IDENTITY_FILE"); path != "" {
 		config, err := workloadidentity.LoadConfig(path)
 		if err != nil {
 			return err
@@ -606,7 +607,7 @@ func attachServerExtensions(srv *server.Server, host string, mitmPort, postgresP
 		return fmt.Errorf("credential proxy requires a working HashiCorp Vault client")
 	}
 	// The HTTP header adapter reads keys through the HashiCorp client, so attach the MITM proxy after it.
-	adapter, err := httpHeaderAdapter(context.Background(), srv, os.Getenv)
+	adapter, err := httpHeaderAdapter(context.Background(), srv, envcompat.Getenv)
 	if err != nil {
 		return fmt.Errorf("http header adapter: %w", err)
 	}
@@ -614,10 +615,10 @@ func attachServerExtensions(srv *server.Server, host string, mitmPort, postgresP
 		proxyResolver.SetProfiles(catalogProfiles(adapter.Catalog))
 		proxyResolver.SetNamespaces(catalogNamespaces{adapter.Catalog})
 	}
-	if err := attachProxyCertificates(srv, proxyResolver, logger, os.Getenv); err != nil {
+	if err := attachProxyCertificates(srv, proxyResolver, logger, envcompat.Getenv); err != nil {
 		return err
 	}
-	if err := attachProxyActivity(srv, proxyResolver, db, logger, os.Getenv); err != nil {
+	if err := attachProxyActivity(srv, proxyResolver, db, logger, envcompat.Getenv); err != nil {
 		return err
 	}
 	if err := attachMITMIfEnabled(srv, host, mitmPort, masterKey, db, maxRespBytes, maxReqBytes, adapter, sessions); err != nil {
@@ -627,19 +628,19 @@ func attachServerExtensions(srv *server.Server, host string, mitmPort, postgresP
 	if err := attachPostgresBrokerIfEnabled(srv, host, postgresPort, logger, sessions); err != nil {
 		return err
 	}
-	stopMetrics, err := metrics.Serve(os.Getenv(metrics.EnvAddr), boolEnvValue(metrics.EnvAllowRemote), metrics.Default, logger)
+	stopMetrics, err := metrics.Serve(envcompat.Getenv(metrics.EnvAddr), boolEnvValue(metrics.EnvAllowRemote), metrics.Default, logger)
 	if err != nil {
 		return err
 	}
 	srv.AttachShutdown(stopMetrics)
-	if os.Getenv(metrics.EnvAddr) != "" && !boolEnvValue("AGENT_VAULT_AUDIT_CHAIN") {
+	if envcompat.Getenv(metrics.EnvAddr) != "" && !boolEnvValue("GATEHOUSE_AUDIT_CHAIN") {
 		logger.Warn("metrics endpoint is on but the audit chain is off; it will report no calls")
 	}
-	observerPort, err := cleanupObserverPort(os.Getenv("AGENT_VAULT_CLEANUP_OBSERVER_FILE"), os.Getenv("AGENT_VAULT_CLEANUP_OBSERVER_PORT"))
+	observerPort, err := cleanupObserverPort(envcompat.Getenv("GATEHOUSE_CLEANUP_OBSERVER_FILE"), envcompat.Getenv("GATEHOUSE_CLEANUP_OBSERVER_PORT"))
 	if err != nil {
 		return err
 	}
-	if path := os.Getenv("AGENT_VAULT_CLEANUP_OBSERVER_FILE"); path != "" {
+	if path := envcompat.Getenv("GATEHOUSE_CLEANUP_OBSERVER_FILE"); path != "" {
 		observer, err := workloadidentity.LoadConfig(path)
 		if err != nil {
 			return err
@@ -667,13 +668,13 @@ func attachPostgresBrokerIfEnabled(srv *server.Server, host string, postgresPort
 	if postgresPort <= 0 {
 		return nil
 	}
-	services, err := server.LoadDatabaseServices(os.Getenv)
+	services, err := server.LoadDatabaseServices(envcompat.Getenv)
 	if err != nil {
 		return fmt.Errorf("postgres broker: %w", err)
 	}
 	// Explicit enablement lets an operator start with an empty store and add the first database at runtime.
-	if !boolEnvValue("AGENT_VAULT_DB_BROKER") && len(services) == 0 {
-		logger.Debug("postgres broker disabled: set AGENT_VAULT_DB_BROKER=1 or configure AGENT_VAULT_DB_SERVICES")
+	if !boolEnvValue("GATEHOUSE_DB_BROKER") && len(services) == 0 {
+		logger.Debug("postgres broker disabled: set GATEHOUSE_DB_BROKER=1 or configure GATEHOUSE_DB_SERVICES")
 		return nil
 	}
 	// A broker that was asked for but has no Vault login fails startup instead of reporting ready with no way to mint.
@@ -697,12 +698,12 @@ func attachPostgresBrokerIfEnabled(srv *server.Server, host string, postgresPort
 		sessions = resolver[0]
 	}
 	// The fallback keeps every caller on online TokenReview; hiding Attest makes pool bindings refuse.
-	switch mode := os.Getenv("AGENT_VAULT_WORKLOAD_ATTESTATION"); mode {
+	switch mode := envcompat.Getenv("GATEHOUSE_WORKLOAD_ATTESTATION"); mode {
 	case "":
 	case "tokenreview":
 		sessions = tokenReviewOnly{sessions}
 	default:
-		return fmt.Errorf("AGENT_VAULT_WORKLOAD_ATTESTATION must be unset or tokenreview")
+		return fmt.Errorf("GATEHOUSE_WORKLOAD_ATTESTATION must be unset or tokenreview")
 	}
 	opts := pgproxy.Options{
 		Auth:      server.NewAgentAuthAdapter(sessions),
@@ -711,10 +712,10 @@ func attachPostgresBrokerIfEnabled(srv *server.Server, host string, postgresPort
 		Dialer:    netguard.SafeDialContext(netguard.AllowPrivateFromEnv()),
 		Logger:    logger,
 	}
-	if catalog, err := brokerCatalog(context.Background(), client, srv.CleanupStore(), srv.AttachReadiness, os.Getenv, logger); err != nil {
+	if catalog, err := brokerCatalog(context.Background(), client, srv.CleanupStore(), srv.AttachReadiness, envcompat.Getenv, logger); err != nil {
 		return fmt.Errorf("postgres broker catalog: %w", err)
 	} else if catalog != nil {
-		authz, err := loadAuthorization(os.Getenv)
+		authz, err := loadAuthorization(envcompat.Getenv)
 		if err != nil {
 			return fmt.Errorf("postgres broker authorization: %w", err)
 		}
@@ -723,15 +724,15 @@ func attachPostgresBrokerIfEnabled(srv *server.Server, host string, postgresPort
 		opts.Graphs = server.NewCatalogGraphResolver(catalog, authz.verifier(), authz.entitlements, sessionBinder(srv.CleanupStore(), sessions))
 		opts.GraphLogins = server.NewVaultGraphLogins(&httpcatalog.Keys{Vault: client.Logical()})
 	}
-	if v := intEnvValue("AGENT_VAULT_BOLT_MAX_MESSAGE_BYTES"); v > 0 {
+	if v := intEnvValue("GATEHOUSE_BOLT_MAX_MESSAGE_BYTES"); v > 0 {
 		opts.MaxBoltMessageBytes = v
 	}
-	if chain, err := sharedAuditChain(context.Background(), client, srv.CleanupStore(), os.Getenv, logger); err != nil {
+	if chain, err := sharedAuditChain(context.Background(), client, srv.CleanupStore(), envcompat.Getenv, logger); err != nil {
 		return fmt.Errorf("postgres broker audit: %w", err)
 	} else if chain != nil {
 		opts.Audit = chain
 	}
-	if decoys, err := decoySource(context.Background(), client, os.Getenv, logger); err != nil {
+	if decoys, err := decoySource(context.Background(), client, envcompat.Getenv, logger); err != nil {
 		return fmt.Errorf("postgres broker decoys: %w", err)
 	} else if decoys != nil {
 		opts.Decoys = decoys
@@ -746,42 +747,42 @@ func attachPostgresBrokerIfEnabled(srv *server.Server, host string, postgresPort
 		// Per-Pod caps hold across every replica sharing this store.
 		opts.Sessions = server.NewSessionLedger(srv.CleanupStore(), minter)
 	}
-	// Each database's ceiling is its catalog entry's maxConns (default AGENT_VAULT_DB_DEFAULT_DATABASE_CONNS, 50); MaxConns only bounds the broker across all of them.
-	if v := intEnvValue("AGENT_VAULT_DB_MAX_CONNS"); v > 0 {
+	// Each database's ceiling is its catalog entry's maxConns (default GATEHOUSE_DB_DEFAULT_DATABASE_CONNS, 50); MaxConns only bounds the broker across all of them.
+	if v := intEnvValue("GATEHOUSE_DB_MAX_CONNS"); v > 0 {
 		opts.MaxConns = v
 	}
-	if v := intEnvValue("AGENT_VAULT_DB_DEFAULT_DATABASE_CONNS"); v > 0 {
+	if v := intEnvValue("GATEHOUSE_DB_DEFAULT_DATABASE_CONNS"); v > 0 {
 		opts.DefaultDatabaseConns = v
 	}
-	if v := intEnvValue("AGENT_VAULT_DB_MAX_LEASES_PER_ACTOR"); v > 0 {
+	if v := intEnvValue("GATEHOUSE_DB_MAX_LEASES_PER_ACTOR"); v > 0 {
 		opts.MaxLeasesPerActor = v
 	}
-	if v := intEnvValue("AGENT_VAULT_DB_MAX_LEASES_PER_AGENT"); v > 0 {
+	if v := intEnvValue("GATEHOUSE_DB_MAX_LEASES_PER_AGENT"); v > 0 {
 		opts.MaxLeasesPerAgent = v
 	}
 	// MaxPendingConns bounds accepted-but-not-serving connections; at the bound, further connections wait in the listen backlog until stalled sockets are reclaimed at StartupTimeout.
-	if v := intEnvValue("AGENT_VAULT_DB_MAX_PENDING_CONNS"); v > 0 {
+	if v := intEnvValue("GATEHOUSE_DB_MAX_PENDING_CONNS"); v > 0 {
 		opts.MaxPendingConns = v
 	}
-	if err := applyAdmissionSettings(&opts, os.Getenv); err != nil {
+	if err := applyAdmissionSettings(&opts, envcompat.Getenv); err != nil {
 		return err
 	}
 	// The PROXY header names the worker's address for pool admission; only the in-Pod TLS terminator may send it, so it is refused off loopback.
-	if boolEnvValue("AGENT_VAULT_DB_PROXY_PROTOCOL") {
+	if boolEnvValue("GATEHOUSE_DB_PROXY_PROTOCOL") {
 		if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-			return fmt.Errorf("AGENT_VAULT_DB_PROXY_PROTOCOL requires a loopback PostgreSQL listener")
+			return fmt.Errorf("GATEHOUSE_DB_PROXY_PROTOCOL requires a loopback PostgreSQL listener")
 		}
 		opts.TrustProxyHeader = true
 	}
-	tlsAddr, certFile, keyFile, err := postgresTLSSettings(os.Getenv, host)
+	tlsAddr, certFile, keyFile, err := postgresTLSSettings(envcompat.Getenv, host)
 	if err != nil {
 		return err
 	}
 	// Transaction-mode multiplexing: sessions share server connections and one rotating credential per pool and database; MaxConns caps client sessions.
-	if boolEnvValue("AGENT_VAULT_DB_POOLING") {
-		opts.Pool = &pgproxy.PoolOptions{Replicas: intEnvValue("AGENT_VAULT_DB_POOL_REPLICAS"), DefaultBudget: firstPositive(intEnvValue("AGENT_VAULT_DB_POOL_BUDGET"), intEnvValue("AGENT_VAULT_DB_DEFAULT_DATABASE_CONNS")),
-			QueueFactor: intEnvValue("AGENT_VAULT_DB_POOL_QUEUE_FACTOR"), QueueWait: time.Duration(intEnvValue("AGENT_VAULT_DB_POOL_QUEUE_WAIT_MS")) * time.Millisecond,
-			DrainSessions: intEnvValue("AGENT_VAULT_SHUTDOWN_SECONDS") > 0}
+	if boolEnvValue("GATEHOUSE_DB_POOLING") {
+		opts.Pool = &pgproxy.PoolOptions{Replicas: intEnvValue("GATEHOUSE_DB_POOL_REPLICAS"), DefaultBudget: firstPositive(intEnvValue("GATEHOUSE_DB_POOL_BUDGET"), intEnvValue("GATEHOUSE_DB_DEFAULT_DATABASE_CONNS")),
+			QueueFactor: intEnvValue("GATEHOUSE_DB_POOL_QUEUE_FACTOR"), QueueWait: time.Duration(intEnvValue("GATEHOUSE_DB_POOL_QUEUE_WAIT_MS")) * time.Millisecond,
+			DrainSessions: intEnvValue("GATEHOUSE_SHUTDOWN_SECONDS") > 0}
 	}
 	srv.AttachPostgresBroker(pgproxy.New(net.JoinHostPort(host, strconv.Itoa(postgresPort)), opts))
 	if tlsAddr != "" {
@@ -790,28 +791,28 @@ func attachPostgresBrokerIfEnabled(srv *server.Server, host string, postgresPort
 	return nil
 }
 
-// postgresTLSSettings reads the broker's own TLS listener (AGENT_VAULT_DB_TLS_PORT, _TLS_CERT_FILE, _TLS_KEY_FILE), which replaces an in-Pod TLS front
+// postgresTLSSettings reads the broker's own TLS listener (GATEHOUSE_DB_TLS_PORT, _TLS_CERT_FILE, _TLS_KEY_FILE), which replaces an in-Pod TLS front
 // and cannot be combined with the PROXY header.
 func postgresTLSSettings(getenv func(string) string, host string) (addr, certFile, keyFile string, err error) {
-	port, certFile, keyFile := getenv("AGENT_VAULT_DB_TLS_PORT"), getenv("AGENT_VAULT_DB_TLS_CERT_FILE"), getenv("AGENT_VAULT_DB_TLS_KEY_FILE")
+	port, certFile, keyFile := getenv("GATEHOUSE_DB_TLS_PORT"), getenv("GATEHOUSE_DB_TLS_CERT_FILE"), getenv("GATEHOUSE_DB_TLS_KEY_FILE")
 	if port == "" {
 		if certFile != "" || keyFile != "" {
-			return "", "", "", fmt.Errorf("AGENT_VAULT_DB_TLS_CERT_FILE and AGENT_VAULT_DB_TLS_KEY_FILE need AGENT_VAULT_DB_TLS_PORT")
+			return "", "", "", fmt.Errorf("GATEHOUSE_DB_TLS_CERT_FILE and GATEHOUSE_DB_TLS_KEY_FILE need GATEHOUSE_DB_TLS_PORT")
 		}
 		return "", "", "", nil
 	}
 	n, convErr := strconv.Atoi(port)
 	if convErr != nil || n < 1 || n > 65535 || strconv.Itoa(n) != port {
-		return "", "", "", fmt.Errorf("AGENT_VAULT_DB_TLS_PORT must be a port from 1 to 65535")
+		return "", "", "", fmt.Errorf("GATEHOUSE_DB_TLS_PORT must be a port from 1 to 65535")
 	}
 	if certFile == "" || keyFile == "" {
-		return "", "", "", fmt.Errorf("AGENT_VAULT_DB_TLS_PORT needs AGENT_VAULT_DB_TLS_CERT_FILE and AGENT_VAULT_DB_TLS_KEY_FILE")
+		return "", "", "", fmt.Errorf("GATEHOUSE_DB_TLS_PORT needs GATEHOUSE_DB_TLS_CERT_FILE and GATEHOUSE_DB_TLS_KEY_FILE")
 	}
 	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-		return "", "", "", fmt.Errorf("AGENT_VAULT_DB_TLS_PORT requires a loopback PostgreSQL listener")
+		return "", "", "", fmt.Errorf("GATEHOUSE_DB_TLS_PORT requires a loopback PostgreSQL listener")
 	}
-	if proxyHeader, _ := strconv.ParseBool(getenv("AGENT_VAULT_DB_PROXY_PROTOCOL")); proxyHeader || getenv("AGENT_VAULT_CROSS_CLUSTER_PORT") != "" {
-		return "", "", "", fmt.Errorf("AGENT_VAULT_DB_TLS_PORT replaces the TLS front's PROXY header; unset AGENT_VAULT_DB_PROXY_PROTOCOL and AGENT_VAULT_CROSS_CLUSTER_PORT")
+	if proxyHeader, _ := strconv.ParseBool(getenv("GATEHOUSE_DB_PROXY_PROTOCOL")); proxyHeader || getenv("GATEHOUSE_CROSS_CLUSTER_PORT") != "" {
+		return "", "", "", fmt.Errorf("GATEHOUSE_DB_TLS_PORT replaces the TLS front's PROXY header; unset GATEHOUSE_DB_PROXY_PROTOCOL and GATEHOUSE_CROSS_CLUSTER_PORT")
 	}
 	return net.JoinHostPort("0.0.0.0", port), certFile, keyFile, nil
 }
@@ -827,16 +828,16 @@ func firstPositive(values ...int) int {
 
 // applyAdmissionSettings reads admission's concurrency, capacity wait and session-ledger deadline; a malformed value fails startup.
 func applyAdmissionSettings(opts *pgproxy.Options, getenv func(string) string) error {
-	if raw := getenv("AGENT_VAULT_DB_ADMISSION_CONCURRENCY"); raw != "" {
+	if raw := getenv("GATEHOUSE_DB_ADMISSION_CONCURRENCY"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 {
-			return fmt.Errorf("AGENT_VAULT_DB_ADMISSION_CONCURRENCY must be a whole number of at least 1")
+			return fmt.Errorf("GATEHOUSE_DB_ADMISSION_CONCURRENCY must be a whole number of at least 1")
 		}
 		opts.AdmissionConcurrency = n
 	}
 	for name, field := range map[string]*time.Duration{
-		"AGENT_VAULT_DB_ADMISSION_TIMEOUT": &opts.AdmissionTimeout,
-		"AGENT_VAULT_DB_LEDGER_TIMEOUT":    &opts.LedgerTimeout,
+		"GATEHOUSE_DB_ADMISSION_TIMEOUT": &opts.AdmissionTimeout,
+		"GATEHOUSE_DB_LEDGER_TIMEOUT":    &opts.LedgerTimeout,
 	} {
 		if raw := getenv(name); raw != "" {
 			d, err := time.ParseDuration(raw)
@@ -853,7 +854,7 @@ func applyAdmissionSettings(opts *pgproxy.Options, getenv func(string) string) e
 type tokenReviewOnly struct{ brokercore.SessionResolver }
 
 func boolEnvValue(key string) bool {
-	if raw := os.Getenv(key); raw != "" {
+	if raw := envcompat.Getenv(key); raw != "" {
 		if b, err := strconv.ParseBool(raw); err == nil {
 			return b
 		}
@@ -866,20 +867,20 @@ const maxShutdownSeconds = 65
 
 // checkShutdownSeconds refuses a drain the Pod's grace cannot hold, or the kubelet kills the broker before the Vault logins are revoked.
 func checkShutdownSeconds(getenv func(string) string) error {
-	raw := getenv("AGENT_VAULT_SHUTDOWN_SECONDS")
+	raw := getenv("GATEHOUSE_SHUTDOWN_SECONDS")
 	if raw == "" {
 		return nil
 	}
 	if n, err := strconv.Atoi(raw); err != nil || n < 0 || n > maxShutdownSeconds {
-		return fmt.Errorf("AGENT_VAULT_SHUTDOWN_SECONDS must be 0 to %d", maxShutdownSeconds)
+		return fmt.Errorf("GATEHOUSE_SHUTDOWN_SECONDS must be 0 to %d", maxShutdownSeconds)
 	}
 	return nil
 }
 
-// envRequireFIPS makes startup refuse unless Go's FIPS 140-3 mode and AGENT_VAULT_KDF_UPGRADE are both on.
-const envRequireFIPS = "AGENT_VAULT_REQUIRE_FIPS"
+// envRequireFIPS makes startup refuse unless Go's FIPS 140-3 mode and GATEHOUSE_KDF_UPGRADE are both on.
+const envRequireFIPS = "GATEHOUSE_REQUIRE_FIPS"
 
-// checkFIPS logs whether FIPS 140-3 mode is on and, with AGENT_VAULT_REQUIRE_FIPS=true, refuses a start without it or the KDF upgrade.
+// checkFIPS logs whether FIPS 140-3 mode is on and, with GATEHOUSE_REQUIRE_FIPS=true, refuses a start without it or the KDF upgrade.
 func checkFIPS(logger *slog.Logger, fipsMode, kdfUpgrade bool) error {
 	require, err := strictBoolEnv(envRequireFIPS)
 	if err != nil {
@@ -896,7 +897,7 @@ func checkFIPS(logger *slog.Logger, fipsMode, kdfUpgrade bool) error {
 }
 
 func intEnvValue(key string) int {
-	if raw := os.Getenv(key); raw != "" {
+	if raw := envcompat.Getenv(key); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
 			return n
 		}
@@ -906,7 +907,7 @@ func intEnvValue(key string) int {
 
 // attachInfisicalIfConfigured wires the Infisical client; the SDK login ignores ctx, so the 10s deadline uses time.After.
 func attachInfisicalIfConfigured(srv *server.Server, logger *slog.Logger) {
-	if os.Getenv("INFISICAL_URL") == "" {
+	if envcompat.Getenv("INFISICAL_URL") == "" {
 		return
 	}
 	type result struct {
@@ -933,7 +934,7 @@ func attachInfisicalIfConfigured(srv *server.Server, logger *slog.Logger) {
 
 // attachHashicorpIfConfigured logs in to Vault when VAULT_ADDR is set, retrying a failed login at startup.
 func attachHashicorpIfConfigured(srv *server.Server, logger *slog.Logger) {
-	if os.Getenv("VAULT_ADDR") == "" {
+	if envcompat.Getenv("VAULT_ADDR") == "" {
 		return
 	}
 	var client *hashicorp.Client
@@ -1035,16 +1036,17 @@ func promptOwnerSetup(cmd *cobra.Command, db store.Store, masterPassword []byte)
 
 // unlockOrSetup resolves the master password (env, then stdin, then prompt) and returns the DEK; no password means passwordless.
 func unlockOrSetup(cmd *cobra.Command, db store.Store, passwordStdin bool) (*auth.MasterKey, error) {
-	// 0. AGENT_VAULT_MASTER_KEY_KMS: KMS first, the password only as switch-over input or break-glass
+	// 0. GATEHOUSE_MASTER_KEY_KMS: KMS first, the password only as switch-over input or break-glass
 	if w, err := kmsWrapperFromEnv(context.Background()); err != nil {
 		return nil, err
 	} else if w != nil {
 		return unlockOrSetupKMS(cmd, db, w, passwordStdin)
 	}
 
-	// 1. AGENT_VAULT_MASTER_PASSWORD envvar (highest priority, for containerized/cloud deployments)
-	if envPw := os.Getenv("AGENT_VAULT_MASTER_PASSWORD"); envPw != "" {
-		_ = os.Unsetenv("AGENT_VAULT_MASTER_PASSWORD")
+	// 1. GATEHOUSE_MASTER_PASSWORD envvar (highest priority, for containerized/cloud deployments)
+	envPw := envcompat.Getenv("GATEHOUSE_MASTER_PASSWORD")
+	_ = envcompat.Unsetenv("GATEHOUSE_MASTER_PASSWORD")
+	if envPw != "" {
 		return unlockOrSetupWithPassword(db, []byte(envPw))
 	}
 
@@ -1097,7 +1099,7 @@ func unlockOrSetup(cmd *cobra.Command, db store.Store, passwordStdin bool) (*aut
 
 	// Password-protected — interactive unlock, up to 3 attempts
 	verRec := buildVerificationRecord(record)
-	fmt.Fprintln(cmd.OutOrStderr(), boldText("Agent Vault is locked. Enter master password to unlock."))
+	fmt.Fprintln(cmd.OutOrStderr(), boldText("Gatehouse is locked. Enter master password to unlock."))
 
 	for attempt := 1; attempt <= maxPasswordAttempts; attempt++ {
 		password, err := auth.PromptPassword("Master password: ")
@@ -1128,7 +1130,7 @@ func unlockOrSetup(cmd *cobra.Command, db store.Store, passwordStdin bool) (*aut
 }
 
 // unlockOrSetupWithPassword resolves the DEK using a known password (no prompting, no retry).
-// Used by the AGENT_VAULT_MASTER_PASSWORD envvar and --password-stdin code paths.
+// Used by the GATEHOUSE_MASTER_PASSWORD envvar and --password-stdin code paths.
 func unlockOrSetupWithPassword(db store.Store, password []byte) (*auth.MasterKey, error) {
 	ctx := context.Background()
 	record, err := db.GetMasterKeyRecord(ctx)
@@ -1236,7 +1238,7 @@ func setupMasterKey(db store.Store, password []byte) (*auth.MasterKey, error) {
 
 	// Only a password-protected record with no local password reaches here.
 	mk.Wipe()
-	return nil, fmt.Errorf("master key in database is password-protected but AGENT_VAULT_MASTER_PASSWORD is not set; all pods must use the same master password")
+	return nil, fmt.Errorf("master key in database is password-protected but GATEHOUSE_MASTER_PASSWORD is not set; all pods must use the same master password")
 }
 
 // rewrapLegacyMasterKey re-wraps a DEK that is Argon2id or PBKDF2 at another iteration count under the configured PBKDF2 count after an unlock when the upgrade is on; a lost race or failure only logs.
@@ -1343,7 +1345,7 @@ func runDetachedChild(host, addr string, mitmPort, postgresPort int, logger *slo
 
 	baseURL := resolveBaseURL(addr)
 	smtpCfg := notify.LoadSMTPConfig()
-	_ = os.Unsetenv("AGENT_VAULT_SMTP_PASSWORD")
+	_ = envcompat.Unsetenv("GATEHOUSE_SMTP_PASSWORD")
 	notifier := notify.New(smtpCfg)
 	srv := server.New(addr, db, key, notifier, initialized, baseURL, logger)
 	srv.SetSkillCLI(skillCLI)
@@ -1400,7 +1402,7 @@ func spawnDetached(cmd *cobra.Command, masterKey *auth.MasterKey, initialized bo
 		}
 		childEnv = append(childEnv, kv)
 	}
-	childEnv = append(childEnv, "_AGENT_VAULT_DETACHED=1")
+	childEnv = append(childEnv, "_GATEHOUSE_DETACHED=1")
 	if flagURL != "" {
 		childEnv = append(childEnv, "DATABASE_URL="+flagURL)
 	}
@@ -1490,7 +1492,7 @@ func serverLogPath() (string, error) {
 
 var stopCmd = &cobra.Command{
 	Use:   "stop",
-	Short: "Stop a running Agent Vault server",
+	Short: "Stop a running Gatehouse server",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		pid, err := pidfile.Read()
@@ -1538,10 +1540,10 @@ func init() {
 	serverCmd.Flags().BoolP("detach", "d", false, "run server in background after unlocking")
 	serverCmd.Flags().Bool("password-stdin", false, "read master password from stdin (for non-interactive use)")
 	serverCmd.Flags().Int("mitm-port", DefaultMITMPort, "port for the transparent MITM proxy (0 = disabled)")
-	serverCmd.Flags().Int("postgres-port", DefaultPostgresPort, "port for the loopback PostgreSQL broker (0 = disabled; requires VAULT_ADDR and AGENT_VAULT_DB_BROKER or DB_SERVICES)")
+	serverCmd.Flags().Int("postgres-port", DefaultPostgresPort, "port for the loopback PostgreSQL broker (0 = disabled; requires VAULT_ADDR and GATEHOUSE_DB_BROKER or DB_SERVICES)")
 	serverCmd.Flags().String("log-level", "info", "log level: info (default) or debug (per-request proxy logs)")
-	serverCmd.Flags().Int64("max-response-bytes", defaultMaxResponseBytes(), "max response body bytes streamed to agents (default: unlimited; also respects AGENT_VAULT_MAX_RESPONSE_BYTES)")
-	serverCmd.Flags().Int64("max-request-bytes", defaultMaxRequestBytes(), "max request body bytes forwarded to upstreams (default: 1 GiB; also respects AGENT_VAULT_MAX_REQUEST_BYTES)")
+	serverCmd.Flags().Int64("max-response-bytes", defaultMaxResponseBytes(), "max response body bytes streamed to agents (default: unlimited; also respects GATEHOUSE_MAX_RESPONSE_BYTES)")
+	serverCmd.Flags().Int64("max-request-bytes", defaultMaxRequestBytes(), "max request body bytes forwarded to upstreams (default: 1 GiB; also respects GATEHOUSE_MAX_REQUEST_BYTES)")
 	serverCmd.AddCommand(stopCmd)
 	rootCmd.AddCommand(serverCmd)
 }
@@ -1628,12 +1630,12 @@ func identityProfile(p httpcatalog.Profile) workloadidentity.Profile {
 
 // agentTokenVerifier checks agent tokens for the static-token and signed-token listeners; it is nil when neither port is set.
 func agentTokenVerifier(adapter *mitm.HeaderAdapter, gumloop *runnerid.GumloopVerifier, google *runnerid.GoogleVerifier) (agenttoken.Verifier, error) {
-	static, signed := os.Getenv("AGENT_VAULT_STATIC_TOKEN_PORT") != "", os.Getenv("AGENT_VAULT_SIGNED_TOKEN_PORT") != ""
+	static, signed := envcompat.Getenv("GATEHOUSE_STATIC_TOKEN_PORT") != "", envcompat.Getenv("GATEHOUSE_SIGNED_TOKEN_PORT") != ""
 	if !static && !signed {
 		return nil, nil
 	}
 	if adapter == nil || adapter.Catalog == nil {
-		return nil, fmt.Errorf("AGENT_VAULT_STATIC_TOKEN_PORT and AGENT_VAULT_SIGNED_TOKEN_PORT need the HTTP catalog")
+		return nil, fmt.Errorf("GATEHOUSE_STATIC_TOKEN_PORT and GATEHOUSE_SIGNED_TOKEN_PORT need the HTTP catalog")
 	}
 	var v agenttoken.Verifier = agenttoken.Static{Catalog: adapter.Catalog}
 	// A token whose issuer a signed-token harness names is checked by that harness's rules; any other keeps its path.

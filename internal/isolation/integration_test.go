@@ -262,7 +262,7 @@ func TestIntegration_EntrypointDropsToClaudeUser(t *testing.T) {
 		"--add-host=host.docker.internal:host-gateway",
 		"-e", "VAULT_HTTP_PORT=14321",
 		"-e", "VAULT_MITM_PORT=14322",
-		"-e", "AGENT_VAULT_NO_FIREWALL=1", // test identity, not firewall
+		"-e", "GATEHOUSE_NO_FIREWALL=1", // test identity, not firewall
 		imageRef,
 		"whoami",
 	).CombinedOutput()

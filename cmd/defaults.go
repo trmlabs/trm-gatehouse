@@ -1,8 +1,9 @@
 package cmd
 
 import (
-	"os"
 	"strconv"
+
+	"github.com/Infisical/agent-vault/internal/envcompat"
 )
 
 const (
@@ -15,7 +16,7 @@ const (
 
 // defaultPort returns the PORT env var if valid, else DefaultPort, so PaaS platforms can inject it.
 func defaultPort() int {
-	if v := os.Getenv("PORT"); v != "" {
+	if v := envcompat.Getenv("PORT"); v != "" {
 		if p, err := strconv.Atoi(v); err == nil && p > 0 && p <= 65535 {
 			return p
 		}
@@ -24,7 +25,7 @@ func defaultPort() int {
 }
 
 func defaultMaxResponseBytes() int64 {
-	if v := os.Getenv("AGENT_VAULT_MAX_RESPONSE_BYTES"); v != "" {
+	if v := envcompat.Getenv("GATEHOUSE_MAX_RESPONSE_BYTES"); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {
 			return n
 		}
@@ -33,7 +34,7 @@ func defaultMaxResponseBytes() int64 {
 }
 
 func defaultMaxRequestBytes() int64 {
-	if v := os.Getenv("AGENT_VAULT_MAX_REQUEST_BYTES"); v != "" {
+	if v := envcompat.Getenv("GATEHOUSE_MAX_REQUEST_BYTES"); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
 			return n
 		}

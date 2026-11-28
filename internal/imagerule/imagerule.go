@@ -22,7 +22,7 @@ var (
 )
 
 // RegistryEnv names the setting that holds the agent image registry.
-const RegistryEnv = "AGENT_VAULT_IMAGE_REGISTRY"
+const RegistryEnv = "GATEHOUSE_IMAGE_REGISTRY"
 
 var registry atomic.Value // string
 

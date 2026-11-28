@@ -67,7 +67,7 @@ type GraphLogins interface {
 }
 
 // defaultMaxBoltMessageBytes bounds one Bolt message in either direction, such as a RUN with a large
-// parameter list or one large record (AGENT_VAULT_BOLT_MAX_MESSAGE_BYTES).
+// parameter list or one large record (GATEHOUSE_BOLT_MAX_MESSAGE_BYTES).
 const defaultMaxBoltMessageBytes = 64 << 20
 
 // boltUserAgent names the broker to the database.

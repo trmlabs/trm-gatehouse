@@ -44,8 +44,6 @@
               "guides/connect-custom-agent",
               "guides/slack-agent-template",
               "guides/deploy-agent-container",
-              "guides/hermes-on-vps",
-              "guides/openclaw-on-vps",
               "guides/oauth-claude-code"
             ]
           },
@@ -59,8 +57,7 @@
               "self-hosting/kms",
               "self-hosting/environment-variables",
               "self-hosting/maintenance",
-              "guides/instance-settings",
-              "guides/smtp"
+              "guides/instance-settings"
             ]
           }
         ]

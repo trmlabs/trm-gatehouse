@@ -10,12 +10,12 @@ import (
 
 var rootCmd = &cobra.Command{
 	Use:   "agent-vault",
-	Short: "Agent Vault, a credential brokerage layer for AI agents",
-	Long: `Agent Vault sits between a development agent and target services,
+	Short: "Gatehouse, a credential brokerage layer for AI agents",
+	Long: `Gatehouse sits between a development agent and target services,
 proxying requests and attaching credentials on behalf of the agent.
 
-Agents never see the underlying credentials, they make requests to Agent Vault,
-and Agent Vault uses the appropriate credentials when performing outbound HTTP calls.`,
+Agents never see the underlying credentials, they make requests to Gatehouse,
+and Gatehouse uses the appropriate credentials when performing outbound HTTP calls.`,
 	CompletionOptions: cobra.CompletionOptions{HiddenDefaultCmd: true},
 }
 

@@ -76,7 +76,7 @@ func TestAuditVerifyExitStatus(t *testing.T) {
 }
 
 func TestBrokerAuditChainSettings(t *testing.T) {
-	t.Setenv("AGENT_VAULT_AUDIT_CHAIN", "")
+	t.Setenv("GATEHOUSE_AUDIT_CHAIN", "")
 	var logs bytes.Buffer
 	if chain, _, _, _, err := startAuditChain(context.Background(), nil, nil, func(string) string { return "" }, slog.New(slog.NewTextHandler(&logs, nil))); chain != nil || err != nil {
 		t.Fatalf("disabled chain started: %v", err)
@@ -84,13 +84,13 @@ func TestBrokerAuditChainSettings(t *testing.T) {
 	if !strings.Contains(logs.String(), "audit trail is off") {
 		t.Fatalf("disabled chain started without a warning: %q", logs.String())
 	}
-	t.Setenv("AGENT_VAULT_AUDIT_CHAIN", "1")
+	t.Setenv("GATEHOUSE_AUDIT_CHAIN", "1")
 	for _, env := range []map[string]string{
 		{},
-		{"AGENT_VAULT_AUDIT_HMAC_PATH": "gatehouse/example-audit-hmac"},
-		{"AGENT_VAULT_AUDIT_TRANSIT_KEY": "example-audit-signing"},
-		{"AGENT_VAULT_AUDIT_HMAC_PATH": "gatehouse/example-audit-hmac", "AGENT_VAULT_AUDIT_TRANSIT_KEY": "example-audit-signing"},                                          // no replica name
-		{"AGENT_VAULT_AUDIT_HMAC_PATH": "gatehouse/example-audit-hmac", "AGENT_VAULT_AUDIT_TRANSIT_KEY": "example-audit-signing", "AGENT_VAULT_AUDIT_REPLICA": "broker-0"}, // no Vault client
+		{"GATEHOUSE_AUDIT_HMAC_PATH": "gatehouse/example-audit-hmac"},
+		{"GATEHOUSE_AUDIT_TRANSIT_KEY": "example-audit-signing"},
+		{"GATEHOUSE_AUDIT_HMAC_PATH": "gatehouse/example-audit-hmac", "GATEHOUSE_AUDIT_TRANSIT_KEY": "example-audit-signing"},                                        // no replica name
+		{"GATEHOUSE_AUDIT_HMAC_PATH": "gatehouse/example-audit-hmac", "GATEHOUSE_AUDIT_TRANSIT_KEY": "example-audit-signing", "GATEHOUSE_AUDIT_REPLICA": "broker-0"}, // no Vault client
 	} {
 		if _, _, _, _, err := startAuditChain(context.Background(), nil, nil, func(k string) string { return env[k] }, slog.New(slog.DiscardHandler)); err == nil {
 			t.Fatalf("incomplete audit settings accepted: %v", env)

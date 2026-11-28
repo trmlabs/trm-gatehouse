@@ -86,12 +86,12 @@ var (
 
 // readOnlyMessage is the refusal a read-only login gets for a statement
 // outside its allowlist, on either path.
-const readOnlyMessage = "Agent Vault: this database login is read-only; only reads, transaction control and a few settings " +
+const readOnlyMessage = "Gatehouse: this database login is read-only; only reads, transaction control and a few settings " +
 	"(such as search_path and statement_timeout) are allowed, and temporary tables are refused"
 
 // lexerChangeMessage is the refusal for a change to how the server reads
 // later text.
-const lexerChangeMessage = "Agent Vault: changing standard_conforming_strings or client_encoding is refused; " +
+const lexerChangeMessage = "Gatehouse: changing standard_conforming_strings or client_encoding is refused; " +
 	"only on and UTF8, before any other statement, are allowed"
 
 type clientStatement struct {
@@ -148,7 +148,7 @@ func (b *Broker) servePooled(ctx context.Context, conn net.Conn, backend *pgprot
 	defer b.untrackPooled(conn)
 	unregister, clientKey, err := b.registerPooledCancel(s)
 	if err != nil {
-		writeClientError(backend, "08006", "upstream", "Agent Vault: could not start the session")
+		writeClientError(backend, "08006", "upstream", "Gatehouse: could not start the session")
 		return
 	}
 	defer unregister()
@@ -216,21 +216,21 @@ func (b *Broker) servePooled(ctx context.Context, conn net.Conn, backend *pgprot
 func poolRefusal(err error) (code, message, outcome string) {
 	switch {
 	case errors.Is(err, errPoolBudget):
-		return "53300", "Agent Vault: database connection budget exhausted; retry shortly", "pool_budget"
+		return "53300", "Gatehouse: database connection budget exhausted; retry shortly", "pool_budget"
 	case errors.Is(err, errPinnedShare):
-		return "53300", "Agent Vault: no session-mode connection available for session state (SET, temp tables, LISTEN, advisory locks)", "pinned_share"
+		return "53300", "Gatehouse: no session-mode connection available for session state (SET, temp tables, LISTEN, advisory locks)", "pinned_share"
 	case errors.Is(err, errRoleChange):
-		return "42501", "Agent Vault: ALTER ROLE, ALTER USER and ALTER DATABASE are refused on a pooled connection", "role_change"
+		return "42501", "Gatehouse: ALTER ROLE, ALTER USER and ALTER DATABASE are refused on a pooled connection", "role_change"
 	case errors.Is(err, errReadOnly):
 		return "25006", readOnlyMessage, "read_only"
 	case errors.Is(err, errLexerChange):
 		return "42501", lexerChangeMessage, "encoding_change"
 	case errors.Is(err, errPipelinedEscape):
-		return "0A000", "Agent Vault: a statement containing a backslash cannot follow an Execute in the same batch on a pooled connection; send Sync first", "pipelined_escape"
+		return "0A000", "Gatehouse: a statement containing a backslash cannot follow an Execute in the same batch on a pooled connection; send Sync first", "pipelined_escape"
 	case errors.Is(err, errStatementLimit):
-		return "54000", "Agent Vault: this session holds too many prepared statements; deallocate some", "statement_limit"
+		return "54000", "Gatehouse: this session holds too many prepared statements; deallocate some", "statement_limit"
 	default:
-		return "08006", "Agent Vault: could not reach the database", "upstream"
+		return "08006", "Gatehouse: could not reach the database", "upstream"
 	}
 }
 
@@ -776,7 +776,7 @@ func (s *pooledSession) writeClientMessage(msg pgproto3.BackendMessage, flush bo
 
 // restartingMessage tells a client its session ended for a planned restart,
 // outside any transaction, so it can reconnect at once.
-const restartingMessage = "Agent Vault: restarting; reconnect"
+const restartingMessage = "Gatehouse: restarting; reconnect"
 
 // idleLocked reports an idle point: no transaction open, nothing unanswered,
 // and every ReadyForQuery already written to the client. Caller holds s.mu.

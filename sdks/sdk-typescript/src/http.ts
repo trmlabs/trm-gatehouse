@@ -1,3 +1,4 @@
+import { getEnv } from "./env.js";
 import { AgentVaultError, ApiError } from "./errors.js";
 import type { ClientConfig } from "./types.js";
 
@@ -33,10 +34,10 @@ const SDK_VERSION = "0.1.0";
 const USER_AGENT = `agent-vault-sdk-typescript/${SDK_VERSION}`;
 const DEFAULT_TIMEOUT = 30_000;
 const DEFAULT_ADDRESS = "http://localhost:14321";
-const ENV_TOKEN = "AGENT_VAULT_TOKEN";
-const ENV_ADDR = "AGENT_VAULT_ADDR";
+const ENV_TOKEN = "GATEHOUSE_TOKEN";
+const ENV_ADDR = "GATEHOUSE_ADDR";
 
-/** Internal HTTP client wrapping `fetch` with Agent Vault auth headers, timeouts and `ApiError` parsing. */
+/** Internal HTTP client wrapping `fetch` with Gatehouse auth headers, timeouts and `ApiError` parsing. */
 export class HttpClient {
   private readonly baseUrl: string;
   private readonly token: string;
@@ -55,13 +56,13 @@ export class HttpClient {
   /** Resolve a `ClientConfig` into an `HttpClient`; token is config > env var > throw, address is config > env var > default. */
   static fromConfig(config?: ClientConfig): HttpClient {
     const cfg = config ?? {};
-    const token = cfg.token ?? process.env[ENV_TOKEN];
+    const token = cfg.token ?? getEnv(ENV_TOKEN);
     if (!token) {
       throw new AgentVaultError(
         `Token is required. Provide it in the config or set the ${ENV_TOKEN} environment variable.`,
       );
     }
-    const address = cfg.address ?? process.env[ENV_ADDR] ?? DEFAULT_ADDRESS;
+    const address = cfg.address ?? getEnv(ENV_ADDR) ?? DEFAULT_ADDRESS;
     return new HttpClient({
       baseUrl: address,
       token,

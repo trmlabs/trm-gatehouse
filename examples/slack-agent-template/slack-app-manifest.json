@@ -1,7 +1,7 @@
 {
   "display_information": {
     "name": "Vaulted Agent",
-    "description": "Custom Slack agent powered by Agent Vault",
+    "description": "Custom Slack agent powered by Gatehouse",
     "background_color": "#171717"
   },
   "features": {

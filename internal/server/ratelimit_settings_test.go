@@ -32,8 +32,8 @@ func (f *fakeSettingsStore) SetSetting(_ context.Context, key, value string) err
 }
 
 func TestResolveRateLimitConfigDefault(t *testing.T) {
-	t.Setenv("AGENT_VAULT_RATELIMIT_PROFILE", "")
-	t.Setenv("AGENT_VAULT_RATELIMIT_LOCK", "")
+	t.Setenv("GATEHOUSE_RATELIMIT_PROFILE", "")
+	t.Setenv("GATEHOUSE_RATELIMIT_LOCK", "")
 	store := newFakeSettingsStore()
 	cfg, _, hasPayload, _, err := resolveRateLimitConfig(context.Background(), store)
 	if err != nil {
@@ -66,8 +66,8 @@ func TestResolveRateLimitConfigDefault(t *testing.T) {
 }
 
 func TestResolveRateLimitConfigWithOverride(t *testing.T) {
-	t.Setenv("AGENT_VAULT_RATELIMIT_PROFILE", "")
-	t.Setenv("AGENT_VAULT_RATELIMIT_LOCK", "")
+	t.Setenv("GATEHOUSE_RATELIMIT_PROFILE", "")
+	t.Setenv("GATEHOUSE_RATELIMIT_LOCK", "")
 	store := newFakeSettingsStore()
 	payload := rateLimitSettingPayload{
 		Profile: "default",
@@ -94,8 +94,8 @@ func TestResolveRateLimitConfigWithOverride(t *testing.T) {
 }
 
 func TestResolveRateLimitConfigHonorsEnvLock(t *testing.T) {
-	t.Setenv("AGENT_VAULT_RATELIMIT_PROFILE", "strict")
-	t.Setenv("AGENT_VAULT_RATELIMIT_LOCK", "true")
+	t.Setenv("GATEHOUSE_RATELIMIT_PROFILE", "strict")
+	t.Setenv("GATEHOUSE_RATELIMIT_LOCK", "true")
 	store := newFakeSettingsStore()
 	payload := rateLimitSettingPayload{
 		Profile: "loose",
@@ -123,7 +123,7 @@ func TestResolveRateLimitConfigHonorsEnvLock(t *testing.T) {
 }
 
 func TestRateLimitSourceForTier(t *testing.T) {
-	t.Setenv("AGENT_VAULT_RATELIMIT_PROXY_BURST", "42")
+	t.Setenv("GATEHOUSE_RATELIMIT_PROXY_BURST", "42")
 	_, envMask := ratelimit.LoadFromEnv()
 	payload := rateLimitSettingPayload{
 		Overrides: map[string]rateLimitTierOverride{"AUTHED": {Rate: float64Ptr(1)}},

@@ -95,10 +95,10 @@ var agentCreateCmd = &cobra.Command{
 		if len(resp.Vaults) > 0 {
 			vaultHint = resp.Vaults[0].VaultName
 		}
-		fmt.Fprintf(w, "\nSet AGENT_VAULT_TOKEN, AGENT_VAULT_ADDR, and AGENT_VAULT_VAULT in the agent's environment, or run:\n")
-		fmt.Fprintf(w, "  AGENT_VAULT_TOKEN=%q AGENT_VAULT_ADDR=%q AGENT_VAULT_VAULT=%q agent-vault run -- <command>\n", resp.AvAgentToken, addr, vaultHint)
+		fmt.Fprintf(w, "\nSet GATEHOUSE_TOKEN, GATEHOUSE_ADDR, and GATEHOUSE_VAULT in the agent's environment, or run:\n")
+		fmt.Fprintf(w, "  GATEHOUSE_TOKEN=%q GATEHOUSE_ADDR=%q GATEHOUSE_VAULT=%q agent-vault run -- <command>\n", resp.AvAgentToken, addr, vaultHint)
 		if len(resp.Vaults) > 1 {
-			fmt.Fprintf(w, "\n(Multiple vaults were pre-assigned; pick the vault this run should use for AGENT_VAULT_VAULT or pass --vault.)\n")
+			fmt.Fprintf(w, "\n(Multiple vaults were pre-assigned; pick the vault this run should use for GATEHOUSE_VAULT or pass --vault.)\n")
 		}
 
 		if err := copyToClipboard(resp.AvAgentToken); err == nil {
@@ -112,6 +112,6 @@ func init() {
 	agentCreateCmd.Flags().StringArray("vault", nil, "vault pre-assignment (format: name:role, role defaults to proxy)")
 	agentCreateCmd.Flags().Bool("token-only", false, "output only the raw agent token (for programmatic use)")
 	agentCreateCmd.Flags().String("role", "no-access", "instance-level role for the agent (owner, member, or no-access)")
-	agentCreateCmd.Flags().String("address", "", "Agent Vault server address (defaults to session address)")
+	agentCreateCmd.Flags().String("address", "", "Gatehouse server address (defaults to session address)")
 	topAgentCmd.AddCommand(agentCreateCmd)
 }

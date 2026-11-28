@@ -27,7 +27,7 @@ type AgentScope struct {
 	AttestedRequester string
 }
 
-// AgentAuthenticator validates the agent's Agent Vault token (presented in the Postgres password field) and
+// AgentAuthenticator validates the agent's Gatehouse token (presented in the Postgres password field) and
 // returns the vault scope it grants.
 type AgentAuthenticator interface {
 	Authenticate(ctx context.Context, token, vaultHint string) (*AgentScope, error)

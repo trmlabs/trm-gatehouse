@@ -41,9 +41,9 @@ func brokerCatalog(ctx context.Context, client *hashicorp.Client, st any, ready 
 	}
 	testPlaintextDatabases(getenv, logger)
 	var source *httpcatalog.Source
-	single, perEntry := getenv("AGENT_VAULT_CATALOG_VAULT_PATH"), getenv("AGENT_VAULT_CATALOG_VAULT_PREFIX")
+	single, perEntry := getenv("GATEHOUSE_CATALOG_VAULT_PATH"), getenv("GATEHOUSE_CATALOG_VAULT_PREFIX")
 	if single != "" && perEntry != "" {
-		return nil, fmt.Errorf("set AGENT_VAULT_CATALOG_VAULT_PATH or AGENT_VAULT_CATALOG_VAULT_PREFIX, not both")
+		return nil, fmt.Errorf("set GATEHOUSE_CATALOG_VAULT_PATH or GATEHOUSE_CATALOG_VAULT_PREFIX, not both")
 	}
 	if location := single + perEntry; location != "" {
 		mount, path, ok := strings.Cut(location, "/")
@@ -88,7 +88,7 @@ func brokerCatalog(ctx context.Context, client *hashicorp.Client, st any, ready 
 			logger.Error("broker catalog version rejected; keeping the last good catalog",
 				slog.Int("version", version), slog.Int("in_force", source.Version()), slog.String("error", err.Error()))
 		})
-	} else if path := getenv("AGENT_VAULT_HTTP_CATALOG_FILE"); path != "" {
+	} else if path := getenv("GATEHOUSE_HTTP_CATALOG_FILE"); path != "" {
 		catalog, err := httpcatalog.Load(path)
 		if err != nil {
 			return nil, err
@@ -113,16 +113,16 @@ func logDroppedCatalogParts(logger *slog.Logger, version int, dropped []httpcata
 
 // httpHeaderAdapter needs the strict credential proxy, a Vault client and the signed audit chain, and refuses to start without them rather than serve unaudited traffic.
 func httpHeaderAdapter(ctx context.Context, srv *server.Server, getenv func(string) string) (*mitm.HeaderAdapter, error) {
-	if getenv("AGENT_VAULT_CATALOG_VAULT_PATH") == "" && getenv("AGENT_VAULT_CATALOG_VAULT_PREFIX") == "" && getenv("AGENT_VAULT_HTTP_CATALOG_FILE") == "" {
+	if getenv("GATEHOUSE_CATALOG_VAULT_PATH") == "" && getenv("GATEHOUSE_CATALOG_VAULT_PREFIX") == "" && getenv("GATEHOUSE_HTTP_CATALOG_FILE") == "" {
 		return nil, nil
 	}
 	if !srv.CredentialProxyEnabled() {
-		return nil, fmt.Errorf("requires AGENT_VAULT_CREDENTIAL_PROXY=true")
+		return nil, fmt.Errorf("requires GATEHOUSE_CREDENTIAL_PROXY=true")
 	}
 	client := srv.HashicorpClient()
 	if client == nil {
-		if getenv("AGENT_VAULT_HTTP_CATALOG_FILE") != "" {
-			if _, err := httpcatalog.Load(getenv("AGENT_VAULT_HTTP_CATALOG_FILE")); err != nil {
+		if getenv("GATEHOUSE_HTTP_CATALOG_FILE") != "" {
+			if _, err := httpcatalog.Load(getenv("GATEHOUSE_HTTP_CATALOG_FILE")); err != nil {
 				return nil, err
 			}
 		}
@@ -137,7 +137,7 @@ func httpHeaderAdapter(ctx context.Context, srv *server.Server, getenv func(stri
 		return nil, err
 	}
 	if chain == nil {
-		return nil, fmt.Errorf("requires AGENT_VAULT_AUDIT_CHAIN")
+		return nil, fmt.Errorf("requires GATEHOUSE_AUDIT_CHAIN")
 	}
 	sources, err := secretsManagerSources(ctx, getenv, newSecretsManagerClient)
 	if err != nil {
@@ -158,19 +158,19 @@ func httpHeaderAdapter(ctx context.Context, srv *server.Server, getenv func(stri
 	if decoys != nil {
 		adapter.Decoys = decoys
 	}
-	if mode := getenv("AGENT_VAULT_INJECTION_SCREEN"); mode != "" {
+	if mode := getenv("GATEHOUSE_INJECTION_SCREEN"); mode != "" {
 		if mode != "flag" {
-			return nil, fmt.Errorf("AGENT_VAULT_INJECTION_SCREEN must be unset or flag")
+			return nil, fmt.Errorf("GATEHOUSE_INJECTION_SCREEN must be unset or flag")
 		}
-		queue, err := boundedSetting(getenv, "AGENT_VAULT_INJECTION_QUEUE", 1024, 65536)
+		queue, err := boundedSetting(getenv, "GATEHOUSE_INJECTION_QUEUE", 1024, 65536)
 		if err != nil {
 			return nil, err
 		}
-		workers, err := boundedSetting(getenv, "AGENT_VAULT_INJECTION_WORKERS", 4, 64)
+		workers, err := boundedSetting(getenv, "GATEHOUSE_INJECTION_WORKERS", 4, 64)
 		if err != nil {
 			return nil, err
 		}
-		budget, err := boundedSetting(getenv, "AGENT_VAULT_INJECTION_MAX_BYTES", 64<<20, 1<<30)
+		budget, err := boundedSetting(getenv, "GATEHOUSE_INJECTION_MAX_BYTES", 64<<20, 1<<30)
 		if err != nil {
 			return nil, err
 		}
@@ -205,11 +205,11 @@ func httpHeaderAdapter(ctx context.Context, srv *server.Server, getenv func(stri
 	signer, err := githubAppSigner(client, getenv)
 	switch {
 	case err == nil:
-		api := getenv("AGENT_VAULT_GITHUB_API_URL")
+		api := getenv("GATEHOUSE_GITHUB_API_URL")
 		if api != "" && !strings.HasPrefix(api, "https://") {
-			return nil, fmt.Errorf("AGENT_VAULT_GITHUB_API_URL must be https")
+			return nil, fmt.Errorf("GATEHOUSE_GITHUB_API_URL must be https")
 		}
-		scopeMode, err := githubapp.ParseScopeMode(getenv("AGENT_VAULT_GITHUB_APP_SCOPE"))
+		scopeMode, err := githubapp.ParseScopeMode(getenv("GATEHOUSE_GITHUB_APP_SCOPE"))
 		if err != nil {
 			return nil, err
 		}
@@ -309,37 +309,37 @@ func gitScope(p githubapp.Permissions) string {
 
 var transitKeyName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,126}$`)
 
-// catalogEnvironment applies AGENT_VAULT_CATALOG_ENVIRONMENT, the environment every catalog database role must be named for.
+// catalogEnvironment applies GATEHOUSE_CATALOG_ENVIRONMENT, the environment every catalog database role must be named for.
 func catalogEnvironment(getenv func(string) string) error {
-	env := getenv("AGENT_VAULT_CATALOG_ENVIRONMENT")
+	env := getenv("GATEHOUSE_CATALOG_ENVIRONMENT")
 	if env != "" && !regexp.MustCompile(`^[a-z]+$`).MatchString(env) {
-		return fmt.Errorf("AGENT_VAULT_CATALOG_ENVIRONMENT must be lower-case letters")
+		return fmt.Errorf("GATEHOUSE_CATALOG_ENVIRONMENT must be lower-case letters")
 	}
 	httpcatalog.Environment.Store(env)
 	return nil
 }
 
-// githubAppSigner signs App JWTs with the key imported into Transit so it never leaves Vault; AGENT_VAULT_GITHUB_APP_KV_PATH selects a PEM on the KV mount as fallback.
+// githubAppSigner signs App JWTs with the key imported into Transit so it never leaves Vault; GATEHOUSE_GITHUB_APP_KV_PATH selects a PEM on the KV mount as fallback.
 func githubAppSigner(client *hashicorp.Client, getenv func(string) string) (githubapp.JWTSigner, error) {
-	if key := getenv("AGENT_VAULT_GITHUB_APP_TRANSIT_KEY"); key != "" {
-		mount := getenv("AGENT_VAULT_GITHUB_APP_TRANSIT_MOUNT")
+	if key := getenv("GATEHOUSE_GITHUB_APP_TRANSIT_KEY"); key != "" {
+		mount := getenv("GATEHOUSE_GITHUB_APP_TRANSIT_MOUNT")
 		if mount == "" {
 			mount = "transit"
 		}
 		// Names that are safe inside a Vault policy path.
 		if !transitKeyName.MatchString(key) || !httpcatalog.ValidMount(mount) {
-			return nil, fmt.Errorf("AGENT_VAULT_GITHUB_APP_TRANSIT_KEY or _MOUNT has an invalid name")
+			return nil, fmt.Errorf("GATEHOUSE_GITHUB_APP_TRANSIT_KEY or _MOUNT has an invalid name")
 		}
 		return githubapp.TransitSigner{Vault: client.Logical(), Mount: mount, Key: key}, nil
 	}
-	if path := getenv("AGENT_VAULT_GITHUB_APP_KV_PATH"); path != "" {
+	if path := getenv("GATEHOUSE_GITHUB_APP_KV_PATH"); path != "" {
 		mount, err := kvMount(getenv)
 		if err != nil {
 			return nil, err
 		}
 		return githubapp.KVSigner{Vault: client.Logical(), Mount: mount, Path: path, Field: "private_key"}, nil
 	}
-	return nil, fmt.Errorf("git catalog entries require AGENT_VAULT_GITHUB_APP_TRANSIT_KEY or AGENT_VAULT_GITHUB_APP_KV_PATH")
+	return nil, fmt.Errorf("git catalog entries require GATEHOUSE_GITHUB_APP_TRANSIT_KEY or GATEHOUSE_GITHUB_APP_KV_PATH")
 }
 
 // boundedSetting reads an integer setting in 1..max, def when unset, and refuses anything else.
@@ -355,16 +355,16 @@ func boundedSetting(getenv func(string) string, name string, def, max int) (int,
 	return n, nil
 }
 
-// githubGraphQLBudget is the per-installation GraphQL budget: nil unless AGENT_VAULT_GITHUB_GRAPHQL_BUDGET is "enforce", with its floor from AGENT_VAULT_GITHUB_GRAPHQL_BUDGET_FLOOR.
+// githubGraphQLBudget is the per-installation GraphQL budget: nil unless GATEHOUSE_GITHUB_GRAPHQL_BUDGET is "enforce", with its floor from GATEHOUSE_GITHUB_GRAPHQL_BUDGET_FLOOR.
 func githubGraphQLBudget(getenv func(string) string) (*mitm.GitHubBudget, error) {
-	switch getenv("AGENT_VAULT_GITHUB_GRAPHQL_BUDGET") {
+	switch getenv("GATEHOUSE_GITHUB_GRAPHQL_BUDGET") {
 	case "":
 		return nil, nil
 	case "enforce":
 	default:
-		return nil, fmt.Errorf("AGENT_VAULT_GITHUB_GRAPHQL_BUDGET must be unset or enforce")
+		return nil, fmt.Errorf("GATEHOUSE_GITHUB_GRAPHQL_BUDGET must be unset or enforce")
 	}
-	floor, err := boundedSetting(getenv, "AGENT_VAULT_GITHUB_GRAPHQL_BUDGET_FLOOR", 500, 4000)
+	floor, err := boundedSetting(getenv, "GATEHOUSE_GITHUB_GRAPHQL_BUDGET_FLOOR", 500, 4000)
 	if err != nil {
 		return nil, err
 	}

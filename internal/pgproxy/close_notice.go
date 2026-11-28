@@ -18,18 +18,18 @@ var (
 	noticeRestarting = closeNotice{"57P01", "restarting", restartingMessage}
 	// noticeRestartCut is a planned restart that ended an open transaction,
 	// which the database rolls back. It must not look like a clean restart.
-	noticeRestartCut = closeNotice{"08006", "restart_cut", "Agent Vault: restarting; this session's open transaction was ended and rolled back"}
+	noticeRestartCut = closeNotice{"08006", "restart_cut", "Gatehouse: restarting; this session's open transaction was ended and rolled back"}
 	// noticeAuthorization ends a session whose access was revoked or could not
 	// be confirmed by the periodic recheck.
-	noticeAuthorization = closeNotice{"08006", "authorization_ended", "Agent Vault: access for this session was revoked or could not be confirmed"}
+	noticeAuthorization = closeNotice{"08006", "authorization_ended", "Gatehouse: access for this session was revoked or could not be confirmed"}
 	// noticeDeadline ends a pool worker's session at its Pod's deadline.
-	noticeDeadline = closeNotice{"08006", "deadline", "Agent Vault: this worker reached its deadline"}
+	noticeDeadline = closeNotice{"08006", "deadline", "Gatehouse: this worker reached its deadline"}
 	// noticeCredential ends a session whose database credential expired.
-	noticeCredential = closeNotice{"08006", "credential_expired", "Agent Vault: this session's database credential expired; reconnect"}
+	noticeCredential = closeNotice{"08006", "credential_expired", "Gatehouse: this session's database credential expired; reconnect"}
 	// noticeUpstream ends a session whose database connection failed.
-	noticeUpstream = closeNotice{"08006", "upstream", "Agent Vault: the database connection was lost; reconnect"}
+	noticeUpstream = closeNotice{"08006", "upstream", "Gatehouse: the database connection was lost; reconnect"}
 	// noticeAudit ends every session when the audit trail fails.
-	noticeAudit = closeNotice{"08004", "audit_unavailable", "Agent Vault: audit unavailable"}
+	noticeAudit = closeNotice{"08004", "audit_unavailable", "Gatehouse: audit unavailable"}
 	// noticeEncoding ends a session whose server reported a setting change
 	// that would make the broker misread later text.
 	noticeEncoding = closeNotice{"42501", "encoding_change", lexerChangeMessage}

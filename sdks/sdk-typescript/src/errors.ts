@@ -6,7 +6,7 @@ export class AgentVaultError extends Error {
   }
 }
 
-/** Error returned by the Agent Vault API, carrying status code, error code, and message. */
+/** Error returned by the Gatehouse API, carrying status code, error code, and message. */
 export class ApiError extends AgentVaultError {
   readonly status: number;
   readonly code: string;

@@ -5,7 +5,7 @@ This directory is intentionally small. The template gives you primitives, not a 
 ## Included Tools
 
 - `echo.ts` proves local tool registration works without external credentials.
-- `example-api.ts` shows the shape of a read-only HTTP tool that can run behind Agent Vault.
+- `example-api.ts` shows the shape of a read-only HTTP tool that can run behind Gatehouse.
 
 Delete either tool once your agent has real domain tools.
 
@@ -19,11 +19,11 @@ Good tools are narrow, typed, and easy to test:
 4. Disable automatic redirects for user-influenced API calls unless you have a specific allowlist.
 5. Do not accept raw credentials as tool input.
 6. Do not read production secrets directly from env.
-7. Let Agent Vault inject credentials at the proxy boundary.
+7. Let Gatehouse inject credentials at the proxy boundary.
 8. Return compact, Slack-readable text.
 9. Add mocked tests for success, empty, and error cases.
 
-For authenticated APIs, use placeholders in `.env.example` and document the matching Agent Vault service rule.
+For authenticated APIs, use placeholders in `.env.example` and document the matching Gatehouse service rule.
 
 ## Service Layout
 

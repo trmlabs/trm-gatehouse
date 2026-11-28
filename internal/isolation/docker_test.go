@@ -109,8 +109,8 @@ func TestBuildRunArgs_NoFirewall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}
-	if !hasFlagValue(args, "-e", "AGENT_VAULT_NO_FIREWALL=1") {
-		t.Error("expected -e AGENT_VAULT_NO_FIREWALL=1 when NoFirewall=true")
+	if !hasFlagValue(args, "-e", "GATEHOUSE_NO_FIREWALL=1") {
+		t.Error("expected -e GATEHOUSE_NO_FIREWALL=1 when NoFirewall=true")
 	}
 }
 

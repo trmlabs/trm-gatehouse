@@ -33,10 +33,10 @@ var newAuditCloudLog = buildAuditCloudLog
 // auditOutput is stdout, plus a Cloud Logging copy when set; unusable settings fail startup.
 func auditOutput(ctx context.Context, stdout io.Writer, getenv func(string) string, logger *slog.Logger) (io.Writer, *cloudlog.Sink, error) {
 	enabled := false
-	if raw := getenv("AGENT_VAULT_AUDIT_CLOUD_LOGGING"); raw != "" {
+	if raw := getenv("GATEHOUSE_AUDIT_CLOUD_LOGGING"); raw != "" {
 		var err error
 		if enabled, err = strconv.ParseBool(raw); err != nil {
-			return nil, nil, fmt.Errorf("AGENT_VAULT_AUDIT_CLOUD_LOGGING must be true or false")
+			return nil, nil, fmt.Errorf("GATEHOUSE_AUDIT_CLOUD_LOGGING must be true or false")
 		}
 	}
 	if !enabled {
@@ -52,15 +52,15 @@ func auditOutput(ctx context.Context, stdout io.Writer, getenv func(string) stri
 // buildAuditCloudLog reads the settings and credentials; project, cluster and location may come from metadata.
 func buildAuditCloudLog(ctx context.Context, getenv func(string) string, logger *slog.Logger) (*cloudlog.Sink, error) {
 	res := cloudlog.Resource{
-		ProjectID:   getenv("AGENT_VAULT_AUDIT_CLOUD_LOGGING_PROJECT"),
-		Location:    getenv("AGENT_VAULT_AUDIT_CLOUD_LOGGING_LOCATION"),
-		ClusterName: getenv("AGENT_VAULT_AUDIT_CLOUD_LOGGING_CLUSTER"),
-		Namespace:   getenv("AGENT_VAULT_AUDIT_CLOUD_LOGGING_NAMESPACE"),
-		Pod:         getenv("AGENT_VAULT_AUDIT_CLOUD_LOGGING_POD"),
-		Container:   getenv("AGENT_VAULT_AUDIT_CLOUD_LOGGING_CONTAINER"),
+		ProjectID:   getenv("GATEHOUSE_AUDIT_CLOUD_LOGGING_PROJECT"),
+		Location:    getenv("GATEHOUSE_AUDIT_CLOUD_LOGGING_LOCATION"),
+		ClusterName: getenv("GATEHOUSE_AUDIT_CLOUD_LOGGING_CLUSTER"),
+		Namespace:   getenv("GATEHOUSE_AUDIT_CLOUD_LOGGING_NAMESPACE"),
+		Pod:         getenv("GATEHOUSE_AUDIT_CLOUD_LOGGING_POD"),
+		Container:   getenv("GATEHOUSE_AUDIT_CLOUD_LOGGING_CONTAINER"),
 	}
 	if res.Namespace == "" || res.Pod == "" || res.Container == "" {
-		return nil, fmt.Errorf("audit Cloud Logging requires AGENT_VAULT_AUDIT_CLOUD_LOGGING_NAMESPACE, _POD and _CONTAINER")
+		return nil, fmt.Errorf("audit Cloud Logging requires GATEHOUSE_AUDIT_CLOUD_LOGGING_NAMESPACE, _POD and _CONTAINER")
 	}
 	// Token refreshes outlive the startup deadline, so they get their own client with a timeout.
 	authCtx := context.WithValue(context.WithoutCancel(ctx), oauth2.HTTPClient, &http.Client{Timeout: auditCloudLogTokenTimeout})
@@ -84,14 +84,14 @@ func buildAuditCloudLog(ctx context.Context, getenv func(string) string, logger 
 		res.Location = attrs("cluster-location")
 	}
 	if !res.Valid() {
-		return nil, fmt.Errorf("audit Cloud Logging needs the project, cluster and location: set AGENT_VAULT_AUDIT_CLOUD_LOGGING_PROJECT, _CLUSTER and _LOCATION")
+		return nil, fmt.Errorf("audit Cloud Logging needs the project, cluster and location: set GATEHOUSE_AUDIT_CLOUD_LOGGING_PROJECT, _CLUSTER and _LOCATION")
 	}
-	logID := getenv("AGENT_VAULT_AUDIT_CLOUD_LOGGING_LOG")
+	logID := getenv("GATEHOUSE_AUDIT_CLOUD_LOGGING_LOG")
 	if logID == "" {
 		logID = defaultAuditCloudLogID
 	}
 	base := http.DefaultTransport
-	if raw := getenv("AGENT_VAULT_AUDIT_CLOUD_LOGGING_DIAL_ADDRESS"); raw != "" {
+	if raw := getenv("GATEHOUSE_AUDIT_CLOUD_LOGGING_DIAL_ADDRESS"); raw != "" {
 		if base, err = dialTransport(raw); err != nil {
 			return nil, err
 		}
@@ -105,7 +105,7 @@ func buildAuditCloudLog(ctx context.Context, getenv func(string) string, logger 
 func dialTransport(raw string) (*http.Transport, error) {
 	dial, err := netip.ParseAddrPort(raw)
 	if err != nil || dial.Port() == 0 || dial.Addr().IsUnspecified() {
-		return nil, fmt.Errorf("AGENT_VAULT_AUDIT_CLOUD_LOGGING_DIAL_ADDRESS must be an IP address and port")
+		return nil, fmt.Errorf("GATEHOUSE_AUDIT_CLOUD_LOGGING_DIAL_ADDRESS must be an IP address and port")
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	// A fixed dial address is a direct connection, so a proxy setting must not apply.

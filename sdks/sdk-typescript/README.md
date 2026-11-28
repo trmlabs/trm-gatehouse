@@ -1,6 +1,6 @@
 > This directory retains the upstream SDK and its published package name. Installing `@infisical/agent-vault` installs the upstream package, not a Gatehouse release. Its legacy session-token examples do not establish support for the strict workload-identity profile. See the repository's credential-proxy examples for that profile.
 
-# Agent Vault TypeScript SDK
+# Gatehouse TypeScript SDK
 
 The TypeScript SDK for the Gatehouse credential brokerage layer for AI agents. Gatehouse sits between development agents and target services, proxying requests and injecting credentials so agents never see raw keys or tokens.
 
@@ -14,7 +14,7 @@ npm install @infisical/agent-vault-sdk
 
 ### Configure a sandbox with transparent proxy
 
-The primary use case: your backend orchestrates agent sandboxes (Docker, Daytona, E2B, etc.) and needs to route their HTTPS traffic through Agent Vault so agents never see credentials. One call gives you everything you need.
+The primary use case: your backend orchestrates agent sandboxes (Docker, Daytona, E2B, etc.) and needs to route their HTTPS traffic through Gatehouse so agents never see credentials. One call gives you everything you need.
 
 ```typescript
 import { AgentVault, buildProxyEnv } from "@infisical/agent-vault-sdk";
@@ -35,7 +35,7 @@ const env = buildProxyEnv(session.containerConfig!, certPath);
 
 // Pass to your container runtime — the agent inside just calls
 // fetch("https://api.stripe.com/v1/charges") normally.
-// Agent Vault intercepts, injects credentials, and forwards.
+// Gatehouse intercepts, injects credentials, and forwards.
 ```
 
 `session.containerConfig` includes:
@@ -134,7 +134,7 @@ await vault.services!.removeByName("slack-conn");
 
 ## Error handling
 
-The SDK throws `ApiError` for non-2xx responses from Agent Vault control-plane endpoints. Upstream HTTP errors from agent-issued traffic — which travels through `HTTPS_PROXY`, not the SDK — surface in the agent's normal HTTP client.
+The SDK throws `ApiError` for non-2xx responses from Gatehouse control-plane endpoints. Upstream HTTP errors from agent-issued traffic — which travels through `HTTPS_PROXY`, not the SDK — surface in the agent's normal HTTP client.
 
 ## Releasing
 

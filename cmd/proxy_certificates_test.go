@@ -16,9 +16,9 @@ func TestProxyCertificateSettingsAreAllOrNothing(t *testing.T) {
 		want string
 	}{
 		"unset":       {map[string]string{}, ""},
-		"mount only":  {map[string]string{"AGENT_VAULT_PROXY_PKI_MOUNT": "pki"}, "need AGENT_VAULT_PROXY_PKI_MOUNT"},
-		"ttl only":    {map[string]string{"AGENT_VAULT_PROXY_CERT_TTL": "24h"}, "need AGENT_VAULT_PROXY_PKI_MOUNT"},
-		"no listener": {map[string]string{"AGENT_VAULT_PROXY_PKI_MOUNT": "pki", "AGENT_VAULT_PROXY_PKI_ROLE": "proxy", "AGENT_VAULT_PROXY_CERT_NAMES": "a.svc"}, "need the cross-cluster listener"},
+		"mount only":  {map[string]string{"GATEHOUSE_PROXY_PKI_MOUNT": "pki"}, "need GATEHOUSE_PROXY_PKI_MOUNT"},
+		"ttl only":    {map[string]string{"GATEHOUSE_PROXY_CERT_TTL": "24h"}, "need GATEHOUSE_PROXY_PKI_MOUNT"},
+		"no listener": {map[string]string{"GATEHOUSE_PROXY_PKI_MOUNT": "pki", "GATEHOUSE_PROXY_PKI_ROLE": "proxy", "GATEHOUSE_PROXY_CERT_NAMES": "a.svc"}, "need the cross-cluster listener"},
 	} {
 		err := attachProxyCertificates(s, nil, logger, func(k string) string { return tc.env[k] })
 		if (tc.want == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tc.want)) {
@@ -33,7 +33,7 @@ func TestProxyActivitySettings(t *testing.T) {
 	if err := attachProxyActivity(s, nil, nil, logger, func(string) string { return "" }); err != nil {
 		t.Fatalf("unset: %v", err)
 	}
-	env := map[string]string{"AGENT_VAULT_PROXY_ACTIVITY_RETENTION": "24h"}
+	env := map[string]string{"GATEHOUSE_PROXY_ACTIVITY_RETENTION": "24h"}
 	if err := attachProxyActivity(s, nil, nil, logger, func(k string) string { return env[k] }); err == nil || !strings.Contains(err.Error(), "cross-cluster") {
 		t.Fatalf("retention without the listener: %v", err)
 	}

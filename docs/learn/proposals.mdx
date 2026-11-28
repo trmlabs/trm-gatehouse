@@ -8,7 +8,7 @@ Each `Proposal` must be approved by a member of the [vault](/learn/vaults) with 
 
 Each `Proposal` may include:
 
-- **Services**: Host access changes that define which services the [agent](/agents/overview) wants to reach and how Agent Vault should authenticate to them. These merge into the [vault's](/learn/vaults) [services](/learn/services) on approval. For example, a service entry might grant access to `api.stripe.com` using a bearer token.
+- **Services**: Host access changes that define which services the [agent](/agents/overview) wants to reach and how Gatehouse should authenticate to them. These merge into the [vault's](/learn/vaults) [services](/learn/services) on approval. For example, a service entry might grant access to `api.stripe.com` using a bearer token.
 - **Credential slots**: [Credential](/learn/credentials) operations covering keys the agent needs a human to supply, values the agent wants to store back, or credentials to delete. For example, a credential slot might ask the human to provide a `STRIPE_KEY` at approval time.
 - **Messages**: A developer-facing `message` and a human-facing `user_message` shown on the browser approval page.
 
@@ -37,7 +37,7 @@ Approval atomically merges services into the [vault's](/learn/vaults) [service c
         The approval token grants read access to the proposal details: requested services, credential slots, and the agent's message. Token TTL: 24 hours.
       </Step>
       <Step title="Log in if needed">
-        Submitting the approval requires a valid Agent Vault session. If you're not logged in, the page shows an inline login form first.
+        Submitting the approval requires a valid Gatehouse session. If you're not logged in, the page shows an inline login form first.
       </Step>
       <Step title="Provide credentials and approve">
         Fill in any credential values the agent requested, review the proposed services, and click **Allow**.

@@ -1,7 +1,18 @@
 ---
 title: "CLI reference"
-description: "Complete reference for all Agent Vault CLI commands."
+description: "Complete reference for all Gatehouse CLI commands."
 ---
+
+## Shared flags
+
+These flags are described once here and are not repeated under each command.
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--telemetry` | `true` | Enable anonymous usage telemetry on any command. Also respects `GATEHOUSE_TELEMETRY`. |
+| `--vault` | Active vault | Target vault on `vault` subcommands. Resolved from the flag, then `GATEHOUSE_VAULT`, then the project file, then the saved vault context, then `default`. |
+| `--yes` | `false` | Skip the confirmation prompt on commands that ask for one. |
+| `--json` | `false` | Output the response as JSON on commands that offer it. |
 
 ## Trusted task relay
 
@@ -18,7 +29,7 @@ UID before using its fixed HTTP, database or optional browser policy.
 |------|---------|-------------|
 | `--config` | Required | Operator-owned JSON containing task ID, deadline, sandbox namespace/name/UID/IP and required task container name, Kubernetes API trust and reviewer token path, listener certificate/key, durable audit path and fixed protocol destinations/proof paths. |
 
-One environment variable configures this command. `AGENT_VAULT_IMAGE_REGISTRY`
+One environment variable configures this command. `GATEHOUSE_IMAGE_REGISTRY`
 (shared mode) is the registry host and path, ending in `/`, that every
 `imagePrefixes` value must lie under. Unset, a namespace that names a prefix is
 refused; a malformed value stops start-up. The deadline must be in the future
@@ -44,11 +55,11 @@ network isolation or support for other hosted-agent runtimes.
     agent-vault server [flags]
     ```
 
-    Start the Agent Vault server. Default port is 14321. On a fresh install, generates a random data encryption key (DEK) and optionally wraps it with a master password.
+    Start the Gatehouse server. Default port is 14321. On a fresh install, generates a random data encryption key (DEK) and optionally wraps it with a master password.
 
-    Password resolution order: `AGENT_VAULT_MASTER_PASSWORD` env var, then `--password-stdin`, then interactive prompt. If no password is provided, runs in passwordless mode (DEK stored unwrapped). The env var is unset from the process immediately after reading.
+    Password resolution order: `GATEHOUSE_MASTER_PASSWORD` env var, then `--password-stdin`, then interactive prompt. If no password is provided, runs in passwordless mode (DEK stored unwrapped). The env var is unset from the process immediately after reading.
 
-    With `AGENT_VAULT_MASTER_KEY_KMS` set, the DEK is wrapped by Google Cloud KMS or AWS KMS and no password is needed. A password-only vault is switched over on the first start that has its password, and the password then stays as break-glass. See [Cloud KMS master key](/self-hosting/kms).
+    With `GATEHOUSE_MASTER_KEY_KMS` set, the DEK is wrapped by Google Cloud KMS or AWS KMS and no password is needed. A password-only vault is switched over on the first start that has its password, and the password then stays as break-glass. See [Cloud KMS master key](/self-hosting/kms).
 
     | Flag | Default | Description |
     |------|---------|-------------|
@@ -58,54 +69,54 @@ network isolation or support for other hosted-agent runtimes.
     | `--password-stdin` | `false` | Read master password from stdin |
     | `--mitm-port` | `14322` | Port for the transparent MITM proxy. Enabled by default; set to `0` to disable. On first launch the root CA is created under `~/.agent-vault/ca/` — clients fetch it with [`agent-vault ca fetch`](#ca). Bind failures are non-fatal. |
     | `--log-level` | `info` | Log level: `info` (default) or `debug`. At `debug`, emits one structured line per proxied request on stderr covering method, host, path, matched service, injected credential key names, upstream status, and duration. Credential **values** are never logged. |
-    | `--max-response-bytes` | `0` (unlimited) | Maximum response body bytes the MITM proxy streams back to agents. `0` means unlimited — responses are streamed with a small buffer so there is no memory risk. When a limit is set and the upstream response exceeds it, the proxy returns 502 (if the size is known upfront) or aborts the connection mid-stream (if chunked). Also respects `AGENT_VAULT_MAX_RESPONSE_BYTES`; the flag takes precedence. |
-    | `--max-request-bytes` | `1073741824` (1 GiB) | Maximum request body bytes the MITM proxy forwards to upstreams. Requests exceeding this receive HTTP 413. Also respects `AGENT_VAULT_MAX_REQUEST_BYTES`; the flag takes precedence. |
-    | `--database-url` | (empty, SQLite) | PostgreSQL connection URL for [production deployments](/self-hosting/postgres). When set, Agent Vault uses Postgres instead of the built-in SQLite database. Also respects `DATABASE_URL`; the flag takes precedence. |
-    | `--telemetry` | `true` | Enable or disable anonymous usage telemetry. Also respects the `AGENT_VAULT_TELEMETRY` env var; the env var takes precedence. |
+    | `--max-response-bytes` | `0` (unlimited) | Maximum response body bytes the MITM proxy streams back to agents. `0` means unlimited — responses are streamed with a small buffer so there is no memory risk. When a limit is set and the upstream response exceeds it, the proxy returns 502 (if the size is known upfront) or aborts the connection mid-stream (if chunked). Also respects `GATEHOUSE_MAX_RESPONSE_BYTES`; the flag takes precedence. |
+    | `--max-request-bytes` | `1073741824` (1 GiB) | Maximum request body bytes the MITM proxy forwards to upstreams. Requests exceeding this receive HTTP 413. Also respects `GATEHOUSE_MAX_REQUEST_BYTES`; the flag takes precedence. |
+    | `--database-url` | (empty, SQLite) | PostgreSQL connection URL for [production deployments](/self-hosting/postgres). When set, Gatehouse uses Postgres instead of the built-in SQLite database. Also respects `DATABASE_URL`; the flag takes precedence. |
+    | `--telemetry` | `true` | Enable or disable anonymous usage telemetry. Also respects the `GATEHOUSE_TELEMETRY` env var; the env var takes precedence. |
 
     **Environment variables:**
 
     | Variable | Description |
     |----------|-------------|
     | `PORT` | Server listen port (default `14321`). The `--port` flag takes precedence. |
-    | `DATABASE_URL` | PostgreSQL connection URL (e.g. `postgres://user:pass@host:5432/agentvault`). When set, Agent Vault uses Postgres instead of SQLite. The `--database-url` flag takes precedence. See [PostgreSQL](/self-hosting/postgres). |
-    | `AGENT_VAULT_MASTER_PASSWORD` | Derives a KEK that wraps the data encryption key. Omit for passwordless mode. |
-    | `AGENT_VAULT_MASTER_KEY_KMS` | `gcpkms://projects/.../cryptoKeys/KEY` or `awskms://arn:...:key/ID` (a key ARN, not an alias). Wraps the data encryption key with that cloud key instead of a master password. See [Cloud KMS master key](/self-hosting/kms). |
-    | `AGENT_VAULT_KMS_BREAK_GLASS` | Optional boolean, default `false`. When KMS fails at start, or a KMS-wrapped vault starts without `AGENT_VAULT_MASTER_KEY_KMS`, `true` lets the broker unlock with the master password if its wrap still exists, logs an error and records the fallback. Otherwise both refuse to start. |
-    | `AGENT_VAULT_KMS_FIPS` | Optional boolean, default `false`. Must parse or startup fails. Forces the AWS KMS FIPS endpoint outside `us-gov` regions, where it is always used. |
-    | `AGENT_VAULT_REQUIRE_FIPS` | Optional boolean, default `false`. Must parse or startup fails. `true` refuses to start unless Go's FIPS 140-3 mode is on and `AGENT_VAULT_KDF_UPGRADE` is `true`. Every start logs whether FIPS 140-3 mode is on. |
-| `AGENT_VAULT_PBKDF2_ITERATIONS` | Optional whole number, default `600000`, from `600000` to `10000000`; anything else fails startup. PBKDF2 iterations for new records; existing records move to this count on their next successful login or unlock. Only used when `AGENT_VAULT_KDF_UPGRADE` is `true`. |
-    | `AGENT_VAULT_KDF_UPGRADE` | Optional boolean, default `false`. Off: new and changed passwords are written as Argon2id and nothing is upgraded, so an older image can still read every record. On: they are written as PBKDF2 (FIPS) and Argon2id records are upgraded on the next successful login or unlock. Turn on for GovCloud and fresh installs. |
-    | `AGENT_VAULT_CREDENTIAL_PROXY` | Optional boolean, default `false`. Enables the restricted release profile with request-time Vault reads, fail-closed forwarding and durable audit admission. Requires workload identity, verified Vault TLS (loopback HTTP is allowed for local fixtures), and loopback listeners behind protected ingress. See [Credential proxy profile](/self-hosting/environment-variables#credential-proxy-profile). |
-    | `AGENT_VAULT_WORKLOAD_IDENTITY_FILE` | Path to a JSON Kubernetes workload policy. Enables the same exclusive projected-token verifier on HTTP and PostgreSQL proxy admission, without a standing-token fallback. Required by `AGENT_VAULT_CREDENTIAL_PROXY=true`; management authentication stays separate. |
-    | `AGENT_VAULT_ENTITLEMENT_LOOKUPS_PER_MINUTE` | Optional whole number, default `60`. Each person's fresh directory lookups per minute for entitlement checks, in each broker process and counted separately for HTTP and PostgreSQL, so the directory sees up to this times the broker replicas, times two when both run; past it a check is refused as `entitlement_rate_limited` (429 with `Retry-After`). At most `AGENT_VAULT_ENTITLEMENT_LOOKUPS_PER_MINUTE_MAX`. See [Environment variables](/self-hosting/environment-variables). |
-    | `AGENT_VAULT_ENTITLEMENT_LOOKUPS_PER_MINUTE_MAX` | Optional whole number, default `6000`. The highest per-person lookup budget accepted; a higher budget fails startup. See [Environment variables](/self-hosting/environment-variables). |
-    | `AGENT_VAULT_CLEANUP_OBSERVER_FILE` | Optional read-only cleanup policy; disabled by default. Requires strict database mode, a separate workload audience/account and no proxy grants. |
-    | `AGENT_VAULT_CATALOG_SETTINGS_MAX_BYTES` | Optional whole number of bytes, default `65536`, from `1024` to `1048576`. How much one Automation's catalog `settings` may hold, names and values together; a larger block is left out of the catalog. `broker-catalog validate --settings-max-bytes` applies the same limit. See [Environment variables](/self-hosting/environment-variables). |
-    | `AGENT_VAULT_LOG_LEVEL` | Fallback for `--log-level` when the flag is not set. Accepts `info` or `debug`. |
-    | `AGENT_VAULT_MAX_RESPONSE_BYTES` | Maximum response body bytes streamed to agents (default `0` = unlimited). The `--max-response-bytes` flag takes precedence. |
-    | `AGENT_VAULT_MAX_REQUEST_BYTES` | Maximum request body bytes forwarded to upstreams (default `1073741824` = 1 GiB). The `--max-request-bytes` flag takes precedence. |
-    | `AGENT_VAULT_GOOGLE_AUDIENCE`, `AGENT_VAULT_GOOGLE_JWKS_URL` | Set together to admit a Google ID token for a service account named by an Automation block: the audience the token must carry, and the https URL of the signing keys. See [Environment variables](/self-hosting/environment-variables). |
-    | `AGENT_VAULT_EGRESS_RANGES` | Comma-separated CIDRs that every broker upstream address must fall inside, public or private. See [Environment variables](/self-hosting/environment-variables). |
-    | `AGENT_VAULT_EGRESS_RANGES_FILE` | Path to a file of single addresses, re-read at most every 5 seconds, that also count as egress ranges. See [Environment variables](/self-hosting/environment-variables). |
-    | `AGENT_VAULT_OIDC_ISSUER`, `AGENT_VAULT_OIDC_CLIENT_ID`, `AGENT_VAULT_OIDC_CLIENT_SECRET` | Turns on web app sign-in through an OpenID Connect provider. Needs at least one of `AGENT_VAULT_OIDC_OWNER_GROUPS`, `AGENT_VAULT_OIDC_MEMBER_GROUPS` or `AGENT_VAULT_OIDC_NO_ACCESS_GROUPS`. Optional: `AGENT_VAULT_OIDC_REDIRECT_URL`, `AGENT_VAULT_OIDC_SCOPES`, `AGENT_VAULT_OIDC_EMAIL_CLAIM`, `AGENT_VAULT_OIDC_GROUPS_CLAIM`. See [Environment variables](/self-hosting/environment-variables). |
-    | `AGENT_VAULT_PASSWORD_SIGN_IN` | Optional boolean, default `true`. Must parse or startup fails. `false` refuses every local password route, including `agent-vault auth login`, and needs `AGENT_VAULT_OIDC_ISSUER`. |
-    | `AGENT_VAULT_ADDR` | Externally-reachable base URL (e.g. `https://agent-vault.example.com`). Used for links in emails, invites, and discovery, and the hostname is added as a SubjectAltName on every MITM leaf cert so clients that TLS-verify against the proxy's own hostname succeed without a shim. Falls back to `https://<FLY_APP_NAME>.fly.dev` on Fly.io, then `http://{host}:{port}`. The **Connect Your Agent** modal pre-fills the agent address from this value when set; when unset, the modal renders a literal `<AGENT_VAULT_ADDR>` placeholder. |
-    | `FLY_APP_NAME` | Auto-detected on Fly.io. When `AGENT_VAULT_ADDR` is unset, derives the base URL as `https://<FLY_APP_NAME>.fly.dev`. |
-    | `AGENT_VAULT_SMTP_HOST` | SMTP server host. If unset, email notifications are silently disabled. |
-    | `AGENT_VAULT_SMTP_PORT` | SMTP server port (default `587`) |
-    | `AGENT_VAULT_SMTP_USERNAME` | SMTP username |
-    | `AGENT_VAULT_SMTP_PASSWORD` | SMTP password |
-    | `AGENT_VAULT_SMTP_FROM` | Sender address for outgoing emails |
-    | `AGENT_VAULT_SMTP_FROM_NAME` | Sender display name (default `Agent Vault`) |
-    | `AGENT_VAULT_SMTP_TLS_MODE` | TLS mode: `opportunistic` (default), `required`, or `none` |
-    | `AGENT_VAULT_SMTP_TLS_SKIP_VERIFY` | Skip TLS certificate verification (default `false`) |
-    | `AGENT_VAULT_RATELIMIT_PROFILE` | Rate-limit profile: `default`, `strict`, `loose`, or `off`. Affects anonymous auth, token-redeem, proxy, authenticated CRUD, and the global in-flight / RPS ceilings. |
-    | `AGENT_VAULT_RATELIMIT_LOCK` | When `true`, the rate-limit section in the Manage Instance UI is read-only and UI overrides are ignored. Use when you want limits pinned to env vars on PaaS. |
-    | `AGENT_VAULT_RATELIMIT_<TIER>_<KNOB>` | Fine-grained per-tier overrides. `TIER` ∈ `AUTH`, `PROXY`, `AUTHED`, `GLOBAL`. `KNOB` ∈ `RATE`, `BURST`, `WINDOW`, `MAX`, `CONCURRENCY`. Env-set knobs always beat UI overrides. |
-    | `AGENT_VAULT_LOGS_MAX_AGE_HOURS` | Retention ceiling for the per-vault request log. Default `168` (7 days). Rows older than this are trimmed by a background job every 15 minutes. Only non-secret metadata is stored. |
-    | `AGENT_VAULT_LOGS_MAX_ROWS_PER_VAULT` | Per-vault row cap for the request log. Default `10000`. Whichever limit (age or rows) fills first wins. Set `0` to disable the cap. |
-    | `AGENT_VAULT_LOGS_RETENTION_LOCK` | When `true`, owner-UI overrides for log retention are ignored and env values (or defaults) are pinned. |
+    | `DATABASE_URL` | PostgreSQL connection URL (e.g. `postgres://user:pass@host:5432/agentvault`). When set, Gatehouse uses Postgres instead of SQLite. The `--database-url` flag takes precedence. See [PostgreSQL](/self-hosting/postgres). |
+    | `GATEHOUSE_MASTER_PASSWORD` | Derives a KEK that wraps the data encryption key. Omit for passwordless mode. |
+    | `GATEHOUSE_MASTER_KEY_KMS` | `gcpkms://projects/.../cryptoKeys/KEY` or `awskms://arn:...:key/ID` (a key ARN, not an alias). Wraps the data encryption key with that cloud key instead of a master password. See [Cloud KMS master key](/self-hosting/kms). |
+    | `GATEHOUSE_KMS_BREAK_GLASS` | Optional boolean, default `false`. When KMS fails at start, or a KMS-wrapped vault starts without `GATEHOUSE_MASTER_KEY_KMS`, `true` lets the broker unlock with the master password if its wrap still exists, logs an error and records the fallback. Otherwise both refuse to start. |
+    | `GATEHOUSE_KMS_FIPS` | Optional boolean, default `false`. Must parse or startup fails. Forces the AWS KMS FIPS endpoint outside `us-gov` regions, where it is always used. |
+    | `GATEHOUSE_REQUIRE_FIPS` | Optional boolean, default `false`. Must parse or startup fails. `true` refuses to start unless Go's FIPS 140-3 mode is on and `GATEHOUSE_KDF_UPGRADE` is `true`. Every start logs whether FIPS 140-3 mode is on. |
+| `GATEHOUSE_PBKDF2_ITERATIONS` | Optional whole number, default `600000`, from `600000` to `10000000`; anything else fails startup. PBKDF2 iterations for new records; existing records move to this count on their next successful login or unlock. Only used when `GATEHOUSE_KDF_UPGRADE` is `true`. |
+    | `GATEHOUSE_KDF_UPGRADE` | Optional boolean, default `false`. Off: new and changed passwords are written as Argon2id and nothing is upgraded, so an older image can still read every record. On: they are written as PBKDF2 (FIPS) and Argon2id records are upgraded on the next successful login or unlock. Turn on for GovCloud and fresh installs. |
+    | `GATEHOUSE_CREDENTIAL_PROXY` | Optional boolean, default `false`. Enables the restricted release profile with request-time Vault reads, fail-closed forwarding and durable audit admission. Requires workload identity, verified Vault TLS (loopback HTTP is allowed for local fixtures), and loopback listeners behind protected ingress. See [Credential proxy profile](/self-hosting/environment-variables#credential-proxy-profile). |
+    | `GATEHOUSE_WORKLOAD_IDENTITY_FILE` | Path to a JSON Kubernetes workload policy. Enables the same exclusive projected-token verifier on HTTP and PostgreSQL proxy admission, without a standing-token fallback. Required by `GATEHOUSE_CREDENTIAL_PROXY=true`; management authentication stays separate. |
+    | `GATEHOUSE_ENTITLEMENT_LOOKUPS_PER_MINUTE` | Optional whole number, default `60`. Each person's fresh directory lookups per minute for entitlement checks, in each broker process and counted separately for HTTP and PostgreSQL, so the directory sees up to this times the broker replicas, times two when both run; past it a check is refused as `entitlement_rate_limited` (429 with `Retry-After`). At most `GATEHOUSE_ENTITLEMENT_LOOKUPS_PER_MINUTE_MAX`. See [Environment variables](/self-hosting/environment-variables). |
+    | `GATEHOUSE_ENTITLEMENT_LOOKUPS_PER_MINUTE_MAX` | Optional whole number, default `6000`. The highest per-person lookup budget accepted; a higher budget fails startup. See [Environment variables](/self-hosting/environment-variables). |
+    | `GATEHOUSE_CLEANUP_OBSERVER_FILE` | Optional read-only cleanup policy; disabled by default. Requires strict database mode, a separate workload audience/account and no proxy grants. |
+    | `GATEHOUSE_CATALOG_SETTINGS_MAX_BYTES` | Optional whole number of bytes, default `65536`, from `1024` to `1048576`. How much one Automation's catalog `settings` may hold, names and values together; a larger block is left out of the catalog. `broker-catalog validate --settings-max-bytes` applies the same limit. See [Environment variables](/self-hosting/environment-variables). |
+    | `GATEHOUSE_LOG_LEVEL` | Fallback for `--log-level` when the flag is not set. Accepts `info` or `debug`. |
+    | `GATEHOUSE_MAX_RESPONSE_BYTES` | Maximum response body bytes streamed to agents (default `0` = unlimited). The `--max-response-bytes` flag takes precedence. |
+    | `GATEHOUSE_MAX_REQUEST_BYTES` | Maximum request body bytes forwarded to upstreams (default `1073741824` = 1 GiB). The `--max-request-bytes` flag takes precedence. |
+    | `GATEHOUSE_GOOGLE_AUDIENCE`, `GATEHOUSE_GOOGLE_JWKS_URL` | Set together to admit a Google ID token for a service account named by an Automation block: the audience the token must carry, and the https URL of the signing keys. See [Environment variables](/self-hosting/environment-variables). |
+    | `GATEHOUSE_EGRESS_RANGES` | Comma-separated CIDRs that every broker upstream address must fall inside, public or private. See [Environment variables](/self-hosting/environment-variables). |
+    | `GATEHOUSE_EGRESS_RANGES_FILE` | Path to a file of single addresses, re-read at most every 5 seconds, that also count as egress ranges. See [Environment variables](/self-hosting/environment-variables). |
+    | `GATEHOUSE_OIDC_ISSUER`, `GATEHOUSE_OIDC_CLIENT_ID`, `GATEHOUSE_OIDC_CLIENT_SECRET` | Turns on web app sign-in through an OpenID Connect provider. Needs at least one of `GATEHOUSE_OIDC_OWNER_GROUPS`, `GATEHOUSE_OIDC_MEMBER_GROUPS` or `GATEHOUSE_OIDC_NO_ACCESS_GROUPS`. Optional: `GATEHOUSE_OIDC_REDIRECT_URL`, `GATEHOUSE_OIDC_SCOPES`, `GATEHOUSE_OIDC_EMAIL_CLAIM`, `GATEHOUSE_OIDC_GROUPS_CLAIM`. See [Environment variables](/self-hosting/environment-variables). |
+    | `GATEHOUSE_PASSWORD_SIGN_IN` | Optional boolean, default `true`. Must parse or startup fails. `false` refuses every local password route, including `agent-vault auth login`, and needs `GATEHOUSE_OIDC_ISSUER`. |
+    | `GATEHOUSE_ADDR` | Externally-reachable base URL (e.g. `https://agent-vault.example.com`). Used for links in emails, invites, and discovery, and the hostname is added as a SubjectAltName on every MITM leaf cert so clients that TLS-verify against the proxy's own hostname succeed without a shim. Falls back to `https://<FLY_APP_NAME>.fly.dev` on Fly.io, then `http://{host}:{port}`. The **Connect Your Agent** modal pre-fills the agent address from this value when set; when unset, the modal renders a literal `<GATEHOUSE_ADDR>` placeholder. |
+    | `FLY_APP_NAME` | Auto-detected on Fly.io. When `GATEHOUSE_ADDR` is unset, derives the base URL as `https://<FLY_APP_NAME>.fly.dev`. |
+    | `GATEHOUSE_SMTP_HOST` | SMTP server host. If unset, email notifications are silently disabled. |
+    | `GATEHOUSE_SMTP_PORT` | SMTP server port (default `587`) |
+    | `GATEHOUSE_SMTP_USERNAME` | SMTP username |
+    | `GATEHOUSE_SMTP_PASSWORD` | SMTP password |
+    | `GATEHOUSE_SMTP_FROM` | Sender address for outgoing emails |
+    | `GATEHOUSE_SMTP_FROM_NAME` | Sender display name (default `Gatehouse`) |
+    | `GATEHOUSE_SMTP_TLS_MODE` | TLS mode: `opportunistic` (default), `required`, or `none` |
+    | `GATEHOUSE_SMTP_TLS_SKIP_VERIFY` | Skip TLS certificate verification (default `false`) |
+    | `GATEHOUSE_RATELIMIT_PROFILE` | Rate-limit profile: `default`, `strict`, `loose`, or `off`. Affects anonymous auth, token-redeem, proxy, authenticated CRUD, and the global in-flight / RPS ceilings. |
+    | `GATEHOUSE_RATELIMIT_LOCK` | When `true`, the rate-limit section in the Manage Instance UI is read-only and UI overrides are ignored. Use when you want limits pinned to env vars on PaaS. |
+    | `GATEHOUSE_RATELIMIT_<TIER>_<KNOB>` | Fine-grained per-tier overrides. `TIER` ∈ `AUTH`, `PROXY`, `AUTHED`, `GLOBAL`. `KNOB` ∈ `RATE`, `BURST`, `WINDOW`, `MAX`, `CONCURRENCY`. Env-set knobs always beat UI overrides. |
+    | `GATEHOUSE_LOGS_MAX_AGE_HOURS` | Retention ceiling for the per-vault request log. Default `168` (7 days). Rows older than this are trimmed by a background job every 15 minutes. Only non-secret metadata is stored. |
+    | `GATEHOUSE_LOGS_MAX_ROWS_PER_VAULT` | Per-vault row cap for the request log. Default `10000`. Whichever limit (age or rows) fills first wins. Set `0` to disable the cap. |
+    | `GATEHOUSE_LOGS_RETENTION_LOCK` | When `true`, owner-UI overrides for log retention are ignored and env values (or defaults) are pinned. |
     | `INFISICAL_URL` | Base URL of an Infisical instance. When set, the server constructs a machine-identity client from one of the auth-method groups below and enables `--credential-store=infisical` on `vault create`. See [Credential stores](/learn/credential-stores) for the conceptual overview and [Environment variables: Infisical credential store](/self-hosting/environment-variables#infisical-credential-store) for the priority order when multiple groups are configured. |
     | `INFISICAL_UNIVERSAL_AUTH_CLIENT_ID` | Universal Auth client ID. Set together with `INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET`. |
     | `INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET` | Universal Auth client secret. Set together with `INFISICAL_UNIVERSAL_AUTH_CLIENT_ID`. |
@@ -125,8 +136,8 @@ network isolation or support for other hosted-agent runtimes.
     | `VAULT_JWT_ROLE` | HashiCorp Vault JWT auth role. Set together with `VAULT_JWT_TOKEN_FILE`; selected over `VAULT_TOKEN`. The server logs in again on a schedule instead of restarting. |
     | `VAULT_JWT_TOKEN_FILE` | Path to the projected service-account token for JWT auth, read fresh at every login. |
     | `VAULT_JWT_MOUNT` | HashiCorp Vault JWT auth mount path (default `jwt`). |
-    | `AGENT_VAULT_TELEMETRY` | Set to `false` to disable anonymous usage telemetry. No credential values or request payloads are ever included. |
-    | `AGENT_VAULT_METRICS_ADDR` | Loopback address, such as `127.0.0.1:9464`, for an unauthenticated Prometheus `/metrics` endpoint. Unset leaves it off. Needs `AGENT_VAULT_AUDIT_CHAIN`. |
+    | `GATEHOUSE_TELEMETRY` | Set to `false` to disable anonymous usage telemetry. No credential values or request payloads are ever included. |
+    | `GATEHOUSE_METRICS_ADDR` | Loopback address, such as `127.0.0.1:9464`, for an unauthenticated Prometheus `/metrics` endpoint. Unset leaves it off. Needs `GATEHOUSE_AUDIT_CHAIN`. |
   </Accordion>
 
   <Accordion title="agent-vault server stop">
@@ -182,7 +193,7 @@ network isolation or support for other hosted-agent runtimes.
     agent-vault ca fetch [flags]
     ```
 
-    Fetch the root CA certificate used by Agent Vault's transparent MITM proxy, in PEM form. Install the output into your client trust store so HTTPS traffic routed through the proxy validates cleanly.
+    Fetch the root CA certificate used by Gatehouse's transparent MITM proxy, in PEM form. Install the output into your client trust store so HTTPS traffic routed through the proxy validates cleanly.
 
     The transparent proxy is enabled by default, so this command works out of the box. The endpoint is public — no authentication required. Returns an error only if the server was started with `--mitm-port 0`.
 
@@ -300,7 +311,7 @@ network isolation or support for other hosted-agent runtimes.
 
     Create a new vault. Name must be in slug format (lowercase alphanumeric and hyphens).
 
-    Without flags the vault is "built-in": credentials are stored locally and managed through Agent Vault. With `--credential-store=infisical` or `--credential-store=hashicorp`, Agent Vault probes the upstream with the supplied config, encrypts the snapshot, and commits the vault, credentials, and your admin grant atomically. If the probe fails nothing is persisted. See [Credential stores](/learn/credential-stores).
+    Without flags the vault is "built-in": credentials are stored locally and managed through Gatehouse. With `--credential-store=infisical` or `--credential-store=hashicorp`, Gatehouse probes the upstream with the supplied config, encrypts the snapshot, and commits the vault, credentials, and your admin grant atomically. If the probe fails nothing is persisted. See [Credential stores](/learn/credential-stores).
 
     External-store vault creation requires instance-owner role. Non-owners receive `403 Owner role required to create external-store vaults` because the broker's configured machine identity, not the caller's, authorizes the upstream fetch.
 
@@ -330,10 +341,6 @@ network isolation or support for other hosted-agent runtimes.
     ```
 
     Delete a vault and all its credentials, services, and proposals. Requires vault admin or instance owner role. The default vault cannot be deleted.
-
-    | Flag | Default | Description |
-    |------|---------|-------------|
-    | `--yes` | `false` | Skip confirmation prompt |
   </Accordion>
 
   <Accordion title="agent-vault vault rename">
@@ -384,7 +391,6 @@ network isolation or support for other hosted-agent runtimes.
     | `--infisical-environment` | | Infisical environment slug (e.g., `dev`, `prod`). Required when `--kind=infisical`. |
     | `--infisical-path` | `/` | Infisical secret path (must start with `/`). |
     | `--poll-interval-seconds` | `60` | Refresh cadence floor for the cached secrets. Minimum 10s. |
-    | `--yes` | `false` | Skip confirmation prompt |
   </Accordion>
 
   <Accordion title="agent-vault vault credential-store sync">
@@ -402,7 +408,7 @@ network isolation or support for other hosted-agent runtimes.
 
     Bind the current directory to a vault by writing an `agent-vault.json` file. This file is meant to be committed to version control so the whole team shares the vault binding.
 
-    Vault resolution priority: `--vault` flag > `AGENT_VAULT_VAULT` env var > `agent-vault.json` > user context > `"default"`.
+    Vault resolution priority: `--vault` flag > `GATEHOUSE_VAULT` env var > `agent-vault.json` > user context > `"default"`.
 
     Uses an interactive picker if multiple vaults are available. Use `--vault` to skip the picker.
   </Accordion>
@@ -412,11 +418,7 @@ network isolation or support for other hosted-agent runtimes.
     agent-vault vault discover [flags]
     ```
 
-    Show available services and credentials for the current vault. Requires a vault-scoped session token or long-lived agent token (via `agent-vault run` or `AGENT_VAULT_TOKEN` + `AGENT_VAULT_ADDR` env vars). In agent mode (`AGENT_VAULT_TOKEN` set), `AGENT_VAULT_VAULT` (or `--vault`) is required — there is no project-file or interactive-picker fallback.
-
-    | Flag | Default | Description |
-    |------|---------|-------------|
-    | `--json` | `false` | Output response as JSON |
+    Show available services and credentials for the current vault. Requires a vault-scoped session token or long-lived agent token (via `agent-vault run` or `GATEHOUSE_TOKEN` + `GATEHOUSE_ADDR` env vars). In agent mode (`GATEHOUSE_TOKEN` set), `GATEHOUSE_VAULT` (or `--vault`) is required — there is no project-file or interactive-picker fallback.
   </Accordion>
 
   <Accordion title="agent-vault run (alias: agent-vault vault run)">
@@ -426,24 +428,24 @@ network isolation or support for other hosted-agent runtimes.
     agent-vault vault run [flags] -- <command>
     ```
 
-    Wrap a process with Agent Vault environment variables. `agent-vault run` is the shorthand; `agent-vault vault run` is the long form. Both are identical in behavior and flags.
+    Wrap a process with Gatehouse environment variables. `agent-vault run` is the shorthand; `agent-vault vault run` is the long form. Both are identical in behavior and flags.
 
-    The child process receives `AGENT_VAULT_ADDR`, `AGENT_VAULT_TOKEN`, and `AGENT_VAULT_VAULT`, plus `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY` / `NODE_USE_ENV_PROXY` / `OPENCLAW_PROXY_URL` and CA-trust variables (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`, `DENO_CERT`) pointing at `~/.agent-vault/mitm-ca.pem`, so standard HTTP and HTTPS clients transparently route through the broker. `OPENCLAW_PROXY_URL` feeds OpenClaw's Proxyline managed proxy (OpenClaw requires this plus `proxy.enabled: true` in its config). `HTTPS_PROXY` and `HTTP_PROXY` both point at the same plain HTTP proxy URL — the listener handles CONNECT for `https://` upstreams and absolute-form forward-proxy requests for `http://` upstreams on the same port. If the server's MITM proxy is unreachable, `vault run` aborts.
+    The child process receives `GATEHOUSE_ADDR`, `GATEHOUSE_TOKEN`, and `GATEHOUSE_VAULT`, plus `HTTPS_PROXY` / `HTTP_PROXY` / `NO_PROXY` / `NODE_USE_ENV_PROXY` / `OPENCLAW_PROXY_URL` and CA-trust variables (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`, `DENO_CERT`) pointing at `~/.agent-vault/mitm-ca.pem`, so standard HTTP and HTTPS clients transparently route through the broker. `OPENCLAW_PROXY_URL` feeds OpenClaw's Proxyline managed proxy (OpenClaw requires this plus `proxy.enabled: true` in its config). `HTTPS_PROXY` and `HTTP_PROXY` both point at the same plain HTTP proxy URL — the listener handles CONNECT for `https://` upstreams and absolute-form forward-proxy requests for `http://` upstreams on the same port. If the server's MITM proxy is unreachable, `vault run` aborts.
 
-    **Agent mode (containerized / unattended deployments).** When `AGENT_VAULT_TOKEN` and `AGENT_VAULT_ADDR` are pre-set on the environment, `vault run` skips the admin-session login and uses the env-supplied token as the credential — `--ttl` is rejected in this mode since the token's lifetime is fixed at mint time. The token is validated against the broker once at startup so bad/expired tokens fail fast with a clear error rather than producing 401s on every proxied call. See [Deploy your agent in a container](/guides/deploy-agent-container).
+    **Agent mode (containerized / unattended deployments).** When `GATEHOUSE_TOKEN` and `GATEHOUSE_ADDR` are pre-set on the environment, `vault run` skips the admin-session login and uses the env-supplied token as the credential — `--ttl` is rejected in this mode since the token's lifetime is fixed at mint time. The token is validated against the broker once at startup so bad/expired tokens fail fast with a clear error rather than producing 401s on every proxied call. See [Deploy your agent in a container](/guides/deploy-agent-container).
 
     | Flag | Default | Description |
     |------|---------|-------------|
     | `--address` | | Server address override |
     | `--ttl` | `0` | Session TTL in seconds (300–604800). Default: server default (24h). |
-    | `--isolation` | `host` | Isolation mode for the child: `host` (default, cooperative — runs on the host with `HTTPS_PROXY`/`HTTP_PROXY`) or `container` (non-cooperative Docker container; see [Container isolation](/guides/container-isolation)). Also read from `AGENT_VAULT_ISOLATION`. |
+    | `--isolation` | `host` | Isolation mode for the child: `host` (default, cooperative — runs on the host with `HTTPS_PROXY`/`HTTP_PROXY`) or `container` (non-cooperative Docker container; see [Container isolation](/guides/container-isolation)). Also read from `GATEHOUSE_ISOLATION`. |
     | `--image` | | Override the bundled container image (`--isolation=container` only). |
     | `--mount` | | Extra bind mount `src:dst[:ro]`; repeatable (`--isolation=container` only). Host paths are EvalSymlinks-resolved; reserved paths rejected. |
     | `--keep` | `false` | Omit `--rm` from `docker run` (`--isolation=container` only; useful for debugging). |
     | `--no-firewall` | `false` | Skip the iptables egress lockdown (`--isolation=container` only; debug, prints a warning). |
     | `--home-volume-shared` | `false` | Share `/home/claude/.claude` across invocations via a persistent docker volume (`--isolation=container` only). Default is a per-invocation volume — auth doesn't persist but concurrent runs can't corrupt each other. |
     | `--share-agent-dir` | `false` | Bind-mount the host's agent state dir (`~/.claude`) at `/home/claude/.claude` so the container reuses your host login (`--isolation=container` only). On Linux the container's `claude` user is remapped to your host uid/gid so writes land owned by you. Mutually exclusive with `--home-volume-shared`. |
-    | `--telemetry` | `true` | Enable or disable anonymous usage telemetry. Also respects the `AGENT_VAULT_TELEMETRY` env var; the env var takes precedence. |
+    | `--telemetry` | `true` | Enable or disable anonymous usage telemetry. Also respects the `GATEHOUSE_TELEMETRY` env var; the env var takes precedence. |
   </Accordion>
 
   <Accordion title="agent-vault vault token">
@@ -460,9 +462,9 @@ network isolation or support for other hosted-agent runtimes.
 
     ```bash
     # Export token for use in other commands
-    export AGENT_VAULT_TOKEN=$(agent-vault vault token)
-    export AGENT_VAULT_ADDR=http://localhost:14321
-    export AGENT_VAULT_VAULT=default
+    export GATEHOUSE_TOKEN=$(agent-vault vault token)
+    export GATEHOUSE_ADDR=http://localhost:14321
+    export GATEHOUSE_VAULT=default
 
     # Mint a short-lived token (1 hour TTL)
     agent-vault vault token --vault myproject --ttl 3600
@@ -482,7 +484,6 @@ network isolation or support for other hosted-agent runtimes.
 
     | Flag | Default | Description |
     |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
     | `--role` | `member` | Vault role: `admin` or `member` |
   </Accordion>
 
@@ -492,10 +493,6 @@ network isolation or support for other hosted-agent runtimes.
     ```
 
     List members of a vault. Includes pending invite pre-assignments with "pending" status.
-
-    | Flag | Default | Description |
-    |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
   </Accordion>
 
   <Accordion title="agent-vault vault user remove">
@@ -504,10 +501,6 @@ network isolation or support for other hosted-agent runtimes.
     ```
 
     Remove a user from a vault.
-
-    | Flag | Default | Description |
-    |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
   </Accordion>
 
   <Accordion title="agent-vault vault user set-role">
@@ -519,7 +512,6 @@ network isolation or support for other hosted-agent runtimes.
 
     | Flag | Default | Description |
     |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
     | `--role` | | Vault role: `admin` or `member` (required) |
   </Accordion>
 </AccordionGroup>
@@ -540,7 +532,7 @@ network isolation or support for other hosted-agent runtimes.
     agent-vault user invite <email> [flags]
     ```
 
-    Invite a user to the Agent Vault instance. Sends an HTML email with an acceptance link if SMTP is configured; always returns the `invite_link` in the response. Any authenticated user can create invites. Invites optionally pre-assign vault access.
+    Invite a user to the Gatehouse instance. Sends an HTML email with an acceptance link if SMTP is configured; always returns the `invite_link` in the response. Any authenticated user can create invites. Invites optionally pre-assign vault access.
 
     | Flag | Default | Description |
     |------|---------|-------------|
@@ -583,10 +575,6 @@ network isolation or support for other hosted-agent runtimes.
     ```
 
     Print the current vault services as YAML.
-
-    | Flag | Default | Description |
-    |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
   </Accordion>
 
   <Accordion title="agent-vault vault service set">
@@ -598,7 +586,6 @@ network isolation or support for other hosted-agent runtimes.
 
     | Flag | Default | Description |
     |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
     | `-f` | | Path to a YAML services file |
   </Accordion>
 
@@ -611,7 +598,6 @@ network isolation or support for other hosted-agent runtimes.
 
     | Flag | Default | Description |
     |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
     | `-f` | | Path to a YAML services file (upsert mode) |
     | `--name` | | Service name (slug, 3–64 lowercase alphanumeric/hyphen chars). Required for new services. May be omitted when `--host` uniquely matches an existing service — the server adopts that service's name (same pattern as `service remove` by host). |
     | `--host` | | Target host with optional port and path glob (e.g. `api.stripe.com`, `internal.corp.com:3000`, `slack.com/api/*`). When a port is included, the service matches only traffic to that port. The server splits the host, port, and path on ingest. |
@@ -624,7 +610,7 @@ network isolation or support for other hosted-agent runtimes.
     | `--api-key-prefix` | | Prefix for api-key value |
     | `--disabled` | `false` | Create the service in a disabled state (proxy traffic returns 403 until enabled) |
 
-    The `passthrough` auth type accepts no credential flags; Agent Vault allowlists the host but does not store or inject a credential. See [Header forwarding](/learn/services#header-forwarding) for the rules that apply across every auth type — passthrough simply has no auth slot to override.
+    The `passthrough` auth type accepts no credential flags; Gatehouse allowlists the host but does not store or inject a credential. See [Header forwarding](/learn/services#header-forwarding) for the rules that apply across every auth type — passthrough simply has no auth slot to override.
 
     New services are **enabled by default**. Pass `--disabled` to create the service in a disabled state, or use `agent-vault vault service disable <name-or-host>` after creation.
 
@@ -639,10 +625,6 @@ network isolation or support for other hosted-agent runtimes.
     ```
 
     Enable a service so proxy traffic resumes. The argument is matched against service names first, then host. When more than one service shares the host, the server returns 409 with the candidate names — retry with the specific name. Idempotent.
-
-    | Flag | Default | Description |
-    |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
   </Accordion>
 
   <Accordion title="agent-vault vault service disable">
@@ -651,10 +633,6 @@ network isolation or support for other hosted-agent runtimes.
     ```
 
     Disable a service while preserving its configuration. Agents proxying to it receive `403` with error code `service_disabled` until re-enabled. The argument is matched against service names first, then host (with the same 409-on-ambiguity behavior as `enable`). Idempotent.
-
-    | Flag | Default | Description |
-    |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
   </Accordion>
 
   <Accordion title="agent-vault vault service remove">
@@ -663,11 +641,6 @@ network isolation or support for other hosted-agent runtimes.
     ```
 
     Remove a specific service. The argument is matched against service names first, then host (409 on ambiguity). Prompts for confirmation unless `--yes` is passed.
-
-    | Flag | Default | Description |
-    |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
-    | `--yes` | `false` | Skip confirmation prompt |
   </Accordion>
 
   <Accordion title="agent-vault vault service clear">
@@ -676,11 +649,6 @@ network isolation or support for other hosted-agent runtimes.
     ```
 
     Remove all vault services. Prompts for confirmation unless `--yes` is passed.
-
-    | Flag | Default | Description |
-    |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
-    | `--yes` | `false` | Skip confirmation prompt |
   </Accordion>
 </AccordionGroup>
 
@@ -692,11 +660,10 @@ network isolation or support for other hosted-agent runtimes.
     agent-vault vault credential list [flags]
     ```
 
-    List credential keys in a vault. Alias: `agent-vault vault creds list`. In agent mode (`AGENT_VAULT_TOKEN` set), `AGENT_VAULT_VAULT` (or `--vault`) is required — there is no project-file or interactive-picker fallback.
+    List credential keys in a vault. Alias: `agent-vault vault creds list`. In agent mode (`GATEHOUSE_TOKEN` set), `GATEHOUSE_VAULT` (or `--vault`) is required — there is no project-file or interactive-picker fallback.
 
     | Flag | Default | Description |
     |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
     | `--reveal` | `false` | Show decrypted credential values (requires member+ role) |
   </Accordion>
 
@@ -705,11 +672,7 @@ network isolation or support for other hosted-agent runtimes.
     agent-vault vault credential get <KEY> [flags]
     ```
 
-    Print the decrypted value of a single credential to stdout. Pipe-friendly. Requires member+ role. Alias: `agent-vault vault creds get`. In agent mode (`AGENT_VAULT_TOKEN` set), `AGENT_VAULT_VAULT` (or `--vault`) is required — there is no project-file or interactive-picker fallback.
-
-    | Flag | Default | Description |
-    |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
+    Print the decrypted value of a single credential to stdout. Pipe-friendly. Requires member+ role. Alias: `agent-vault vault creds get`. In agent mode (`GATEHOUSE_TOKEN` set), `GATEHOUSE_VAULT` (or `--vault`) is required — there is no project-file or interactive-picker fallback.
   </Accordion>
 
   <Accordion title="agent-vault vault credential set">
@@ -717,11 +680,7 @@ network isolation or support for other hosted-agent runtimes.
     agent-vault vault credential set <KEY=VALUE> [KEY2=VALUE2 ...] [flags]
     ```
 
-    Store one or more credentials using `KEY=VALUE` format. Alias: `agent-vault vault creds set`. In agent mode (`AGENT_VAULT_TOKEN` set), `AGENT_VAULT_VAULT` (or `--vault`) is required — there is no project-file or interactive-picker fallback.
-
-    | Flag | Default | Description |
-    |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
+    Store one or more credentials using `KEY=VALUE` format. Alias: `agent-vault vault creds set`. In agent mode (`GATEHOUSE_TOKEN` set), `GATEHOUSE_VAULT` (or `--vault`) is required — there is no project-file or interactive-picker fallback.
   </Accordion>
 
   <Accordion title="agent-vault vault credential delete">
@@ -729,11 +688,50 @@ network isolation or support for other hosted-agent runtimes.
     agent-vault vault credential delete <KEY> [KEY2 ...] [flags]
     ```
 
-    Delete one or more credentials. Alias: `agent-vault vault creds delete`. In agent mode (`AGENT_VAULT_TOKEN` set), `AGENT_VAULT_VAULT` (or `--vault`) is required — there is no project-file or interactive-picker fallback.
+    Delete one or more credentials. Alias: `agent-vault vault creds delete`. In agent mode (`GATEHOUSE_TOKEN` set), `GATEHOUSE_VAULT` (or `--vault`) is required — there is no project-file or interactive-picker fallback.
+  </Accordion>
+</AccordionGroup>
+
+## Vault databases
+
+<AccordionGroup>
+  <Accordion title="agent-vault vault database list">
+    ```bash
+    agent-vault vault database list
+    ```
+
+    List the PostgreSQL-broker databases of the target vault. Alias: `agent-vault vault db list`. Takes no arguments.
+  </Accordion>
+
+  <Accordion title="agent-vault vault database add">
+    ```bash
+    agent-vault vault database add --name <name> --upstream <host:port> --mount <mount> --role <role> [flags]
+    ```
+
+    Add a database the broker fronts, or update one (upsert by name). Requires an instance owner. `--mount` and `--role` name the HashiCorp Vault database secrets-engine mount and role that mint credentials for the upstream. Takes effect immediately, with no restart. Services sharing an upstream address use the strictest explicit limit, and updates apply to new admissions.
 
     | Flag | Default | Description |
     |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
+    | `--name` | Required | Database name the agent selects by |
+    | `--upstream` | Required | Upstream `host:port` |
+    | `--mount` | Required | Vault database secrets-engine mount, such as `database` |
+    | `--role` | Required | Vault role that mints credentials for this upstream |
+    | `--database` | | Upstream database name override. When omitted, the client's requested database is honored. |
+    | `--sslmode` | `prefer` | Broker TLS to the upstream: `disable`, `prefer`, `require` or `verify-full` |
+    | `--max-conns` | `0` | Connection budget for this database. `0` uses the broker default. |
+
+    ```bash
+    agent-vault vault database add --name alloy --upstream alloy.internal:5432 \
+      --mount database --role app-ro --sslmode verify-full
+    ```
+  </Accordion>
+
+  <Accordion title="agent-vault vault database remove">
+    ```bash
+    agent-vault vault database remove <name> [flags]
+    ```
+
+    Remove a database by name. Existing agent connections continue on their already-minted credentials until they close or the credential expires. New connections can no longer select it. Prompts for confirmation unless `--yes` is passed.
   </Accordion>
 </AccordionGroup>
 
@@ -749,7 +747,6 @@ network isolation or support for other hosted-agent runtimes.
 
     | Flag | Default | Description |
     |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
     | `--status` | | Filter by status (e.g. `pending`) |
   </Accordion>
 
@@ -759,10 +756,6 @@ network isolation or support for other hosted-agent runtimes.
     ```
 
     Show details of a proposal.
-
-    | Flag | Default | Description |
-    |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
   </Accordion>
 
   <Accordion title="agent-vault vault proposal create">
@@ -770,11 +763,10 @@ network isolation or support for other hosted-agent runtimes.
     agent-vault vault proposal create [flags]
     ```
 
-    Create a proposal to request services or credentials. Supports two modes: flag-driven (for simple single-service proposals) and JSON file (for complex or multi-service proposals). In agent mode (`AGENT_VAULT_TOKEN` set), `AGENT_VAULT_VAULT` (or `--vault`) is required — there is no project-file or interactive-picker fallback.
+    Create a proposal to request services or credentials. Supports two modes: flag-driven (for simple single-service proposals) and JSON file (for complex or multi-service proposals). In agent mode (`GATEHOUSE_TOKEN` set), `GATEHOUSE_VAULT` (or `--vault`) is required — there is no project-file or interactive-picker fallback.
 
     | Flag | Default | Description |
     |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
     | `-f`, `--file` | | Path to JSON proposal file (use `-` for stdin) |
     | `--name` | | Service name (slug, 3–64 lowercase alphanumeric/hyphen chars). Required for new services. May be omitted when `--host` uniquely matches an existing service — the server adopts that service's name (same pattern as host-based delete). |
     | `--host` | | Target host with optional port and path glob (e.g. `api.stripe.com`, `internal.corp.com:3000`, `slack.com/api/*`). When a port is included, the service matches only traffic to that port. |
@@ -788,7 +780,6 @@ network isolation or support for other hosted-agent runtimes.
     | `--credential` | | Credential to request: `KEY` or `KEY=description` (repeatable) |
     | `-m`, `--message` | | Proposal message/reason |
     | `--user-message` | | Human-facing explanation for the browser approval page |
-    | `--json` | `false` | Output response as JSON |
 
     ```bash
     # Flag-driven: request a bearer-auth service with a credential
@@ -833,11 +824,6 @@ network isolation or support for other hosted-agent runtimes.
     ```
 
     Approve and apply a proposal. Requires an active login session. Pass credential values as `KEY=VALUE` arguments or the command will prompt for any missing credentials.
-
-    | Flag | Default | Description |
-    |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
-    | `--yes` | `false` | Skip confirmation prompt |
   </Accordion>
 
   <Accordion title="agent-vault vault proposal reject">
@@ -849,7 +835,6 @@ network isolation or support for other hosted-agent runtimes.
 
     | Flag | Default | Description |
     |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
     | `--reason` | | Rejection reason |
   </Accordion>
 
@@ -859,10 +844,6 @@ network isolation or support for other hosted-agent runtimes.
     ```
 
     Interactively walk through all pending proposals. For each proposal you can approve, reject, skip, or quit. Requires an active login session.
-
-    | Flag | Default | Description |
-    |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
   </Accordion>
 </AccordionGroup>
 
@@ -874,14 +855,14 @@ network isolation or support for other hosted-agent runtimes.
     agent-vault agent create <name> [flags]
     ```
 
-    Create a new instance-level agent and print its token (copies to clipboard). Supply the token to the agent's runtime via `AGENT_VAULT_TOKEN`.
+    Create a new instance-level agent and print its token (copies to clipboard). Supply the token to the agent's runtime via `GATEHOUSE_TOKEN`.
 
     | Flag | Default | Description |
     |------|---------|-------------|
     | `--role` | `no-access` | Instance-level role: `owner`, `member`, or `no-access` |
     | `--vault` | | Vault pre-assignment in `name:role` format (repeatable). Role defaults to `proxy`. |
     | `--token-only` | `false` | Output only the raw agent token (for programmatic use) |
-    | `--address` | | Agent Vault server address (defaults to session address) |
+    | `--address` | | Gatehouse server address (defaults to session address) |
 
     ```bash
     # Create with vault pre-assignments
@@ -929,7 +910,7 @@ network isolation or support for other hosted-agent runtimes.
     agent-vault agent rotate <name> [flags]
     ```
 
-    Invalidate the agent's existing token and print a new one. If the agent is revoked, rotation also reactivates it. Update `AGENT_VAULT_TOKEN` wherever the agent runs.
+    Invalidate the agent's existing token and print a new one. If the agent is revoked, rotation also reactivates it. Update `GATEHOUSE_TOKEN` wherever the agent runs.
 
     | Flag | Default | Description |
     |------|---------|-------------|
@@ -966,10 +947,6 @@ network isolation or support for other hosted-agent runtimes.
     ```
 
     List agents in a specific vault.
-
-    | Flag | Default | Description |
-    |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
   </Accordion>
 
   <Accordion title="agent-vault vault agent add">
@@ -981,7 +958,6 @@ network isolation or support for other hosted-agent runtimes.
 
     | Flag | Default | Description |
     |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
     | `--role` | `proxy` | Vault role: `proxy`, `member`, or `admin` |
   </Accordion>
 
@@ -991,10 +967,6 @@ network isolation or support for other hosted-agent runtimes.
     ```
 
     Remove an agent from a vault.
-
-    | Flag | Default | Description |
-    |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
   </Accordion>
 
   <Accordion title="agent-vault vault agent set-role">
@@ -1006,7 +978,6 @@ network isolation or support for other hosted-agent runtimes.
 
     | Flag | Default | Description |
     |------|---------|-------------|
-    | `--vault` | `default` | Target vault |
     | `--role` | | Vault role: `proxy`, `member`, or `admin` (required) |
   </Accordion>
 </AccordionGroup>
@@ -1156,11 +1127,117 @@ Password changes only re-wrap the encryption key (one database row). No credenti
     agent-vault master-key remove-password-wrap [--force]
     ```
 
-    Remove the break-glass master password from a vault wrapped by Google Cloud KMS or AWS KMS, so the broker starts with KMS alone. Requires the server to be stopped and `AGENT_VAULT_MASTER_KEY_KMS` set to the vault's key. The command first asks KMS to unwrap the key and refuses, changing nothing, if that fails. See [Cloud KMS master key](/self-hosting/kms).
+    Remove the break-glass master password from a vault wrapped by Google Cloud KMS or AWS KMS, so the broker starts with KMS alone. Requires the server to be stopped and `GATEHOUSE_MASTER_KEY_KMS` set to the vault's key. The command first asks KMS to unwrap the key and refuses, changing nothing, if that fails. See [Cloud KMS master key](/self-hosting/kms).
 
     | Flag | Description |
     |------|-------------|
     | `--force` | Proceed when `DATABASE_URL` is set. Requires all instances to be stopped. |
+  </Accordion>
+</AccordionGroup>
+
+## Audit
+
+<AccordionGroup>
+  <Accordion title="agent-vault audit verify">
+    ```bash
+    agent-vault audit verify --hmac-path <kv-path> --transit-key <key> [flags]
+    ```
+
+    Verify exported PostgreSQL-broker audit rows for gaps, reordering and edits. Reads newline-delimited rows, bare or as Cloud Logging entries, and checks each replica's HMAC chain and Transit-signed checkpoints. Reads HMAC key versions and Transit public keys from HashiCorp Vault using the standard `VAULT_ADDR` and authentication environment. Prints findings, never key material, and exits 1 if the trail cannot be trusted as complete.
+
+    | Flag | Default | Description |
+    |------|---------|-------------|
+    | `--input` | `-` | File of exported rows, or `-` for standard input |
+    | `--hmac-mount` | `GATEHOUSE_KV_MOUNT`, else `gatehouse` | KV version 2 mount holding the HMAC key |
+    | `--hmac-path` | Required | KV path of the HMAC key |
+    | `--hmac-field` | `key` | Field holding the base64 HMAC key |
+    | `--transit-mount` | `transit` | Transit mount of the checkpoint key |
+    | `--transit-key` | Required | Transit ed25519 checkpoint key name |
+    | `--max-unsigned` | `5m` | Longest allowed run of rows after the last checkpoint. `0` disables. |
+    | `--sort-by-seq` | `false` | Check rows in sequence order, for exports that do not preserve order |
+    | `--partial-history` | `false` | Accept that each replica's earliest exported boot links to a boot outside the export |
+    | `--heads` | | Output of `agent-vault audit heads`. Each replica's newest boot must reach its head. |
+
+    ```bash
+    agent-vault audit verify --input rows.ndjson --hmac-path <kv-path> --transit-key <key> --heads heads.ndjson
+    ```
+  </Accordion>
+
+  <Accordion title="agent-vault audit heads">
+    ```bash
+    agent-vault audit heads
+    ```
+
+    Print one JSON object per broker replica: its current audit boot and the newest checkpoint row it persisted. Pass the output to `audit verify --heads` so a deleted newest boot or a tail cut back to an earlier checkpoint is reported. Reads the store named by `DATABASE_URL`, or the default SQLite file, and prints no secrets.
+  </Accordion>
+</AccordionGroup>
+
+## Broker catalog
+
+<AccordionGroup>
+  <Accordion title="agent-vault broker-catalog validate">
+    ```bash
+    agent-vault broker-catalog validate <catalog.yaml|catalog.json> [flags]
+    ```
+
+    Validate a destination catalog with the broker's own parser: schema, exact hosts with no wildcards or IP addresses, unique routes, methods, key locations and pool grants. Intended for CI before the catalog is written to HashiCorp Vault. On success it prints `valid:` with the pool count and the entry count per kind.
+
+    | Flag | Default | Description |
+    |------|---------|-------------|
+    | `--allowed-host-suffix` | | Domain every host must be in, such as `.example.com`. Repeatable. |
+    | `--require-pools` | `false` | Require a pools section that every grant refers to |
+    | `--environment` | | Environment every database role must be named for, such as `staging` |
+    | `--image-registry` | `GATEHOUSE_IMAGE_REGISTRY` | Registry host and path every harness `imagePrefix` must lie under |
+    | `--key-prefix` | `GATEHOUSE_CATALOG_KEY_PREFIX` | KV path every HTTP key must lie under. Empty means `vendors`. |
+    | `--role-pattern` | `GATEHOUSE_CATALOG_ROLE_PATTERN` | Database role naming rule: a regular expression for the role before `-readonly` or `-readwrite`, with `{environment}`. |
+    | `--settings-max-bytes` | `GATEHOUSE_CATALOG_SETTINGS_MAX_BYTES` | Bytes one Automation's settings may hold, names and values together |
+
+    ```bash
+    agent-vault broker-catalog validate catalog.yaml --require-pools --environment staging
+    ```
+  </Accordion>
+
+  <Accordion title="agent-vault broker-catalog mint-agent-token">
+    ```bash
+    agent-vault broker-catalog mint-agent-token <agent-id> --owner <owner> --entry <entry> [flags]
+    ```
+
+    Mint a per-agent token, `<agent-id>.<secret>` with 256 random bits of secret. The token is printed once and never stored, followed by the catalog block to paste under `automations:`, which holds only the token's SHA-256. Keep the token in the platform's secret store, never in the catalog or a commit. The agent sends it as the proxy userinfo with no colon: `HTTPS_PROXY=http://<token>@host:port`.
+
+    Removing the block revokes the token at the next catalog reload. To rotate, mint a new token with `--keep-hash` set to the old token's hash, then remove the old hash once the agent holds the new token. A token expires after 90 days by default, the longest the catalog accepts.
+
+    | Flag | Default | Description |
+    |------|---------|-------------|
+    | `--owner` | Required | Team accountable for the agent: a group's name or object id, or a lower-case contact email |
+    | `--entry` | Required | Catalog entry the agent may use. Repeatable. Each must also be granted to the pool. |
+    | `--name` | The agent id | Short label for audit rows |
+    | `--write` | | Entries where the agent gets the pool's write grant. Repeatable. Omit to keep the pool's grant on every entry. |
+    | `--keep-hash` | | Hash of the token being replaced, kept beside the new one while the agent switches. At most one. |
+    | `--expires-in` | `2160h` | Refuse the token after this long, such as `720h`. At most the default of 90 days. |
+
+    ```bash
+    agent-vault broker-catalog mint-agent-token build-bot --owner team@example.com --entry example-entry --expires-in 720h
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## LiteLLM keys
+
+<AccordionGroup>
+  <Accordion title="agent-vault litellm-keys reconcile">
+    ```bash
+    agent-vault litellm-keys reconcile [flags]
+    ```
+
+    Run once, as a scheduled job with its own HashiCorp Vault login (`VAULT_ADDR`, `VAULT_JWT_MOUNT`, `VAULT_JWT_ROLE`, `VAULT_JWT_TOKEN_FILE`). For each key in the config it mints a LiteLLM virtual key under the configured team when the key is missing, expires within `rotateBefore`, or was minted with other settings. It writes the key to Vault and revokes the replaced key after `revokeAfter`. It reads the team's admin key from Vault and never prints a key. Prints a JSON summary with `minted`, `revoked`, `current` and `failed` counts.
+
+    | Flag | Default | Description |
+    |------|---------|-------------|
+    | `--config` | `/etc/gatehouse/litellm-keys.json` | The job's config file |
+
+    ```bash
+    agent-vault litellm-keys reconcile --config /etc/gatehouse/litellm-keys.json
+    ```
   </Accordion>
 </AccordionGroup>
 
@@ -1176,7 +1253,6 @@ Password changes only re-wrap the encryption key (one database row). No credenti
 
     | Flag | Default | Description |
     |------|---------|-------------|
-    | `--json` | `false` | Output response as JSON |
     | `--address` | | Server address (default: auto-detect) |
   </Accordion>
 
@@ -1199,10 +1275,32 @@ Password changes only re-wrap the encryption key (one database row). No credenti
     ```
 
     Permanently delete all data and reset the instance to a fresh state. Requires a running server for role verification. Auto-stops the server before wiping data. Owner only.
+  </Accordion>
+
+  <Accordion title="agent-vault acceptance">
+    ```bash
+    agent-vault acceptance [flags]
+    ```
+
+    Check a running deployment from inside a worker. Four checks each print `PASS` or `FAIL` and a reason: only the allowed repositories clone, no credential is in the worker, Langfuse reads pass and writes fail, and the audit export holds the rows those requests caused. The exit status is non-zero if any check fails. See the [acceptance kit](/gatehouse/acceptance-kit).
 
     | Flag | Default | Description |
     |------|---------|-------------|
-    | `--yes` | `false` | Skip confirmation prompt |
+    | `--broker` | `$HTTPS_PROXY` | Broker proxy URL; the workload credential, if any, goes in its user info |
+    | `--ca-file` | | PEM file of the broker's CA, added to the system roots |
+    | `--pool` | | Pool the worker belongs to; audit rows are matched on it |
+    | `--git-host` | `github.com` | Host the allowed repositories live on, as `host` or `host:port` |
+    | `--allowed-repo` | | Repository (`owner/name`) that must clone; repeat or comma-separate |
+    | `--denied-repo` | | Repository (`owner/name`) that exists but must not clone |
+    | `--langfuse-base-url` | | Langfuse API base URL as the worker calls it |
+    | `--langfuse-header` | | Header sent to Langfuse as `Name: value`; repeatable |
+    | `--langfuse-read-path` | `/api/public/projects` | Path of the read that must succeed |
+    | `--langfuse-write-path` | `/api/public/ingestion` | Path of the write that must be refused |
+    | `--audit-file` | | Newline-delimited audit export, bare rows or Cloud Logging entries |
+    | `--audit-wait` | `30s` | How long to wait for the export to hold the new rows |
+    | `--scan-dir` | home directory | Directory searched for credentials; repeatable |
+    | `--allow-env` | | Environment variable name exempt from the credential check; repeatable |
+    | `--timeout` | `1m` | Time allowed for each clone or request |
   </Accordion>
 
   <Accordion title="agent-vault tls-probe">

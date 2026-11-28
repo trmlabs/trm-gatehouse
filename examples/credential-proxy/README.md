@@ -41,8 +41,8 @@ rollback and managed destinations still require acceptance.
 
 ## Supported release profile
 
-Set `AGENT_VAULT_CREDENTIAL_PROXY=true` and
-`AGENT_VAULT_WORKLOAD_IDENTITY_FILE` to the reviewed configuration. The server
+Set `GATEHOUSE_CREDENTIAL_PROXY=true` and
+`GATEHOUSE_WORKLOAD_IDENTITY_FILE` to the reviewed configuration. The server
 rejects invalid mode values, a missing verifier, failed Vault initialization,
 an unavailable proxy listener and disabled TLS verification. Listeners must be
 loopback addresses; remote clients require a verified TLS transport terminating
@@ -107,7 +107,7 @@ the proxy does not replay it. Responses are limited to 1 MiB before any body is 
 direct and common encoded secret echoes. Approved upstreams must still be trusted with
 their credential: arbitrary malicious transformations cannot be recognized
 universally. Strict mode admits at most 10,000 pending or open CONNECT tunnels per
-replica (`AGENT_VAULT_MITM_MAX_TUNNELS`); saturation returns 429, or 503 if its
+replica (`GATEHOUSE_MITM_MAX_TUNNELS`); saturation returns 429, or 503 if its
 denial cannot be durably recorded.
 
 PostgreSQL uses a separate temporary database credential per connection,

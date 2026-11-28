@@ -5161,7 +5161,7 @@ func TestInviteOnlyNotInStatusWhenDisabled(t *testing.T) {
 }
 
 func TestBaseURLInStatusWhenAddrSet(t *testing.T) {
-	t.Setenv("AGENT_VAULT_ADDR", "https://vault.example.com")
+	t.Setenv("GATEHOUSE_ADDR", "https://vault.example.com")
 	ms := setupMockStoreWithUser(t, "owner@test.com", "owner-password-123")
 	srv := newTestServer(withStore(ms), withBaseURL("https://vault.example.com"))
 
@@ -5179,7 +5179,7 @@ func TestBaseURLInStatusWhenAddrSet(t *testing.T) {
 	}
 	got, ok := resp["base_url"]
 	if !ok {
-		t.Fatal("expected base_url in status response when AGENT_VAULT_ADDR is set")
+		t.Fatal("expected base_url in status response when GATEHOUSE_ADDR is set")
 	}
 	if got != "https://vault.example.com" {
 		t.Fatalf("expected base_url=https://vault.example.com, got %v", got)
@@ -5187,7 +5187,7 @@ func TestBaseURLInStatusWhenAddrSet(t *testing.T) {
 }
 
 func TestBaseURLAbsentFromStatusWhenAddrUnset(t *testing.T) {
-	t.Setenv("AGENT_VAULT_ADDR", "")
+	t.Setenv("GATEHOUSE_ADDR", "")
 	ms := setupMockStoreWithUser(t, "owner@test.com", "owner-password-123")
 	srv := newTestServer(withStore(ms))
 
@@ -5203,7 +5203,7 @@ func TestBaseURLAbsentFromStatusWhenAddrUnset(t *testing.T) {
 		t.Fatalf("decode: %v", err)
 	}
 	if _, ok := resp["base_url"]; ok {
-		t.Fatal("base_url should not appear in status when AGENT_VAULT_ADDR is unset")
+		t.Fatal("base_url should not appear in status when GATEHOUSE_ADDR is unset")
 	}
 }
 

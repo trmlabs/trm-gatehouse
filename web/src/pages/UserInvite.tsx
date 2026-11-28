@@ -200,7 +200,7 @@ function ExistingUserForm({
         </div>
         <h2 className="text-2xl font-semibold text-text mb-2">Invite Accepted</h2>
         <p className="text-text-muted text-[15px] mb-8">
-          You've joined Agent Vault.
+          You've joined Gatehouse.
           {vaults.length > 0 && (
             <> You have access to {vaults.map((v) => v.vault_name).join(", ")}.</>
           )}
@@ -222,7 +222,7 @@ function ExistingUserForm({
   return (
     <>
       <h2 className="text-[28px] font-semibold mb-2 tracking-tight text-text">
-        Join Agent Vault
+        Join Gatehouse
       </h2>
       <p className="text-text-muted text-[15px] mb-6">
         You've been invited to join as <strong className="text-text">{email}</strong>.
@@ -342,10 +342,10 @@ function NewUserForm({
   return (
     <>
       <h2 className="text-[28px] font-semibold mb-2 tracking-tight text-text">
-        Join Agent Vault
+        Join Gatehouse
       </h2>
       <p className="text-text-muted text-[15px] mb-6">
-        Create an account to join Agent Vault.
+        Create an account to join Gatehouse.
       </p>
 
       <InviteDetails role={role} vaults={vaults} />

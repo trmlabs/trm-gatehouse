@@ -62,14 +62,22 @@ func TestBuildContainerEnv_AgentVaultAddrUsesContainerHost(t *testing.T) {
 	env := BuildContainerEnv("tok", "v", 14321, 14322)
 	vars := envMap(env)
 	want := "http://" + ContainerProxyHost + ":14321"
-	if vars["AGENT_VAULT_ADDR"] != want {
-		t.Errorf("AGENT_VAULT_ADDR = %q, want %q", vars["AGENT_VAULT_ADDR"], want)
+	if vars["GATEHOUSE_ADDR"] != want {
+		t.Errorf("GATEHOUSE_ADDR = %q, want %q", vars["GATEHOUSE_ADDR"], want)
 	}
-	if vars["AGENT_VAULT_TOKEN"] != "tok" {
-		t.Errorf("AGENT_VAULT_TOKEN = %q", vars["AGENT_VAULT_TOKEN"])
+	if vars["GATEHOUSE_TOKEN"] != "tok" {
+		t.Errorf("GATEHOUSE_TOKEN = %q", vars["GATEHOUSE_TOKEN"])
 	}
-	if vars["AGENT_VAULT_VAULT"] != "v" {
-		t.Errorf("vault = %q", vars["AGENT_VAULT_VAULT"])
+	if vars["GATEHOUSE_VAULT"] != "v" {
+		t.Errorf("vault = %q", vars["GATEHOUSE_VAULT"])
+	}
+}
+
+func TestBuildContainerEnv_CarriesOldNamesToo(t *testing.T) {
+	vars := envMap(BuildContainerEnv("tok", "v", 14321, 14322))
+	want := "http://" + ContainerProxyHost + ":14321"
+	if vars["AGENT_VAULT_ADDR"] != want || vars["AGENT_VAULT_TOKEN"] != "tok" || vars["AGENT_VAULT_VAULT"] != "v" {
+		t.Errorf("old names missing or wrong: %v", vars)
 	}
 }
 

@@ -1,7 +1,7 @@
 {
   "name": "agent-vault-slack-template",
   "version": "0.1.0",
-  "description": "A customizable Slack agent template designed to run behind Agent Vault",
+  "description": "A customizable Slack agent template designed to run behind Gatehouse",
   "main": "dist/index.js",
   "type": "module",
   "scripts": {

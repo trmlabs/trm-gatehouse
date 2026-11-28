@@ -81,8 +81,8 @@ func verifyCombinedExecutableRestart(t *testing.T, s combinedRecovery, token str
 	defer stop()
 	start := func(auth string) {
 		command = exec.Command(binary, "server", "--host", "127.0.0.1", "--port", management, "--mitm-port", proxyPort, "--postgres-port", pgPort)
-		command.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "AGENT_VAULT_MASTER_PASSWORD=disposable-fixture-master-password", "VAULT_ADDR=" + os.Getenv("VAULT_ADDR"), "VAULT_TOKEN=" + auth, "AGENT_VAULT_CREDENTIAL_PROXY=true", "AGENT_VAULT_DB_BROKER=true", "AGENT_VAULT_WORKLOAD_IDENTITY_FILE=" + identityFile, "AGENT_VAULT_DB_SERVICES=" + string(services), "AGENT_VAULT_NETWORK_ALLOWLIST=127.0.0.1/32,::1/128", "SSL_CERT_FILE=" + rootsFile, "DO_NOT_TRACK=1"}
-		command.Env = append(command.Env, "AGENT_VAULT_CLEANUP_OBSERVER_FILE="+os.Getenv("AV_TEST_OBSERVER_CONFIG"), "AGENT_VAULT_CLEANUP_OBSERVER_PORT="+observerPort)
+		command.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "GATEHOUSE_MASTER_PASSWORD=disposable-fixture-master-password", "VAULT_ADDR=" + os.Getenv("VAULT_ADDR"), "VAULT_TOKEN=" + auth, "GATEHOUSE_CREDENTIAL_PROXY=true", "GATEHOUSE_DB_BROKER=true", "GATEHOUSE_WORKLOAD_IDENTITY_FILE=" + identityFile, "GATEHOUSE_DB_SERVICES=" + string(services), "GATEHOUSE_NETWORK_ALLOWLIST=127.0.0.1/32,::1/128", "SSL_CERT_FILE=" + rootsFile, "DO_NOT_TRACK=1"}
+		command.Env = append(command.Env, "GATEHOUSE_CLEANUP_OBSERVER_FILE="+os.Getenv("AV_TEST_OBSERVER_CONFIG"), "GATEHOUSE_CLEANUP_OBSERVER_PORT="+observerPort)
 		command.Stdout, command.Stderr = &logs, &logs
 		must(command.Start(), "start actual executable")
 		done = make(chan error, 1)

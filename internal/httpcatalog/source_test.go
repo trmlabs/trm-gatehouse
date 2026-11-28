@@ -312,7 +312,7 @@ func TestCatalogDatabaseRolesAndAccess(t *testing.T) {
 	Environment.Store("")
 	rolesWithoutEnvironment = false
 	t.Cleanup(func() { rolesWithoutEnvironment = true })
-	if _, err := Parse([]byte(doc("database", "staging.us.db1.app-readonly", ""))); err == nil || !strings.Contains(err.Error(), "AGENT_VAULT_CATALOG_ENVIRONMENT") {
+	if _, err := Parse([]byte(doc("database", "staging.us.db1.app-readonly", ""))); err == nil || !strings.Contains(err.Error(), "CATALOG_ENVIRONMENT") {
 		t.Fatalf("database entry loaded with no environment set: %v", err)
 	}
 	if _, err := Parse([]byte(`{"entries":[` + validEntry + `]}`)); err != nil {

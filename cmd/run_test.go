@@ -314,7 +314,7 @@ func newRunCmdForTest() *cobra.Command {
 
 func TestResolveVaultForAgentMode(t *testing.T) {
 	t.Run("flag wins", func(t *testing.T) {
-		t.Setenv("AGENT_VAULT_VAULT", "env-vault")
+		t.Setenv("GATEHOUSE_VAULT", "env-vault")
 		c := newRunCmdForTest()
 		_ = c.Flags().Set("vault", "flag-vault")
 		got, err := resolveVaultForAgentMode(c)
@@ -327,7 +327,7 @@ func TestResolveVaultForAgentMode(t *testing.T) {
 	})
 
 	t.Run("env when no flag", func(t *testing.T) {
-		t.Setenv("AGENT_VAULT_VAULT", "env-vault")
+		t.Setenv("GATEHOUSE_VAULT", "env-vault")
 		c := newRunCmdForTest()
 		got, err := resolveVaultForAgentMode(c)
 		if err != nil {
@@ -339,24 +339,24 @@ func TestResolveVaultForAgentMode(t *testing.T) {
 	})
 
 	t.Run("error when neither set", func(t *testing.T) {
-		t.Setenv("AGENT_VAULT_VAULT", "")
+		t.Setenv("GATEHOUSE_VAULT", "")
 		c := newRunCmdForTest()
 		_, err := resolveVaultForAgentMode(c)
 		if err == nil {
 			t.Fatal("expected error when no vault is configured")
 		}
-		if !strings.Contains(err.Error(), "AGENT_VAULT_VAULT") {
-			t.Errorf("error should mention AGENT_VAULT_VAULT; got: %v", err)
+		if !strings.Contains(err.Error(), "GATEHOUSE_VAULT") {
+			t.Errorf("error should mention GATEHOUSE_VAULT; got: %v", err)
 		}
 	})
 }
 
-// TestStripEnvKeys_AgentVaultInjectedKeys guards that a stale parent AGENT_VAULT_* value cannot win over the injected one.
+// TestStripEnvKeys_AgentVaultInjectedKeys guards that a stale parent GATEHOUSE_* value cannot win over the injected one.
 func TestStripEnvKeys_AgentVaultInjectedKeys(t *testing.T) {
 	parent := []string{
-		"AGENT_VAULT_TOKEN=stale-tok",
-		"AGENT_VAULT_ADDR=https://stale.example/",
-		"AGENT_VAULT_VAULT=stale-vault",
+		"GATEHOUSE_TOKEN=stale-tok",
+		"GATEHOUSE_ADDR=https://stale.example/",
+		"GATEHOUSE_VAULT=stale-vault",
 		"UNRELATED=keep-me",
 	}
 	stripped := stripEnvKeys(parent, agentVaultInjectedKeys)
@@ -374,6 +374,28 @@ func TestStripEnvKeys_AgentVaultInjectedKeys(t *testing.T) {
 	}
 }
 
+// TestAgentEnvEntries_CarryBothNames guards that agents still on AGENT_VAULT_* names receive a working environment.
+func TestAgentEnvEntries_CarryBothNames(t *testing.T) {
+	got := agentEnvEntries("tok", "http://broker", "v")
+	for _, want := range []string{
+		"GATEHOUSE_TOKEN=tok", "AGENT_VAULT_TOKEN=tok",
+		"GATEHOUSE_ADDR=http://broker", "AGENT_VAULT_ADDR=http://broker",
+		"GATEHOUSE_VAULT=v", "AGENT_VAULT_VAULT=v",
+	} {
+		if !contains(got, want) {
+			t.Errorf("missing %q in %v", want, got)
+		}
+	}
+}
+
+// TestStripEnvKeys_OldNamesAreStripped guards that a stale parent AGENT_VAULT_* value cannot shadow the injected one.
+func TestStripEnvKeys_OldNamesAreStripped(t *testing.T) {
+	stripped := stripEnvKeys([]string{"AGENT_VAULT_TOKEN=stale", "AGENT_VAULT_ADDR=stale", "AGENT_VAULT_VAULT=stale", "KEEP=1"}, agentVaultInjectedKeys)
+	if len(stripped) != 1 || stripped[0] != "KEEP=1" {
+		t.Errorf("stripped = %v", stripped)
+	}
+}
+
 func contains(haystack []string, needle string) bool {
 	for _, s := range haystack {
 		if s == needle {
@@ -385,9 +407,9 @@ func contains(haystack []string, needle string) bool {
 
 // TestRunCmdAgentMode_RejectsTTL checks --ttl is rejected with a pre-supplied token, whose lifetime is fixed.
 func TestRunCmdAgentMode_RejectsTTL(t *testing.T) {
-	t.Setenv("AGENT_VAULT_TOKEN", "tok123")
-	t.Setenv("AGENT_VAULT_ADDR", "http://example.invalid")
-	t.Setenv("AGENT_VAULT_VAULT", "myvault")
+	t.Setenv("GATEHOUSE_TOKEN", "tok123")
+	t.Setenv("GATEHOUSE_ADDR", "http://example.invalid")
+	t.Setenv("GATEHOUSE_VAULT", "myvault")
 
 	c := newRunCmd("test")
 	_ = c.Flags().Set("ttl", "3600")

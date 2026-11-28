@@ -58,7 +58,7 @@ func TestRealPostgres_EndToEnd(t *testing.T) {
 	go func() { _ = broker.Serve(ln) }()
 	defer func() { _ = broker.Shutdown(context.Background()) }()
 
-	// The agent connects through the proxy with its Agent Vault token as the password and NO database
+	// The agent connects through the proxy with its Gatehouse token as the password and NO database
 	// credential. sslmode=prefer exercises the proxy's SSL-decline path.
 	agentDSN := fmt.Sprintf("postgres://agent:agent-vault-token@%s/%s?sslmode=prefer", ln.Addr().String(), database)
 	agent, err := pgx.Connect(ctx, agentDSN)

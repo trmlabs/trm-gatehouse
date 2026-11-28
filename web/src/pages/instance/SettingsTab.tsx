@@ -443,7 +443,7 @@ export default function InstanceSettingsTab() {
               Tiered limits protect auth, proxy, authed CRUD, and global in-flight.
               Pick a profile; expand Advanced for per-tier overrides.
               {rateLimit.locked && (
-                <> Fields are read-only because <code className="text-text-muted">AGENT_VAULT_RATELIMIT_LOCK=true</code> is set.</>
+                <> Fields are read-only because <code className="text-text-muted">GATEHOUSE_RATELIMIT_LOCK=true</code> is set.</>
               )}
             </p>
 
@@ -589,7 +589,7 @@ export default function InstanceSettingsTab() {
 
           {!smtpConfigured ? (
             <p className="text-sm text-text-dim">
-              SMTP is not configured. Set the <code className="text-text-muted">AGENT_VAULT_SMTP_*</code> environment variables to enable email sending.
+              SMTP is not configured. Set the <code className="text-text-muted">GATEHOUSE_SMTP_*</code> environment variables to enable email sending.
             </p>
           ) : (
             <>

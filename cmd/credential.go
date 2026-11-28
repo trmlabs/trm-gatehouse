@@ -30,7 +30,7 @@ var credentialListCmd = &cobra.Command{
 	Short: "List credential keys in a vault",
 	Long: `List credential keys in a vault.
 
-In agent mode (AGENT_VAULT_TOKEN set), AGENT_VAULT_VAULT (or --vault) is
+In agent mode (GATEHOUSE_TOKEN set), GATEHOUSE_VAULT (or --vault) is
 required — there is no project-file or interactive-picker fallback.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -106,7 +106,7 @@ var credentialGetCmd = &cobra.Command{
 	Short: "Get the decrypted value of a credential",
 	Long: `Get the decrypted value of a credential.
 
-In agent mode (AGENT_VAULT_TOKEN set), AGENT_VAULT_VAULT (or --vault) is
+In agent mode (GATEHOUSE_TOKEN set), GATEHOUSE_VAULT (or --vault) is
 required — there is no project-file or interactive-picker fallback.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -152,7 +152,7 @@ var credentialSetCmd = &cobra.Command{
 	Short: "Set one or more credentials",
 	Long: `Set one or more credentials in a vault.
 
-In agent mode (AGENT_VAULT_TOKEN set), AGENT_VAULT_VAULT (or --vault) is
+In agent mode (GATEHOUSE_TOKEN set), GATEHOUSE_VAULT (or --vault) is
 required — there is no project-file or interactive-picker fallback.`,
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -208,7 +208,7 @@ var credentialDeleteCmd = &cobra.Command{
 	Short: "Delete one or more credentials",
 	Long: `Delete one or more credentials from a vault.
 
-In agent mode (AGENT_VAULT_TOKEN set), AGENT_VAULT_VAULT (or --vault) is
+In agent mode (GATEHOUSE_TOKEN set), GATEHOUSE_VAULT (or --vault) is
 required — there is no project-file or interactive-picker fallback.`,
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {

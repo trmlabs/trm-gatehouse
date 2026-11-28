@@ -3,7 +3,7 @@
 # claude user via gosu. gosu (not sudo) keeps signals + TTY clean.
 set -euo pipefail
 
-if [ "${AGENT_VAULT_NO_FIREWALL:-0}" = "1" ]; then
+if [ "${GATEHOUSE_NO_FIREWALL:-${AGENT_VAULT_NO_FIREWALL:-0}}" = "1" ]; then
   echo "agent-vault: WARNING --no-firewall active, egress UNRESTRICTED" >&2
 else
   /usr/local/sbin/init-firewall.sh
@@ -21,6 +21,6 @@ if [ -n "${HOST_UID:-}" ] && [ -n "${HOST_GID:-}" ]; then
 fi
 
 # Strip the internal plumbing vars so claude's env is clean.
-unset VAULT_HTTP_PORT VAULT_MITM_PORT AGENT_VAULT_NO_FIREWALL HOST_UID HOST_GID
+unset VAULT_HTTP_PORT VAULT_MITM_PORT GATEHOUSE_NO_FIREWALL AGENT_VAULT_NO_FIREWALL HOST_UID HOST_GID
 
 exec gosu claude "$@"

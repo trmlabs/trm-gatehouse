@@ -3,7 +3,7 @@ title: "Installation"
 description: "Get a server running in under a minute."
 ---
 
-Agent Vault ships as a single binary that acts as both a server and CLI client.
+Gatehouse ships as a single binary that acts as both a server and CLI client.
 
 Each install method below configures a master password at startup. Store it somewhere safe. The password wraps the [data encryption key](/learn/security) and is held only in memory once the server is unlocked.
 
@@ -13,8 +13,8 @@ Each install method below configures a master password at startup. Store it some
 
     ```bash
     docker run -it -p 14321:14321 -p 14322:14322 \
-      -e AGENT_VAULT_MASTER_PASSWORD=your-password \
-      -e AGENT_VAULT_ADDR="http://<your-host>:14321" \
+      -e GATEHOUSE_MASTER_PASSWORD=your-password \
+      -e GATEHOUSE_ADDR="http://<your-host>:14321" \
       -v agent-vault-data:/data gatehouse:local
     ```
 
@@ -31,19 +31,19 @@ Each install method below configures a master password at startup. Store it some
     sudo mv agent-vault /usr/local/bin/
     ```
 
-    Start the Agent Vault server (pass `-d` to run in the background):
+    Start the Gatehouse server (pass `-d` to run in the background):
 
     ```bash
-    export AGENT_VAULT_ADDR="http://<your-host>:14321"
+    export GATEHOUSE_ADDR="http://<your-host>:14321"
     agent-vault server
     ```
 
   </Tab>
 </Tabs>
 
-Agent Vault exposes two listeners: the HTTP API on `14321` and the transparent MITM proxy on `14322` (the canonical ingress for agents).
+Gatehouse exposes two listeners: the HTTP API on `14321` and the transparent MITM proxy on `14322` (the canonical ingress for agents).
 
-Open `http://<your-host>:14321/register` (the hostname or address where you deployed Agent Vault) to create your account. The first user becomes the instance [owner](/learn/permissions#instance-roles) with admin on the default [vault](/learn/vaults).
+Open `http://<your-host>:14321/register` (the hostname or address where you deployed Gatehouse) to create your account. The first user becomes the instance [owner](/learn/permissions#instance-roles) with admin on the default [vault](/learn/vaults).
 
 ## Next steps
 

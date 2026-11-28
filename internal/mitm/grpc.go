@@ -15,7 +15,7 @@ import (
 // HTTP/2 and gRPC on the catalog adapter: a tunnel offers h2 only to a host whose catalog entries set http2 (see handleConnect).
 // A request that arrived over HTTP/2 is forwarded over HTTP/2 and its response trailers are screened.
 
-// DefaultHTTP2MaxStreams bounds concurrent requests on one worker's HTTP/2 tunnel; AGENT_VAULT_MITM_HTTP2_MAX_STREAMS overrides it.
+// DefaultHTTP2MaxStreams bounds concurrent requests on one worker's HTTP/2 tunnel; GATEHOUSE_MITM_HTTP2_MAX_STREAMS overrides it.
 const DefaultHTTP2MaxStreams = 1000
 
 type http2Key struct{}

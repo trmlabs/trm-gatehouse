@@ -80,10 +80,10 @@ func revokeRefusalEvent(kind string) auditchain.Event {
 // newAuditChain is auditchain.New, replaced in tests.
 var newAuditChain = auditchain.New
 
-// startAuditChain starts the signed audit trail when AGENT_VAULT_AUDIT_CHAIN is set; incomplete settings fail startup rather than serve unaudited. It also returns the Cloud Logging copy to close and the checkpoint loop's stop and done handles.
+// startAuditChain starts the signed audit trail when GATEHOUSE_AUDIT_CHAIN is set; incomplete settings fail startup rather than serve unaudited. It also returns the Cloud Logging copy to close and the checkpoint loop's stop and done handles.
 func startAuditChain(ctx context.Context, client *hashicorp.Client, db any, getenv func(string) string, logger *slog.Logger) (*auditchain.Chain, *cloudlog.Sink, context.CancelFunc, chan struct{}, error) {
-	if !boolEnvValue("AGENT_VAULT_AUDIT_CHAIN") {
-		logger.Warn("pgproxy: signed audit trail is off (AGENT_VAULT_AUDIT_CHAIN unset); database sessions are not audited")
+	if !boolEnvValue("GATEHOUSE_AUDIT_CHAIN") {
+		logger.Warn("pgproxy: signed audit trail is off (GATEHOUSE_AUDIT_CHAIN unset); database sessions are not audited")
 		return nil, nil, nil, nil, nil
 	}
 	setting := func(name, fallback string) string {
@@ -92,24 +92,24 @@ func startAuditChain(ctx context.Context, client *hashicorp.Client, db any, gete
 		}
 		return fallback
 	}
-	// A stable name lets each boot link to the last. Brokers sharing a store must set AGENT_VAULT_REPLICA;
-	// a single broker may use AGENT_VAULT_AUDIT_REPLICA. There is no hostname fallback.
+	// A stable name lets each boot link to the last. Brokers sharing a store must set GATEHOUSE_REPLICA;
+	// a single broker may use GATEHOUSE_AUDIT_REPLICA. There is no hostname fallback.
 	replica, err := brokercore.FleetReplicaName(getenv)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	if getenv("AGENT_VAULT_REPLICA") == "" && getenv("AGENT_VAULT_AUDIT_REPLICA") == "" {
-		return nil, nil, nil, nil, fmt.Errorf("audit chain requires AGENT_VAULT_REPLICA or AGENT_VAULT_AUDIT_REPLICA, a stable replica name such as the Pod name")
+	if getenv("GATEHOUSE_REPLICA") == "" && getenv("GATEHOUSE_AUDIT_REPLICA") == "" {
+		return nil, nil, nil, nil, fmt.Errorf("audit chain requires GATEHOUSE_REPLICA or GATEHOUSE_AUDIT_REPLICA, a stable replica name such as the Pod name")
 	}
 	mount, err := kvMount(getenv)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	keys := auditchain.KVKeys{Mount: setting("AGENT_VAULT_AUDIT_HMAC_MOUNT", mount), Path: getenv("AGENT_VAULT_AUDIT_HMAC_PATH"), Field: setting("AGENT_VAULT_AUDIT_HMAC_FIELD", "key")}
-	signer := auditchain.TransitSigner{Mount: setting("AGENT_VAULT_AUDIT_TRANSIT_MOUNT", "transit"), Key: getenv("AGENT_VAULT_AUDIT_TRANSIT_KEY")}
+	keys := auditchain.KVKeys{Mount: setting("GATEHOUSE_AUDIT_HMAC_MOUNT", mount), Path: getenv("GATEHOUSE_AUDIT_HMAC_PATH"), Field: setting("GATEHOUSE_AUDIT_HMAC_FIELD", "key")}
+	signer := auditchain.TransitSigner{Mount: setting("GATEHOUSE_AUDIT_TRANSIT_MOUNT", "transit"), Key: getenv("GATEHOUSE_AUDIT_TRANSIT_KEY")}
 	boots, ok := db.(auditchain.BootStore)
 	if client == nil || !ok || keys.Path == "" || signer.Key == "" {
-		return nil, nil, nil, nil, fmt.Errorf("audit chain requires a Vault client, the SQL store, AGENT_VAULT_AUDIT_HMAC_PATH and AGENT_VAULT_AUDIT_TRANSIT_KEY")
+		return nil, nil, nil, nil, fmt.Errorf("audit chain requires a Vault client, the SQL store, GATEHOUSE_AUDIT_HMAC_PATH and GATEHOUSE_AUDIT_TRANSIT_KEY")
 	}
 	keys.Vault, signer.Vault = client.Logical(), client.Logical()
 	out, sink, err := auditOutput(ctx, os.Stdout, getenv, logger)

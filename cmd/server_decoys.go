@@ -24,7 +24,7 @@ const (
 	decoyFullReload   = 10 * time.Minute
 )
 
-// decoySource loads decoy credentials once per process for both brokers when AGENT_VAULT_DECOY_VAULT_PREFIX is set.
+// decoySource loads decoy credentials once per process for both brokers when GATEHOUSE_DECOY_VAULT_PREFIX is set.
 // A failed load is logged and the last good set stays in force; logs name a decoy by label, never value.
 func decoySource(ctx context.Context, client *hashicorp.Client, getenv func(string) string, logger *slog.Logger) (*decoy.Source, error) {
 	sharedDecoys.Lock()
@@ -32,14 +32,14 @@ func decoySource(ctx context.Context, client *hashicorp.Client, getenv func(stri
 	if sharedDecoys.started {
 		return sharedDecoys.source, nil
 	}
-	location := getenv("AGENT_VAULT_DECOY_VAULT_PREFIX")
+	location := getenv("GATEHOUSE_DECOY_VAULT_PREFIX")
 	if location == "" {
 		sharedDecoys.started = true
 		return nil, nil
 	}
 	mount, prefix, ok := strings.Cut(location, "/")
 	if !ok || mount == "" || prefix == "" || client == nil {
-		return nil, fmt.Errorf("AGENT_VAULT_DECOY_VAULT_PREFIX needs mount/prefix and a Vault client")
+		return nil, fmt.Errorf("GATEHOUSE_DECOY_VAULT_PREFIX needs mount/prefix and a Vault client")
 	}
 	load := decoy.VaultLoader(client.Logical(), mount, prefix)
 	source := decoy.NewSource(nil)

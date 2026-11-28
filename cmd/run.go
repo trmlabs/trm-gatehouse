@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Infisical/agent-vault/internal/envcompat"
 	"github.com/Infisical/agent-vault/internal/isolation"
 	"github.com/Infisical/agent-vault/internal/session"
 	"github.com/Infisical/agent-vault/internal/store"
@@ -33,8 +34,8 @@ var skillCLI string
 func newRunCmd(examplePrefix string) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "run [flags] -- <command> [args...]",
-		Short: "Wrap an agent process with Agent Vault access",
-		Long: `Start an agent process (e.g. claude, agent, codex, hermes, opencode, openclaw) with an Agent Vault session.
+		Short: "Wrap an agent process with Gatehouse access",
+		Long: `Start an agent process (e.g. claude, agent, codex, hermes, opencode, openclaw) with a Gatehouse session.
 Everything after -- is treated as the command to execute.
 
 Two modes:
@@ -42,17 +43,17 @@ Two modes:
     Mints a fresh vault-scoped session token for the child.
   Agent mode: pre-supply a token via env. Used for unattended / containerized
     deployments where there's no human to interactively log in.
-      AGENT_VAULT_TOKEN  — vault-scoped session token or long-lived agent token
-      AGENT_VAULT_ADDR   — broker base URL
-      AGENT_VAULT_VAULT  — vault to scope the run to (required in agent mode for both token types)
+      GATEHOUSE_TOKEN  — vault-scoped session token or long-lived agent token
+      GATEHOUSE_ADDR   — broker base URL
+      GATEHOUSE_VAULT  — vault to scope the run to (required in agent mode for both token types)
     The token is validated against the broker once before the child is exec'd.
     --ttl has no effect in agent mode and is rejected (the token's lifetime
     is fixed at mint time).
 
 Environment variables set on the child:
-  AGENT_VAULT_TOKEN  — bearer token for the Agent Vault server
-  AGENT_VAULT_ADDR   — base URL of the Agent Vault HTTP control server
-  AGENT_VAULT_VAULT  — vault the session is scoped to
+  GATEHOUSE_TOKEN  — bearer token for the Gatehouse server
+  GATEHOUSE_ADDR   — base URL of the Gatehouse HTTP control server
+  GATEHOUSE_VAULT  — vault the session is scoped to
 
 The child also inherits HTTPS_PROXY / HTTP_PROXY / NO_PROXY /
 NODE_USE_ENV_PROXY / OPENCLAW_PROXY_URL plus the root CA trust variables
@@ -79,7 +80,7 @@ Example:
 	var iso IsolationMode
 	c.Flags().Var(&iso, "isolation", "Isolation mode: host (default) or container")
 
-	c.Flags().String("address", "", "Agent Vault server address (defaults to session address)")
+	c.Flags().String("address", "", "Gatehouse server address (defaults to session address)")
 	c.Flags().Int("ttl", 0, "Session TTL in seconds (300–604800; default: server default 24h)")
 
 	c.Flags().String("image", "", "Container image override (requires --isolation=container)")
@@ -99,9 +100,9 @@ func runCmdRunE(cmd *cobra.Command, args []string) error {
 	// Validate isolation flags before any network I/O so conflicts surface immediately.
 	mode := *cmd.Flags().Lookup("isolation").Value.(*IsolationMode)
 	if mode == "" {
-		if v := os.Getenv("AGENT_VAULT_ISOLATION"); v != "" {
+		if v := envcompat.Getenv("GATEHOUSE_ISOLATION"); v != "" {
 			if err := mode.Set(v); err != nil {
-				return fmt.Errorf("AGENT_VAULT_ISOLATION: %w", err)
+				return fmt.Errorf("GATEHOUSE_ISOLATION: %w", err)
 			}
 		}
 	}
@@ -166,14 +167,10 @@ func runCmdRunE(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("command not found: %s", args[0])
 	}
 
-	// Strip pre-existing AGENT_VAULT_* keys: POSIX getenv returns the first match, so a stale parent value would shadow ours.
+	// Strip pre-existing GATEHOUSE_* keys: POSIX getenv returns the first match, so a stale parent value would shadow ours.
 	env := os.Environ()
 	env = stripEnvKeys(env, agentVaultInjectedKeys)
-	env = append(env,
-		"AGENT_VAULT_TOKEN="+token,
-		"AGENT_VAULT_ADDR="+addr,
-		"AGENT_VAULT_VAULT="+vault,
-	)
+	env = append(env, agentEnvEntries(token, addr, vault)...)
 
 	// The MITM ingress is the only credential-injection path, so failure here is fatal.
 	newEnv, mitmPort, err := requireMITMEnv(env, addr, token, vault, "")
@@ -184,7 +181,7 @@ func runCmdRunE(cmd *cobra.Command, args []string) error {
 	fmt.Fprintf(os.Stderr, "%s routing HTTP/HTTPS through MITM proxy (%s)\n", successText("agent-vault:"), net.JoinHostPort(resolveMITMHost(addr), strconv.Itoa(mitmPort)))
 
 	// 7. If the target command is a supported agent, offer to install the
-	//    Agent Vault skill (only when not already present).
+	//    Gatehouse skill (only when not already present).
 	if name, dir, ok := agentSkillDir(args[0]); ok {
 		maybeInstallSkills(name, dir)
 		if name == "OpenClaw" {
@@ -232,7 +229,7 @@ func agentSkillDir(cmd string) (agentName, baseDir string, ok bool) {
 	return "", "", false
 }
 
-// maybeInstallSkills installs both Agent Vault skills under ~/{baseDir}/skills/ if missing, after one prompt.
+// maybeInstallSkills installs both Gatehouse skills under ~/{baseDir}/skills/ if missing, after one prompt.
 func maybeInstallSkills(agentName, baseDir string) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -272,7 +269,7 @@ func maybeInstallSkills(agentName, baseDir string) {
 			continue
 		}
 	}
-	fmt.Fprintf(os.Stderr, "%s Installed Agent Vault skills for %s.\n", successText("agent-vault:"), agentName)
+	fmt.Fprintf(os.Stderr, "%s Installed Gatehouse skills for %s.\n", successText("agent-vault:"), agentName)
 }
 
 // maybeConfigureOpenClaw enables OpenClaw's proxy settings, which it otherwise ignores; errors are non-fatal.
@@ -301,15 +298,15 @@ func maybeConfigureOpenClaw() {
 	}
 }
 
-// resolveVaultForAgentMode picks the vault in env mode: --vault, then AGENT_VAULT_VAULT, else error (no silent default).
+// resolveVaultForAgentMode picks the vault in env mode: --vault, then GATEHOUSE_VAULT, else error (no silent default).
 func resolveVaultForAgentMode(cmd *cobra.Command) (string, error) {
 	if name, _ := cmd.Flags().GetString("vault"); name != "" {
 		return name, nil
 	}
-	if v := os.Getenv("AGENT_VAULT_VAULT"); v != "" {
+	if v := envcompat.Getenv("GATEHOUSE_VAULT"); v != "" {
 		return v, nil
 	}
-	return "", fmt.Errorf("vault is required in agent mode: set AGENT_VAULT_VAULT or pass --vault")
+	return "", fmt.Errorf("vault is required in agent mode: set GATEHOUSE_VAULT or pass --vault")
 }
 
 // resolveVaultForCommand requires an explicit vault in env mode so misconfig fails fast; human mode uses resolveVault.
@@ -425,10 +422,13 @@ var mitmInjectedKeys = func() map[string]struct{} {
 }()
 
 // agentVaultInjectedKeys are stripped for the same first-match getenv reason as mitmInjectedKeys.
-var agentVaultInjectedKeys = map[string]struct{}{
-	"AGENT_VAULT_TOKEN": {},
-	"AGENT_VAULT_ADDR":  {},
-	"AGENT_VAULT_VAULT": {},
+var agentVaultInjectedKeys = envcompat.Keys("GATEHOUSE_TOKEN", "GATEHOUSE_ADDR", "GATEHOUSE_VAULT")
+
+// agentEnvEntries sets the GATEHOUSE_ names and their AGENT_VAULT_ twins so older agents keep working.
+func agentEnvEntries(token, addr, vault string) []string {
+	out := envcompat.Entries("GATEHOUSE_TOKEN", token)
+	out = append(out, envcompat.Entries("GATEHOUSE_ADDR", addr)...)
+	return append(out, envcompat.Entries("GATEHOUSE_VAULT", vault)...)
 }
 
 // stripEnvKeys removes env entries whose key is in keys (case-sensitive).
@@ -465,7 +465,7 @@ func requireMITMEnv(env []string, addr, token, vault, caPath string) ([]string, 
 		return env, 0, fmt.Errorf("MITM setup failed: %w", err)
 	}
 	if !ok {
-		return env, 0, errors.New("MITM proxy is disabled on the Agent Vault server; restart the server without --mitm-port 0 to enable it")
+		return env, 0, errors.New("MITM proxy is disabled on the Gatehouse server; restart the server without --mitm-port 0 to enable it")
 	}
 	return newEnv, port, nil
 }

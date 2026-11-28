@@ -3,13 +3,13 @@ title: "Services"
 description: "Define which services your agents can access and how credentials are attached."
 ---
 
-A `Service` is a per-[vault](/learn/vaults) configuration that defines which upstream traffic [agents](/agents/overview) can reach through the proxy and how Agent Vault authenticates to each one. When an agent makes a proxied request, Agent Vault matches the request against the vault's services by host pattern (which may include an inline path glob like `slack.com/api/*`), attaches the configured [credentials](/learn/credentials), and forwards the request. If no service matches, the request is forwarded as plain proxy traffic by default; vault admins can flip a vault into **strict deny mode** (`unmatched_host_policy=deny` in vault settings) to reject unmatched requests with `403` instead.
+A `Service` is a per-[vault](/learn/vaults) configuration that defines which upstream traffic [agents](/agents/overview) can reach through the proxy and how Gatehouse authenticates to each one. When an agent makes a proxied request, Gatehouse matches the request against the vault's services by host pattern (which may include an inline path glob like `slack.com/api/*`), attaches the configured [credentials](/learn/credentials), and forwards the request. If no service matches, the request is forwarded as plain proxy traffic by default; vault admins can flip a vault into **strict deny mode** (`unmatched_host_policy=deny` in vault settings) to reject unmatched requests with `403` instead.
 
 Each service contains:
 
 - **Name**: A canonical per-vault identifier (slug, 3–64 lowercase alphanumeric/hyphen chars, no leading/trailing hyphen, no consecutive hyphens). **Required on write** for new services — pick a deliberate name like `stripe`, `slack-bot`, or `internal-billing`. `name` may be omitted only when `host` + `path` uniquely matches an existing service (the server adopts that service's name, the same pattern as host-based delete). Legacy services persisted without a name before this contract are auto-slugified from `host` + `path` on read so they remain addressable; the slug becomes durable on the next write.
 - **Host**: The single matcher field. Accepts a bare hostname (`api.stripe.com`), a one-level wildcard (`*.github.com`), an inline path-scoped form (`slack.com/api/*`), or a port-scoped form (`internal.corp.com:3000` or `internal.corp.com:3000/api/*`). When a port is included, the service matches only traffic to that port; without a port, the service matches any port. Reads and writes use the same shape: writes accept any of those forms; reads return the joined inline form so you see exactly what you wrote.
-- **Auth config**: How Agent Vault authenticates. Five types are supported: `bearer`, `basic`, `api-key`, `custom`, and `passthrough` (opt out of injection).
+- **Auth config**: How Gatehouse authenticates. Five types are supported: `bearer`, `basic`, `api-key`, `custom`, and `passthrough` (opt out of injection).
 
 <Tip>
   The `/discover` endpoint returns each service's `name` and `host` (joined
@@ -21,7 +21,7 @@ Each service contains:
 
 Similar to [credentials](/learn/credentials), services can be configured in two ways:
 
-- **Automatically**: As agents do their work, they can raise [proposals](/learn/proposals) to add or modify services. You review each proposal, provide any required [credentials](/learn/credentials), and approve. This is the recommended workflow for working with Agent Vault.
+- **Automatically**: As agents do their work, they can raise [proposals](/learn/proposals) to add or modify services. You review each proposal, provide any required [credentials](/learn/credentials), and approve. This is the recommended workflow for working with Gatehouse.
 - **Manually**: You can set services directly via the CLI by applying a YAML file or by using the interactive builder. This can be useful for pre-configuring a vault before inviting agents.
 
 ## Service structure
@@ -41,11 +41,11 @@ services:
 agent-vault vault service set -f stripe-services.yaml --vault my-vault
 ```
 
-The `host` tells Agent Vault which requests this service applies to. The `auth` block tells Agent Vault how to authenticate, referencing [credential](/learn/credentials) keys by name (not the actual credential values). The following section covers all five auth types.
+The `host` tells Gatehouse which requests this service applies to. The `auth` block tells Gatehouse how to authenticate, referencing [credential](/learn/credentials) keys by name (not the actual credential values). The following section covers all five auth types.
 
 ## Auth types
 
-Every service must include an `auth` config that tells Agent Vault how to authenticate to the target host. The `auth` config references [credential](/learn/credentials) key names (not the actual credential values) stored in the vault.
+Every service must include an `auth` config that tells Gatehouse how to authenticate to the target host. The `auth` config references [credential](/learn/credentials) key names (not the actual credential values) stored in the vault.
 
 ### Bearer
 
@@ -143,14 +143,14 @@ services:
       type: passthrough
 ```
 
-Use passthrough when the operator has decided their client already holds the credential (for example, an existing tool that manages its own token) and wants Agent Vault to provide the host allowlist, [netguard](/learn/security), TLS interception, and audit logging without putting the secret in the vault. All the other auth types are the default — reach for passthrough only when you explicitly want Agent Vault *not* to broker the credential.
+Use passthrough when the operator has decided their client already holds the credential (for example, an existing tool that manages its own token) and wants Gatehouse to provide the host allowlist, [netguard](/learn/security), TLS interception, and audit logging without putting the secret in the vault. All the other auth types are the default — reach for passthrough only when you explicitly want Gatehouse *not* to broker the credential.
 
 ### Header forwarding
 
-Agent Vault forwards your client's request headers to the upstream unchanged, except for:
+Gatehouse forwards your client's request headers to the upstream unchanged, except for:
 
 - **Hop-by-hop headers** per RFC 7230 (`Connection`, `Keep-Alive`, `Proxy-Authenticate`, `Proxy-Authorization`, `Proxy-Connection`, `Te`, `Trailer`, `Transfer-Encoding`, `Upgrade`).
-- **Broker-scoped headers** that authenticate the client to Agent Vault itself (`X-Vault`, `Proxy-Authorization`).
+- **Broker-scoped headers** that authenticate the client to Gatehouse itself (`X-Vault`, `Proxy-Authorization`).
 - **The auth slot** — the specific header(s) the configured auth type manages. With `auth.type: bearer` or `basic`, the broker overrides `Authorization`. With `api-key`, it overrides whatever you named in `auth.header`. With `custom`, it overrides every key in `auth.headers`. With `passthrough`, nothing.
 
 This means vendor headers like `anthropic-version`, `OpenAI-Beta`, `If-Match`, and tracing IDs reach the upstream regardless of auth type. The broker only takes over the headers it's responsible for injecting.
@@ -158,7 +158,7 @@ This means vendor headers like `anthropic-version`, `OpenAI-Beta`, `If-Match`, a
 <Warning>
   Passthrough auth configs reject every credential field (`token`, `username`,
   `password`, `key`, `header`, `prefix`, `headers`). Setting any of them
-  returns a validation error — if you want Agent Vault to inject a credential,
+  returns a validation error — if you want Gatehouse to inject a credential,
   use one of the credentialed auth types instead.
 </Warning>
 
@@ -166,7 +166,7 @@ This means vendor headers like `anthropic-version`, `OpenAI-Beta`, `If-Match`, a
   Every credential key referenced in an auth config (whether directly or via `
   {{ KEY }}` templates) must resolve to either an existing
   [credential](/learn/credentials) in the vault or a credential slot in the same
-  [proposal](/learn/proposals). Agent Vault returns `400` if a key is missing.
+  [proposal](/learn/proposals). Gatehouse returns `400` if a key is missing.
   This does not apply to `passthrough` services, which reference no
   credentials.
 </Warning>
@@ -189,7 +189,7 @@ services:
         in: [path]
 ```
 
-The agent then sends `GET https://api.twilio.com/2010-04-01/Accounts/__account_sid__/Messages.json` (routed through the broker via `HTTPS_PROXY`/`HTTP_PROXY`). Agent Vault:
+The agent then sends `GET https://api.twilio.com/2010-04-01/Accounts/__account_sid__/Messages.json` (routed through the broker via `HTTPS_PROXY`/`HTTP_PROXY`). Gatehouse:
 
 1. Resolves the basic auth credentials and injects `Authorization: Basic <base64(SID:TOKEN)>`.
 2. Scans only the path (the only surface in `in:`), finds `__account_sid__`, replaces it with the URL-encoded SID.
@@ -198,12 +198,12 @@ The agent then sends `GET https://api.twilio.com/2010-04-01/Accounts/__account_s
 ### Field reference
 
 - `key` — UPPER_SNAKE_CASE credential reference. Must resolve to a credential in the vault or a slot in the same proposal.
-- `placeholder` — the exact wire string Agent Vault matches **case-sensitively** as a literal. Operators choose the string; the broker does not auto-wrap delimiters around it. The recommended convention is `__name__` (double-underscore-bounded snake_case).
+- `placeholder` — the exact wire string Gatehouse matches **case-sensitively** as a literal. Operators choose the string; the broker does not auto-wrap delimiters around it. The recommended convention is `__name__` (double-underscore-bounded snake_case).
 - `in` — list of surfaces the broker is allowed to scan. Subset of `path`, `query`, `header`, `body`, `websocket`. Defaults to `[path, query]` if omitted. `header`, `body`, and `websocket` must be explicit.
 
 ### Scoping is the security boundary
 
-Agent Vault only scans surfaces listed in `in`. If an agent embeds the placeholder in a non-declared surface, the literal string passes through to upstream — the broker will not substitute. There is no way to coerce the broker into substituting somewhere the operator did not authorize.
+Gatehouse only scans surfaces listed in `in`. If an agent embeds the placeholder in a non-declared surface, the literal string passes through to upstream — the broker will not substitute. There is no way to coerce the broker into substituting somewhere the operator did not authorize.
 
 Use this property to pick a narrow `in` for strong secrets: keep `in: [query]` and the agent cannot exfiltrate the value through a body, header, or different surface.
 
@@ -344,7 +344,7 @@ services:
 agent-vault vault service set -f services.yaml --vault my-vault
 ```
 
-Any [agent](/agents/overview) scoped to the [vault](/learn/vaults) named `my-vault` can now proxy requests to these hosts, and Agent Vault attaches the real [credentials](/learn/credentials) at request time.
+Any [agent](/agents/overview) scoped to the [vault](/learn/vaults) named `my-vault` can now proxy requests to these hosts, and Gatehouse attaches the real [credentials](/learn/credentials) at request time.
 
 ## Managing services
 
@@ -409,7 +409,7 @@ Removes all services. Agents scoped to this [vault](/learn/vaults) will get `403
       `409 multiple services match host …` with a `candidates` list, and the proposal
       must be retried with an explicit `name`.
 
-    When you approve a proposal, Agent Vault atomically merges all service changes into
+    When you approve a proposal, Gatehouse atomically merges all service changes into
     the vault's configuration in a single transaction. Identity for both set and delete is
     `name`.
 
@@ -420,7 +420,7 @@ Removes all services. Agents scoped to this [vault](/learn/vaults) will get `403
   </Accordion>
 
   <Accordion title="What happens when an agent hits an unknown host">
-    When a proxy request targets a host not covered by any service, Agent Vault returns `403`
+    When a proxy request targets a host not covered by any service, Gatehouse returns `403`
     with a `proposal_hint` in the response body. The hint includes the denied
     host and the endpoint to create a proposal.
 

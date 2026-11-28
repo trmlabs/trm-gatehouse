@@ -43,10 +43,10 @@ var ErrLookupLimited = errors.New("entitlement lookups over budget")
 var ErrNotInDirectory = errors.New("subject not in directory")
 
 const (
-	// DefaultLookupsPerMinute is each person's directory budget unless Cache.LookupsPerMinute sets it (AGENT_VAULT_ENTITLEMENT_LOOKUPS_PER_MINUTE).
+	// DefaultLookupsPerMinute is each person's directory budget unless Cache.LookupsPerMinute sets it (GATEHOUSE_ENTITLEMENT_LOOKUPS_PER_MINUTE).
 	// Past it a lookup is refused before the directory is asked, so a looping worker cannot get the tenant throttled.
 	DefaultLookupsPerMinute = 60
-	// DefaultMaxLookupsPerMinute is the highest per-person budget accepted unless raised (AGENT_VAULT_ENTITLEMENT_LOOKUPS_PER_MINUTE_MAX).
+	// DefaultMaxLookupsPerMinute is the highest per-person budget accepted unless raised (GATEHOUSE_ENTITLEMENT_LOOKUPS_PER_MINUTE_MAX).
 	// Concurrent lookups of one person and group set share a directory call, so 100 a second covers 10,000 to 100,000 agents; each cache keeps its own budget.
 	DefaultMaxLookupsPerMinute = 6000
 	// DefaultRecentAnswer is how old an answer a fresh lookup over budget still accepts.

@@ -22,7 +22,7 @@ func TestDecoySourceSettings(t *testing.T) {
 	for _, location := range []string{"gatehouse", "gatehouse/", "/decoys", "gatehouse/decoys"} {
 		resetSharedDecoys()
 		getenv := func(key string) string {
-			if key == "AGENT_VAULT_DECOY_VAULT_PREFIX" {
+			if key == "GATEHOUSE_DECOY_VAULT_PREFIX" {
 				return location
 			}
 			return ""

@@ -10,6 +10,8 @@ import (
 
 	"github.com/denisbrodbeck/machineid"
 	"github.com/posthog/posthog-go"
+
+	"github.com/Infisical/agent-vault/internal/envcompat"
 )
 
 type Telemetry struct {
@@ -84,10 +86,10 @@ func (t *Telemetry) Close() {
 	_ = t.client.Close()
 }
 
-// IsDisabled returns true when the AGENT_VAULT_TELEMETRY env var is
+// IsDisabled returns true when the GATEHOUSE_TELEMETRY env var is
 // set to "false" or "0".
 func IsDisabled() bool {
-	v := strings.ToLower(os.Getenv("AGENT_VAULT_TELEMETRY"))
+	v := strings.ToLower(envcompat.Getenv("GATEHOUSE_TELEMETRY"))
 	return v == "false" || v == "0"
 }
 

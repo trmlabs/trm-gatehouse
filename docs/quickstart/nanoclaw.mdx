@@ -1,11 +1,11 @@
 ---
 title: "NanoClaw"
-description: "Learn how to connect NanoClaw to Agent Vault so it can make authenticated API requests without ever seeing your credentials."
+description: "Learn how to connect NanoClaw to Gatehouse so it can make authenticated API requests without ever seeing your credentials."
 ---
 
 ## Prerequisites
 
-- A running Agent Vault instance ([see installation guide](/installation)).
+- A running Gatehouse instance ([see installation guide](/installation)).
 - [NanoClaw](https://nanoclaw.dev/) installed.
 
 ## 1. Create the agent
@@ -20,7 +20,7 @@ This prints an agent token and copies it to your clipboard.
 
 ## 2. Supply the token to NanoClaw
 
-Set `AGENT_VAULT_TOKEN` and `AGENT_VAULT_ADDR` in NanoClaw's environment (or run NanoClaw under `agent-vault run -- ...`) so it can authenticate with Agent Vault.
+Set `GATEHOUSE_TOKEN` and `GATEHOUSE_ADDR` in NanoClaw's environment (or run NanoClaw under `agent-vault run -- ...`) so it can authenticate with Gatehouse.
 
 ## Next steps
 
