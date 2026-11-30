@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
 )
 
 // Budget skips a level whose sockets would pass LOADTEST_MAX_SOCKETS (default 2000), counting every end of every connection.

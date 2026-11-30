@@ -13,11 +13,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/broker"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/store"
-	"github.com/Infisical/agent-vault/internal/store/storetest"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/store/storetest"
 )
 
 // credStoreAdapter adds the UnmatchedHostPolicy lookup so the store satisfies brokercore.CredentialStore.

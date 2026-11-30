@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
 )
 
 // Config represents a vault's broker configuration as stored in YAML files.

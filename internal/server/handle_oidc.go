@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/oidclogin"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/oidclogin"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 const (

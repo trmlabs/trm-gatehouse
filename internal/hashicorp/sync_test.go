@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 type fakeFetcher struct {
@@ -170,7 +170,7 @@ func TestRefreshOnce_RejectsNonHashicorpKind(t *testing.T) {
 	dek := makeDEK(t)
 	fs := newFakeStore()
 	s := NewSyncer(fs, &fakeFetcher{}, dek, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	row := store.VaultCredentialStore{VaultID: "v1", Kind: store.CredentialStoreInfisical}
+	row := store.VaultCredentialStore{VaultID: "v1", Kind: "other-store"}
 	if err := s.RefreshOnce(context.Background(), row); !errors.Is(err, ErrNotExternal) {
 		t.Fatalf("want ErrNotExternal, got %v", err)
 	}
@@ -186,7 +186,7 @@ func TestRefreshOnce_NilFetcherDisabled(t *testing.T) {
 func TestTick_OnlyProcessesHashicorpRows(t *testing.T) {
 	dek := makeDEK(t)
 	fs := newFakeStore(
-		store.VaultCredentialStore{VaultID: "inf", Kind: store.CredentialStoreInfisical, ConfigJSON: `{}`, PollIntervalSeconds: 60},
+		store.VaultCredentialStore{VaultID: "inf", Kind: "other-store", ConfigJSON: `{}`, PollIntervalSeconds: 60},
 		hashicorpRow("hc"),
 	)
 	ff := &fakeFetcher{secrets: []Secret{{Key: "STRIPE_SECRET_KEY", Value: "sk_live"}}}

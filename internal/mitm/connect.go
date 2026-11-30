@@ -11,11 +11,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/authorize"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/ratelimit"
-	"github.com/Infisical/agent-vault/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/ratelimit"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
 // mitmIPKey is the per-IP flood-gate key shared by CONNECT and forward-proxy paths; only the direct peer IP is meaningful here.

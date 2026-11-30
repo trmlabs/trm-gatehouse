@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 // liveIssuer is another cluster's issuer whose published key set the test changes while the broker's configuration stays the same.

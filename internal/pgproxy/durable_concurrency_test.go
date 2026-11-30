@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 func TestDurableLeaseUnrelatedCleanupDoesNotDelayRenewal(t *testing.T) {

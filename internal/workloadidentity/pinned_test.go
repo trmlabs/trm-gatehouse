@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }

@@ -493,59 +493,6 @@ func (s *SQLStore) DeleteVaultCredentialStore(ctx context.Context, vaultID strin
 	return nil
 }
 
-// InsertDynamicSecretLease records a lease; re-inserting the same lease_id refreshes expire_at.
-func (s *SQLStore) InsertDynamicSecretLease(ctx context.Context, lease DynamicSecretLease) error {
-	expire := s.dialect.FormatNullableTime(utcTimePtr(lease.ExpireAt))
-	if _, err := s.db.ExecContext(ctx,
-		s.dialect.Rebind(`INSERT INTO dynamic_secret_leases
-		    (lease_id, vault_id, dynamic_secret_name, project_id, environment, secret_path, expire_at, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT(lease_id) DO UPDATE SET expire_at = excluded.expire_at`),
-		lease.LeaseID, lease.VaultID, lease.DynamicSecretName, lease.ProjectID,
-		lease.Environment, lease.SecretPath, expire, s.now(),
-	); err != nil {
-		return fmt.Errorf("inserting dynamic secret lease: %w", err)
-	}
-	return nil
-}
-
-// DeleteDynamicSecretLease forgets a single lease row (after a successful
-// revoke). Returns nil when the row is already gone.
-func (s *SQLStore) DeleteDynamicSecretLease(ctx context.Context, leaseID string) error {
-	if _, err := s.db.ExecContext(ctx,
-		s.dialect.Rebind(`DELETE FROM dynamic_secret_leases WHERE lease_id = ?`), leaseID); err != nil {
-		return fmt.Errorf("deleting dynamic secret lease: %w", err)
-	}
-	return nil
-}
-
-// ListDynamicSecretLeases returns every tracked lease, ordered by vault_id for
-// stable iteration. Used by the startup orphan sweep.
-func (s *SQLStore) ListDynamicSecretLeases(ctx context.Context) ([]DynamicSecretLease, error) {
-	rows, err := s.db.QueryContext(ctx,
-		s.dialect.Rebind(`SELECT lease_id, vault_id, dynamic_secret_name, project_id, environment,
-		        secret_path, expire_at, created_at
-		   FROM dynamic_secret_leases ORDER BY vault_id`))
-	if err != nil {
-		return nil, fmt.Errorf("listing dynamic secret leases: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	var out []DynamicSecretLease
-	for rows.Next() {
-		var l DynamicSecretLease
-		var expire interface{}
-		var createdAt interface{}
-		if err := rows.Scan(&l.LeaseID, &l.VaultID, &l.DynamicSecretName, &l.ProjectID,
-			&l.Environment, &l.SecretPath, &expire, &createdAt); err != nil {
-			return nil, err
-		}
-		l.ExpireAt, _ = s.dialect.ScanNullableTime(expire)
-		l.CreatedAt, _ = s.dialect.ScanTime(createdAt)
-		out = append(out, l)
-	}
-	return out, rows.Err()
-}
-
 // rowScanner unifies *sql.Row and *sql.Rows so one scan func serves both.
 type rowScanner interface {
 	Scan(dest ...interface{}) error
@@ -1235,7 +1182,8 @@ func (s *SQLStore) UpdateUserPassword(ctx context.Context, userID string, passwo
 	return nil
 }
 
-// UpgradeUserPasswordHash rewrites a row only while it still holds the exact hash and KDF params that were read, matched by value and not by label, so a login racing a password change cannot write the old password back.
+// UpgradeUserPasswordHash rewrites a row only while it still holds the exact hash and KDF params read,
+// matched by value, so a login racing a password change cannot write the old one back.
 func (s *SQLStore) UpgradeUserPasswordHash(ctx context.Context, expected *User, passwordHash, passwordSalt []byte, kdfTime uint32, kdfMemory uint32, kdfThreads uint8, kdfAlgorithm string) (bool, error) {
 	if _, err := userKDFAlgorithm(kdfAlgorithm); err != nil {
 		return false, err
@@ -1945,7 +1893,8 @@ func (s *SQLStore) ClearMasterKeyPlaintext(ctx context.Context, expected *Master
 	return n > 0, nil
 }
 
-// RemoveMasterKeyPasswordWrap nulls the password and plaintext columns, matched on the KMS wrap and wrap kind as read, so a break-glass mark recorded since is never overwritten.
+// RemoveMasterKeyPasswordWrap nulls the password and plaintext columns, matched on the KMS wrap and
+// wrap kind as read, so a break-glass mark recorded since is never overwritten.
 func (s *SQLStore) RemoveMasterKeyPasswordWrap(ctx context.Context, expected *MasterKeyRecord) (bool, error) {
 	if expected.KMSWrappedDEK == nil {
 		return false, errors.New("only a KMS-wrapped record can drop its password wrap")
@@ -1977,7 +1926,8 @@ func (s *SQLStore) SetMasterKeyWrapKind(ctx context.Context, kind string) error 
 	return nil
 }
 
-// UpgradeMasterKeyRecord rewrites the record only while it still has the exact salt and KDF params that were read, matched by value and not by label, so a pod racing a password change cannot write an old secret back.
+// UpgradeMasterKeyRecord rewrites the record only while it still has the exact salt and KDF params read,
+// matched by value, so a pod racing a password change cannot write an old secret back.
 func (s *SQLStore) UpgradeMasterKeyRecord(ctx context.Context, expected, record *MasterKeyRecord) (bool, error) {
 	if record.KDFTime == nil || expected.KDFTime == nil || expected.KDFMemory == nil || expected.KDFThreads == nil {
 		return false, errors.New("upgrade needs a password-protected record")

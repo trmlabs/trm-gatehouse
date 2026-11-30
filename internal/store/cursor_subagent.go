@@ -8,7 +8,8 @@ import (
 	"time"
 )
 
-// RegisterSubagent's first registration wins and an empty parent in the answer means parent is at its limit; racing for the last slot may refuse all, never exceed it.
+// RegisterSubagent's first registration wins and an empty parent in the answer means parent is
+// at its limit; racing for the last slot may refuse all, never exceed it.
 func (s *SQLStore) RegisterSubagent(ctx context.Context, run, parent, record string, expires time.Time, limit int) (string, string, error) {
 	if run == "" || parent == "" || record == "" || limit < 1 {
 		return "", "", fmt.Errorf("incomplete subagent registration")

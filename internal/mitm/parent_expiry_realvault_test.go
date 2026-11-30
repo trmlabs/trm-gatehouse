@@ -18,14 +18,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/broker"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/pgproxy"
-	"github.com/Infisical/agent-vault/internal/requestlog"
-	"github.com/Infisical/agent-vault/internal/store"
 	vaultapi "github.com/hashicorp/vault/api"
 	"github.com/jackc/pgx/v5"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/pgproxy"
+	"github.com/trmlabs/trm-gatehouse/internal/requestlog"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // Run through examples/postgres-broker/verify.sh against disposable services; the synthetic caller identity isolates broker Vault authentication expiry.

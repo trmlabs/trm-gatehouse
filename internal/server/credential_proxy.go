@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // EnableCredentialProxy selects request-time Vault reads; call before attaching listeners or starting the server.

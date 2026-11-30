@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 func settingsConfig() FixedConfig {
@@ -28,16 +28,18 @@ func settingsConfig() FixedConfig {
 		AutomationSettings: &AutomationSettingsConfig{File: "/var/run/gatehouse-settings/settings.sh"}}
 }
 
-// Settings belong to a Cursor worker's sidecar alone, with an absolute file and bounded waits.
+// Settings belong to a run's own sidecar (Cursor socket or Claude session file) alone, with an absolute file and bounded waits.
 func TestSettingsConfig(t *testing.T) {
 	if err := settingsConfig().Validate(time.Now()); err != nil {
 		t.Fatalf("valid settings config refused: %v", err)
 	}
+	claude := settingsConfig()
+	claude.Connect.Upstream.SessionSocketDir, claude.Connect.Upstream.SessionAudience, claude.Connect.Upstream.SessionFile = "", "", "/var/run/claude/session"
+	if err := claude.Validate(time.Now()); err != nil {
+		t.Fatalf("a Claude runner's settings config refused: %v", err)
+	}
 	for name, mutate := range map[string]func(*FixedConfig){
-		"no run token": func(c *FixedConfig) { c.Connect.Upstream.SessionSocketDir, c.Connect.Upstream.SessionAudience = "", "" },
-		"a Claude session": func(c *FixedConfig) {
-			c.Connect.Upstream.SessionSocketDir, c.Connect.Upstream.SessionAudience, c.Connect.Upstream.SessionFile = "", "", "/token"
-		},
+		"no run token":       func(c *FixedConfig) { c.Connect.Upstream.SessionSocketDir, c.Connect.Upstream.SessionAudience = "", "" },
 		"no connect":         func(c *FixedConfig) { c.Connect = nil },
 		"relative file":      func(c *FixedConfig) { c.AutomationSettings.File = "settings.sh" },
 		"unclean file":       func(c *FixedConfig) { c.AutomationSettings.File = "/var/run/../settings.sh" },

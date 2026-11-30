@@ -96,6 +96,32 @@ func TestDecide(t *testing.T) {
 	}
 }
 
+func TestClaudeOwnerT2NeedsTheEntrysGroups(t *testing.T) {
+	automations := Pool{Identity: "cursor-automation", Ceiling: "T2"}
+	owner := Requester{Kind: "automation", Subject: "user:1", Owner: "alice@example.com", Granted: true}
+	t1 := Entry{Tier: "T1", Requires: []string{g1}}
+	t2 := Entry{Tier: "T2", Requires: []string{g1}}
+	absent := &fakeSource{person: Person{ObjectID: "oid", Enabled: true}}
+	present := &fakeSource{person: Person{ObjectID: "oid", Enabled: true, MemberOf: []string{g1}}}
+	cases := []struct {
+		name    string
+		source  Source
+		entry   Entry
+		allowed bool
+		outcome string
+	}{
+		{"T2 with a group missing", absent, t2, false, "not_entitled"},
+		{"T2 with every group", present, t2, true, "automation_granted"},
+		{"T1 without the group", absent, t1, true, "automation_granted"},
+	}
+	for _, c := range cases {
+		d := Decide(context.Background(), &Cache{Source: c.source}, automations, c.entry, owner)
+		if d.Allowed != c.allowed || d.Outcome != c.outcome {
+			t.Errorf("%s: got %v %q", c.name, d.Allowed, d.Outcome)
+		}
+	}
+}
+
 func TestCacheBoundsOffboardingAndNeverCachesErrors(t *testing.T) {
 	now := time.Now()
 	source := &fakeSource{person: Person{ObjectID: "oid", Enabled: true, MemberOf: []string{g1}}}

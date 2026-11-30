@@ -50,7 +50,9 @@ type Entry struct {
 	ClientCertificate *ClientCertificateRef `json:"clientCertificate,omitempty"`
 	// ClientCredentials, header entries only, makes the key an access token minted from an OAuth client in Vault.
 	ClientCredentials *ClientCredentialsBinding `json:"clientCredentials,omitempty"`
-	Pools             []string                  `json:"pools"`
+	// CursorKeyExchange, header entries only, makes the broker trade the key for Cursor's short-lived access token and answer the worker's own exchange with the placeholder.
+	CursorKeyExchange bool     `json:"cursorKeyExchange,omitempty"`
+	Pools             []string `json:"pools"`
 	// ForwardHeaders are extra request headers the vendor needs; every other caller header outside a fixed safe set is dropped.
 	ForwardHeaders   []string `json:"forwardHeaders,omitempty"`
 	MaxRequestBytes  int64    `json:"maxRequestBytes,omitempty"`  // default 1 MiB; git 1 GiB (a push)
@@ -247,7 +249,7 @@ type Pool struct {
 	Identity string `json:"identity,omitempty"`
 	// Ceiling is the highest tier the pool may reach (default T0). "external" is below T0: the pool reaches nothing and no entry may grant it.
 	Ceiling string `json:"ceiling,omitempty"`
-	// CCPoolID is the Claude runner pool whose sessions the pool serves: required on claude-session, optional on cursor-session for a second, Claude harness.
+	// CCPoolID is the Claude runner pool whose sessions the pool serves: required on claude-session, optional on cursor-session and cursor-automation for a Claude harness.
 	CCPoolID     string   `json:"ccpoolID,omitempty"`
 	BaseGroup    string   `json:"baseGroup,omitempty"`
 	Entitlements []string `json:"entitlements,omitempty"`
@@ -256,9 +258,12 @@ type Pool struct {
 
 	harness         *Harness              // the declared profile naming this pool, if any: its Kubernetes harness, else its static-token one
 	staticHarness   *Harness              // the pool's static-token harness, if any
-	claudeHarness   *Harness              // a cursor-session pool's Claude runner harness, if any
+	claudeHarness   *Harness              // a cursor-session or cursor-automation pool's Claude runner harness, if any
 	signedHarnesses []Harness             // the pool's signed-token harnesses
 	automations     map[string]Automation // the catalog's Automations, on a cursor-automation pool
+	claudeOwners    map[string]string     // claudeOwner to Automation id, on a cursor-automation pool
+	// cursorServiceAccounts maps cursorServiceAccount to Automation id, on a cursor-automation pool.
+	cursorServiceAccounts map[string]string
 }
 
 func (c Catalog) Pool(name string) (Pool, bool) {
@@ -422,6 +427,9 @@ func Parse(data []byte) (Catalog, error) {
 			file.Pools[i].harness = &file.Pools[i].signedHarnesses[0]
 		}
 	}
+	if err := checkAutomationEnvironments(file.Pools); err != nil {
+		return Catalog{}, err
+	}
 	names := map[string]bool{}
 	entryKinds := map[string]string{} // entry name: its kind
 	users := map[KVRef]string{}
@@ -519,12 +527,60 @@ func Parse(data []byte) (Catalog, error) {
 	if err != nil {
 		return Catalog{}, err
 	}
+	claudeOwners, err := indexClaudeOwners(automations)
+	if err != nil {
+		return Catalog{}, err
+	}
+	serviceAccounts, err := indexCursorServiceAccounts(automations)
+	if err != nil {
+		return Catalog{}, err
+	}
 	for i := range file.Pools {
 		if file.Pools[i].Identity == IdentityCursorAutomation {
-			file.Pools[i].automations = automations
+			file.Pools[i].automations, file.Pools[i].claudeOwners = automations, claudeOwners
+			file.Pools[i].cursorServiceAccounts = serviceAccounts
 		}
 	}
 	return Catalog{entries: file.Entries, pools: file.Pools, harnesses: file.Harnesses, automations: automations, signedAgents: signedAgents}, nil
+}
+
+// checkAutomationEnvironments refuses an automation pool naming a ccpool_ ID without a Claude harness, or one whose
+// Claude environment any other pool also names, since each session there gets its owner's block.
+func checkAutomationEnvironments(pools []Pool) error {
+	for _, p := range pools {
+		if p.Identity == IdentityCursorAutomation && p.CCPoolID != "" && !p.TakesClaudeSessions() {
+			return fmt.Errorf("pool %q names a ccpoolID but no Claude automation harness", p.Name)
+		}
+	}
+	if clash := sharedAutomationEnvironments(pools); len(clash) > 0 {
+		return fmt.Errorf("pool %q names the ccpoolID of pool %q; an automation pool's Claude environment serves no other pool", clash[0].name, clash[0].other)
+	}
+	return nil
+}
+
+type environmentClash struct{ name, other string }
+
+// sharedAutomationEnvironments lists each automation pool whose ccpool_ ID another pool also names, with one such pool.
+func sharedAutomationEnvironments(pools []Pool) []environmentClash {
+	named := map[string][]string{}
+	for _, p := range pools {
+		if p.CCPoolID != "" {
+			named[p.CCPoolID] = append(named[p.CCPoolID], p.Name)
+		}
+	}
+	var out []environmentClash
+	for _, p := range pools {
+		if p.Identity != IdentityCursorAutomation || len(named[p.CCPoolID]) < 2 {
+			continue
+		}
+		for _, other := range named[p.CCPoolID] {
+			if other != p.Name {
+				out = append(out, environmentClash{p.Name, other})
+				break
+			}
+		}
+	}
+	return out
 }
 
 func (e *Entry) normalize() error {
@@ -583,6 +639,9 @@ func (e *Entry) normalize() error {
 	}
 	if e.ClientCredentials != nil && (e.Kind != "" || !e.HeaderCredential()) {
 		return errors.New("clientCredentials applies to header entries with a header only")
+	}
+	if e.CursorKeyExchange && (e.Kind != "" || !e.HeaderCredential()) {
+		return errors.New("cursorKeyExchange applies to header entries with a header only")
 	}
 	switch e.Kind {
 	case "postgres":
@@ -710,7 +769,11 @@ func (e *Entry) normalizeHeaderCredential() error {
 	if !placeholder.MatchString(e.Placeholder) {
 		return errors.New("placeholder must look like __vault_NAME__")
 	}
-	if e.ClientCredentials != nil {
+	if e.CursorKeyExchange {
+		if err := e.normalizeCursorKeyExchange(); err != nil {
+			return err
+		}
+	} else if e.ClientCredentials != nil {
 		return e.normalizeClientCredentials()
 	}
 	if prefix, _ := keyPath(); e.BasicPairs == nil && !e.Key.valid() {
@@ -1968,8 +2031,8 @@ func (p Pool) validate() error {
 			return fmt.Errorf("an attested-person pool takes no ccpool_ ID, base group or fixed entitlements")
 		}
 	case IdentityCursorAutomation:
-		if p.CCPoolID != "" || p.BaseGroup != "" || len(p.Entitlements) != 0 {
-			return fmt.Errorf("a cursor-automation pool takes no ccpool_ ID, base group or fixed entitlements")
+		if (p.CCPoolID != "" && !ccpoolID.MatchString(p.CCPoolID)) || p.BaseGroup != "" || len(p.Entitlements) != 0 {
+			return fmt.Errorf("a cursor-automation pool takes no base group or fixed entitlements, and a ccpool_ ID only for a Claude harness")
 		}
 	case "workload":
 		if p.CCPoolID != "" || p.BaseGroup != "" || tierRank[p.Ceiling] > 1 {

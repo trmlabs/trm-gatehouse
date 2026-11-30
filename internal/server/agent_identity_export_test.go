@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 func TestAgentIdentityExportOwnerOnlyAndStable(t *testing.T) {

@@ -15,7 +15,8 @@ import (
 	"time"
 )
 
-// FileSource reads a JSON directory on every lookup, standing in for Entra in tests: {"subjects": {"<sso subject>": {"objectID", "enabled", "groups", "department" (optional)}}}.
+// FileSource reads a JSON directory on every lookup, standing in for Entra in tests:
+// {"subjects": {"<sso subject>": {"objectID", "enabled", "groups", "department"}}}.
 type FileSource struct{ Path string }
 
 func (f FileSource) Lookup(_ context.Context, subject string, groups []string) (Person, error) {
@@ -62,7 +63,7 @@ var objectID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 // errNotFound is a directory call answered 404.
 var errNotFound = errors.New("directory returned 404")
 
-// GraphSource asks Microsoft Graph with an application token: the user by SSO subject, then POST /users/{id}/checkMemberGroups (GroupMember.Read.All and User.Read.All, application). Off unless configured.
+// GraphSource asks Microsoft Graph with an application token: the user by SSO subject, then POST /users/{id}/checkMemberGroups. Off unless configured.
 type GraphSource struct {
 	Endpoint string // https://graph.microsoft.com/v1.0
 	Token    func(context.Context) (string, error)

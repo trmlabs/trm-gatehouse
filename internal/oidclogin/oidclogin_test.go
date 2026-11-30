@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/oidclogin/oidctest"
+	"github.com/trmlabs/trm-gatehouse/internal/oidclogin/oidctest"
 )
 
 func newTestProvider(t *testing.T, idp *oidctest.IdP, mutate func(*Config)) *Provider {

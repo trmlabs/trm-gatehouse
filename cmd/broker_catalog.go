@@ -8,9 +8,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/imagerule"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/imagerule"
 )
 
 var brokerCatalogCmd = &cobra.Command{

@@ -4,10 +4,10 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
-	"github.com/Infisical/agent-vault/internal/imagerule"
-	"github.com/Infisical/agent-vault/internal/taskrelay"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/imagerule"
+	"github.com/trmlabs/trm-gatehouse/internal/taskrelay"
 )
 
 func init() {

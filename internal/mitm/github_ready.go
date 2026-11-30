@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
 )
 
 // readyAnswerLimit bounds GitHub's answer to readyMutation.
@@ -22,7 +22,7 @@ var graphqlErrorType = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 func (p *Proxy) relayReady(w http.ResponseWriter, out *http.Request, needles [][]byte, limit, number int64, event auditchain.Event, finish func(int, string), rejected func(*http.Response)) {
 	resp, err := p.upstream.RoundTrip(out)
 	if err != nil {
-		finish(http.StatusBadGateway, upstreamFailed(err))
+		finish(http.StatusBadGateway, upstreamFailed(out, err))
 		http.Error(w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
 		return
 	}

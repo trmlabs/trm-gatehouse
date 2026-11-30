@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Infisical/agent-vault/internal/imagerule"
-	"github.com/Infisical/agent-vault/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/imagerule"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
 // Harness is one agent runtime's profile: how its agents prove who they are, how they reach the broker, and whether access is decided per pool or per person. Every field is required unless marked optional; an incomplete or contradictory entry refuses the whole catalog.
@@ -225,8 +225,8 @@ func (h Harness) validate() error {
 		}
 	case IdentitySessionJWT:
 		if h.Authorization.Mode == AuthorizeAutomation {
-			if h.Path.Kind != PathSidecar || requester != RequesterCursorOIDC {
-				return errors.New("an automation harness runs a sidecar and takes its automation from a Cursor run token (cursor-oidc)")
+			if h.Path.Kind != PathSidecar || (requester != RequesterCursorOIDC && requester != RequesterSessionJWT) {
+				return errors.New("an automation harness runs a sidecar and takes its automation from a Cursor run token (cursor-oidc) or its owner's Claude session (session-jwt)")
 			}
 			break
 		}
@@ -429,17 +429,20 @@ func harnessClass(h Harness) string {
 	return "kubernetes"
 }
 
-// sharePool allows a pool that decides per Automation to have its Kubernetes harness, one static-token harness and any signed-token harnesses,
-// and a person pool one Cursor and one Claude runner harness; any other pool belongs to one harness.
+// sharePool allows a pool that decides per Automation its Kubernetes harnesses, one static-token harness and any signed-token harnesses,
+// and a person or Automation pool one Cursor and one Claude runner harness; any other pool belongs to one harness.
 func sharePool(a, b Harness) bool {
-	if a.Authorization.Mode == AuthorizePerson && b.Authorization.Mode == AuthorizePerson && harnessClass(a) == "kubernetes" && harnessClass(b) == "kubernetes" {
-		ra, rb := (Profile{Harness: a}).RequesterKind(), (Profile{Harness: b}).RequesterKind()
-		return (ra == RequesterCursorOIDC && rb == RequesterSessionJWT) || (ra == RequesterSessionJWT && rb == RequesterCursorOIDC)
-	}
-	if a.Authorization.Mode != AuthorizeAutomation || b.Authorization.Mode != AuthorizeAutomation {
+	if a.Authorization.Mode != b.Authorization.Mode {
 		return false
 	}
 	ca, cb := harnessClass(a), harnessClass(b)
+	if ca == "kubernetes" && cb == "kubernetes" && (a.Authorization.Mode == AuthorizePerson || a.Authorization.Mode == AuthorizeAutomation) {
+		ra, rb := (Profile{Harness: a}).RequesterKind(), (Profile{Harness: b}).RequesterKind()
+		return (ra == RequesterCursorOIDC && rb == RequesterSessionJWT) || (ra == RequesterSessionJWT && rb == RequesterCursorOIDC)
+	}
+	if a.Authorization.Mode != AuthorizeAutomation {
+		return false
+	}
 	return ca != cb || ca == IdentitySignedToken
 }
 
@@ -491,6 +494,9 @@ func validateHarnesses(harnesses []Harness, pools map[string]Pool) (map[string][
 		if person && requester != personPool && !claudeOnCursorPool(pool, h) {
 			return nil, fmt.Errorf("harness %q takes its person from %q, but pool %q has identity %q", h.Name, requester, pool.Name, pool.Identity)
 		}
+		if h.Authorization.Mode == AuthorizeAutomation && requester == RequesterSessionJWT && pool.CCPoolID == "" {
+			return nil, fmt.Errorf("harness %q takes Claude sessions, but pool %q names no ccpoolID", h.Name, pool.Name)
+		}
 		if harnessClass(h) == "kubernetes" && pool.Namespace != "" && !contains(h.Identity.Namespaces, pool.Namespace) {
 			return nil, fmt.Errorf("harness %q does not list pool %q's namespace", h.Name, pool.Name)
 		}
@@ -526,13 +532,19 @@ func validateHarnesses(harnesses []Harness, pools map[string]Pool) (map[string][
 	return byPool, nil
 }
 
-// claudeOnCursorPool reports whether h is a Claude runner harness a cursor-session pool may carry beside its Cursor one: the pool names its ccpool_ ID.
+// claudeOnCursorPool reports whether h is a Claude runner harness a cursor-session or cursor-automation pool may carry beside its Cursor one: the pool names its ccpool_ ID.
 func claudeOnCursorPool(p Pool, h Harness) bool {
-	return p.Identity == "cursor-session" && p.CCPoolID != "" && harnessClass(h) == "kubernetes" &&
-		h.Authorization.Mode == AuthorizePerson && (Profile{Harness: h}).RequesterKind() == RequesterSessionJWT
+	mode := map[string]string{"cursor-session": AuthorizePerson, IdentityCursorAutomation: AuthorizeAutomation}[p.Identity]
+	return mode != "" && p.CCPoolID != "" && harnessClass(h) == "kubernetes" &&
+		h.Authorization.Mode == mode && (Profile{Harness: h}).RequesterKind() == RequesterSessionJWT
 }
 
-// ClaudeProfile is a cursor-session pool's Claude runner harness, which admits its runner Pods beside the Cursor harness Profile returns.
+// claudeAutomationHarness reports whether h serves an automation pool's Claude sessions.
+func claudeAutomationHarness(h Harness) bool {
+	return h.Authorization.Mode == AuthorizeAutomation && harnessClass(h) == "kubernetes" && (Profile{Harness: h}).RequesterKind() == RequesterSessionJWT
+}
+
+// ClaudeProfile is a cursor-session or cursor-automation pool's Claude runner harness, which admits its runner Pods beside the Cursor harness Profile returns.
 func (p Pool) ClaudeProfile() (Profile, bool) {
 	if p.claudeHarness == nil {
 		return Profile{}, false
@@ -540,7 +552,7 @@ func (p Pool) ClaudeProfile() (Profile, bool) {
 	return Profile{Harness: *p.claudeHarness, Explicit: true}, true
 }
 
-// TakesClaudeSessions reports whether the pool verifies Claude runner session tokens: a claude-session pool, or a cursor-session pool with a Claude harness.
+// TakesClaudeSessions reports whether the pool verifies Claude runner session tokens: a claude-session pool, or a Cursor pool with a Claude harness.
 func (p Pool) TakesClaudeSessions() bool {
 	return p.claudeHarness != nil || p.Profile().RequesterKind() == RequesterSessionJWT
 }

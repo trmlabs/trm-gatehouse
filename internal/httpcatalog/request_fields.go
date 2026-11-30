@@ -26,8 +26,9 @@ var (
 	slackChannel = regexp.MustCompile(`^C[A-Z0-9]{8,20}$`)
 )
 
-// slackMethods are the only Slack Web API paths an entry may list, each checked to name its one conversation in channel; any other method is refused until checked. Some name a person or second conversation in another parameter (files.completeUploadExternal channel_id, conversations.invite users, chat.postEphemeral user), which the channel rule would not see.
+// slackMethods are the only Slack Web API paths an entry may list, each checked to name its one conversation in channel, except auth.test; any other method is refused until checked. Some name a person or second conversation in another parameter (files.completeUploadExternal channel_id, conversations.invite users, chat.postEphemeral user), which the channel rule would not see.
 var slackMethods = map[string][]string{
+	"/api/auth.test": {},
 	"/api/chat.postMessage": {"channel", "as_user", "attachments", "blocks", "current_draft_last_updated_ts", "icon_emoji", "icon_url",
 		"link_names", "markdown_text", "metadata", "mrkdwn", "parse", "reply_broadcast", "text", "thread_ts", "unfurl_app_links",
 		"unfurl_links", "unfurl_media", "username"},
@@ -93,7 +94,7 @@ func (e *Entry) normalizeRequestFields() error {
 		}
 		for _, p := range e.PathPrefixes {
 			if _, ok := slackMethods[p]; !ok {
-				return fmt.Errorf("slack path %q is not allowed; list only /api/chat.postMessage, /api/chat.update, /api/reactions.add, /api/conversations.history and /api/conversations.replies", p)
+				return fmt.Errorf("slack path %q is not allowed; list only /api/auth.test, /api/chat.postMessage, /api/chat.update, /api/reactions.add, /api/conversations.history and /api/conversations.replies", p)
 			}
 		}
 	}
@@ -151,6 +152,10 @@ func (e *Entry) CheckRequestFields(path, rawQuery string, contentTypes []string,
 		if refused(key) {
 			return ErrRequestField
 		}
+	}
+	// A listed method that takes no parameters names no conversation (auth.test returns only the token's identity); any key was refused above.
+	if _, listed := slackMethods[path]; slack && listed && len(allowed) == 0 {
+		return nil
 	}
 	for _, f := range e.RequestFields {
 		var found []string

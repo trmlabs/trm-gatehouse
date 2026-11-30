@@ -6,7 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"github.com/Infisical/agent-vault/internal/authorize"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize"
 	"io"
 	"net"
 	"net/http"
@@ -16,16 +16,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/decoy"
-	"github.com/Infisical/agent-vault/internal/entitlement"
-	"github.com/Infisical/agent-vault/internal/githubapp"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/injection"
-	"github.com/Infisical/agent-vault/internal/ratelimit"
-	"github.com/Infisical/agent-vault/internal/requestlog"
-	"github.com/Infisical/agent-vault/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/decoy"
+	"github.com/trmlabs/trm-gatehouse/internal/entitlement"
+	"github.com/trmlabs/trm-gatehouse/internal/githubapp"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/injection"
+	"github.com/trmlabs/trm-gatehouse/internal/ratelimit"
+	"github.com/trmlabs/trm-gatehouse/internal/requestlog"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
 // HeaderAdapter replaces the strict profile's per-vault services with an operator catalog: bindings, a Vault key injected into one header, and signed audit rows. Workers send at most a placeholder.
@@ -79,7 +79,7 @@ type HeaderAdapter struct {
 		Get(context.Context, httpcatalog.ClientCertificateRef) (*httpcatalog.ClientCertificate, error)
 		Invalidate(httpcatalog.ClientCertificateRef)
 	}
-	// ClientTokens mints the access tokens of clientCredentials entries; without it, those entries are refused.
+	// ClientTokens mints the access tokens of clientCredentials and cursorKeyExchange entries; without it, those entries are refused.
 	ClientTokens interface {
 		Token(context.Context, *httpcatalog.Entry) (httpcatalog.Secret, error)
 		Invalidate(*httpcatalog.Entry)
@@ -461,6 +461,11 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 		deny(http.StatusBadRequest, "request_shape")
 		return
 	}
+	exchange := entry.CursorKeyExchange && r.URL.Path == httpcatalog.CursorExchangePath
+	if exchange && r.Method != http.MethodPost {
+		deny(http.StatusMethodNotAllowed, "method")
+		return
+	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, entry.MaxRequestBytes+1))
 	if err == nil && int64(len(body)) <= entry.MaxRequestBytes && isGRPC(r) {
 		var outcome string
@@ -583,15 +588,18 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 	defer enf.Release()
 	var secret httpcatalog.Secret
 	switch {
-	case entry.ClientCredentials != nil && a.ClientTokens == nil:
+	case (entry.ClientCredentials != nil || entry.CursorKeyExchange) && a.ClientTokens == nil:
 		p.adapterDenyAs(w, event, target, http.StatusServiceUnavailable, "token_unavailable", "broker_misconfigured", 0)
 		return
-	case entry.ClientCredentials != nil:
-		// The key is an access token minted from the client in Vault; a Vault error is refused as for a stored key, a failed mint as token_unavailable.
+	case entry.ClientCredentials != nil || entry.CursorKeyExchange:
+		// The key is an access token minted from the client or exchanged for the Cursor key in Vault; a Vault error is refused as for a stored key.
 		if secret, err = a.ClientTokens.Token(r.Context(), entry); err != nil {
 			outcome := "token_unavailable"
-			if errors.Is(err, httpcatalog.ErrKeyUnavailable) {
+			switch {
+			case errors.Is(err, httpcatalog.ErrKeyUnavailable):
 				outcome = keyOutcome(err)
+			case entry.CursorKeyExchange:
+				outcome = "cursor_exchange_failed"
 			}
 			deny(http.StatusServiceUnavailable, outcome)
 			return
@@ -615,6 +623,10 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 			deny(http.StatusBadRequest, "credential_header")
 			return
 		}
+	}
+	if exchange {
+		p.answerCursorExchange(w, event, entry)
+		return
 	}
 	ctx := r.Context()
 	var call *grpcCall
@@ -689,7 +701,7 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 		// The vendor may have rotated or revoked the key or certificate; read the newest next.
 		// A minted token is minted again, at most once a minute.
 		switch {
-		case entry.ClientCredentials != nil:
+		case entry.ClientCredentials != nil || entry.CursorKeyExchange:
 			a.ClientTokens.Invalidate(entry)
 		case entry.HeaderCredential():
 			a.Keys.Invalidate(key)
@@ -720,7 +732,7 @@ func (p *Proxy) relayScreenedAs(w http.ResponseWriter, out *http.Request, needle
 			refuse(w, "client_cert_rejected")
 			return
 		}
-		finish(http.StatusBadGateway, upstreamFailed(err))
+		finish(http.StatusBadGateway, upstreamFailed(out, err))
 		http.Error(w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
 		return
 	}

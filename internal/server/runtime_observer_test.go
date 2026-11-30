@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/runtimestatus"
+	"github.com/trmlabs/trm-gatehouse/internal/runtimestatus"
 )
 
 func TestRuntimeObserverDisabledByDefault(t *testing.T) {

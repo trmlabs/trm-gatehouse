@@ -93,7 +93,7 @@ func newFakePGStore(t *testing.T, maxConns int) *SQLStore {
 	return &SQLStore{db: db, dialect: PostgresDialect{}}
 }
 
-// Regression guard: waiters in pg_advisory_lock used to pin the pool so the holder could not borrow a connection to release; use more workers than connections.
+// Regression guard: waiters in pg_advisory_lock could pin the pool so the holder could not borrow a connection to release; use more workers than connections.
 func TestLockVaultPostgresContentionDoesNotExhaustPool(t *testing.T) {
 	const maxConns = 4
 	s := newFakePGStore(t, maxConns)

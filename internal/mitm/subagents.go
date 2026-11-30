@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/authorize"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 // SubagentHost is the broker-local registration route; .invalid never resolves, so no real destination can share the name.

@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/auth"
-	"github.com/Infisical/agent-vault/internal/crypto"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/auth"
+	"github.com/trmlabs/trm-gatehouse/internal/crypto"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // seedLegacyMasterKey stores a DEK wrapped under Argon2id, as written before PBKDF2.

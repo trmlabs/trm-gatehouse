@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // Store is the shared store's part this service uses.

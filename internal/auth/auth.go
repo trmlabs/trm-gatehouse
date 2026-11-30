@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"net/mail"
 
-	"github.com/Infisical/agent-vault/internal/crypto"
+	"github.com/trmlabs/trm-gatehouse/internal/crypto"
 )
 
 // sentinel is the known plaintext encrypted with the DEK during setup and

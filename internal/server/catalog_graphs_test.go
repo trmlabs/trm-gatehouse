@@ -10,11 +10,11 @@ import (
 
 	vaultapi "github.com/hashicorp/vault/api"
 
-	"github.com/Infisical/agent-vault/internal/authorize/authorizetest"
-	"github.com/Infisical/agent-vault/internal/entitlement"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/pgproxy"
-	"github.com/Infisical/agent-vault/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize/authorizetest"
+	"github.com/trmlabs/trm-gatehouse/internal/entitlement"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/pgproxy"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
 func TestCatalogGraphResolver(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
 )
 
 type timeoutError struct{}
@@ -83,6 +83,28 @@ func TestUpstreamCauseOfRealTransportErrors(t *testing.T) {
 		if got := upstreamCause(err); got != want {
 			t.Errorf("cause %q, want %q", got, want)
 		}
+	}
+}
+
+// A worker that cancels before the upstream answers is named, not filed as other; the row stays a failure.
+func TestUpstreamFailedNamesAWorkerThatHungUp(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://example.com/", nil)
+	if got := upstreamFailed(req, context.Canceled); got != "upstream_error/other" {
+		t.Fatalf("live worker: %q", got)
+	}
+	cancel()
+	if got := upstreamFailed(req, context.Canceled); got != "upstream_error/client_gone" || !slices.Contains(auditchain.Causes, "client_gone") {
+		t.Fatalf("cancelled worker: %q", got)
+	}
+	expired, stop := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer stop()
+	late, _ := http.NewRequestWithContext(expired, http.MethodPost, "https://example.com/", nil)
+	if got := upstreamFailed(late, context.DeadlineExceeded); got != "upstream_error/other" {
+		t.Fatalf("deadline: %q", got)
+	}
+	if got := upstreamFailed(nil, &net.DNSError{Err: "no such host", Name: "example.com"}); got != "upstream_error/dns" {
+		t.Fatalf("no request: %q", got)
 	}
 }
 

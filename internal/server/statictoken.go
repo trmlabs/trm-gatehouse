@@ -8,10 +8,11 @@ import (
 	"net"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
-// The static-token listener carries HTTP CONNECT only and tags connections so the HTTP proxy admits them only as a static agent token; no listener admits both this and proxy-attested identities.
+// The static-token listener carries HTTP CONNECT only and tags connections so the HTTP proxy
+// admits them only as a static agent token; no listener admits both kinds.
 
 // EnableStaticToken opens the listener on 127.0.0.1 behind a same-Pod TLS front that sends a PROXY header. It needs the credential proxy.
 func (s *Server) EnableStaticToken(addr string) error {

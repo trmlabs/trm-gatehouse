@@ -81,10 +81,13 @@ export AV_TEST_PG_SECOND_DB=appdb2 AV_TEST_VAULT_SECOND_ROLE=readonly2 AV_TEST_V
 export AV_TEST_PG_UPSTREAM="[::1]:$pg_port" AV_TEST_PG_DENIED_UPSTREAM="127.0.0.1:$pg_port" AV_TEST_PG_DB=appdb
 export AV_TEST_PG_ADMIN="postgres://review_admin:$admin_pw@127.0.0.1:$pg_port/appdb?sslmode=disable"
 export AV_TEST_STORE_PG_URL="postgres://review_admin:$admin_pw@127.0.0.1:$pg_port/brokerstore?sslmode=disable"
-# Packages run serially; an optional first argument narrows the test names.
-go test -p 1 -tags 'realpg realvault loadpg' ./internal/pgproxy ./internal/hashicorp ./internal/server ./internal/store ./internal/workloadidentity -run "${1:-RealPostgres|RealVault|TestLoadPG_}" -count=1 -v -timeout 5m
+# Packages run serially; an optional first argument narrows the test names, and AV_VERIFY_PACKAGES the packages.
+read -r -a packages <<< "${AV_VERIFY_PACKAGES:-./internal/pgproxy ./internal/hashicorp ./internal/server ./internal/store ./internal/workloadidentity}"
+go test -p 1 -tags 'realpg realvault loadpg' "${packages[@]}" -run "${1:-RealPostgres|RealVault|TestLoadPG_}" -count=1 -v -timeout 5m
 if [[ ${AV_VERIFY_COMBINED:-false} == true ]]; then
   go test -tags realcombined ./internal/mitm -run '^TestRealCombined(WorkloadProofVaultAndPostgres|ParentExpiryRecovery)$' -count=1 -v -timeout 2m
 fi
 
-go test -tags realvault ./internal/mitm -run '^TestRealVault_BrokerParentExpiry$' -count=1 -v -timeout 2m
+if [[ ${AV_VERIFY_MITM_TAIL:-true} == true ]]; then
+  go test -tags realvault ./internal/mitm -run '^TestRealVault_BrokerParentExpiry$' -count=1 -v -timeout 2m
+fi

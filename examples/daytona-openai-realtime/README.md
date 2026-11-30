@@ -14,12 +14,16 @@ Minimal end-to-end example:
 
 ## Run
 
+Export the two keys in your shell, for example from your password manager, instead of writing them to a file:
+
 ```bash
-cp .env.example .env
-# fill DAYTONA_API_KEY and OPENAI_API_KEY
+export DAYTONA_API_KEY=...
+export OPENAI_API_KEY=...
 npm install
 npm start
 ```
+
+Keep real keys out of `.env`. Use it only for the optional `GATEHOUSE_REPO` and `GATEHOUSE_REF` settings below; values already in your shell take precedence over it.
 
 Expected output:
 

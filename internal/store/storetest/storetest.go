@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 var template = sync.OnceValues(func() ([]byte, error) {

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auth"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/auth"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // handleUserInviteDetails returns instance-level invite details as JSON (token-based, no auth).

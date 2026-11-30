@@ -5,8 +5,8 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/broker"
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 // serviceFromTemplate mirrors the add-service form's preset so a bad template fails here.

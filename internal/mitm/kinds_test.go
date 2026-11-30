@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/ratelimit"
-	"github.com/Infisical/agent-vault/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/ratelimit"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
 type kindAttestor struct{ kind string }

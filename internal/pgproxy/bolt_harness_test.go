@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/bolt"
+	"github.com/trmlabs/trm-gatehouse/internal/bolt"
 )
 
 // --- a minimal Bolt client, as a driver speaks it ---

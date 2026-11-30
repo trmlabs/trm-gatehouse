@@ -15,7 +15,7 @@ import (
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 
-	"github.com/Infisical/agent-vault/internal/auditchain/cloudlog"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain/cloudlog"
 )
 
 // auditCloudLogFlush bounds the last delivery at shutdown.

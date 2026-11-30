@@ -22,7 +22,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
 )
 
 // Signer signs a request for exactly names; Vault's PKI engine in production.

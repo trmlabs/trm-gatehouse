@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/workloadidentity"
+	"github.com/trmlabs/trm-gatehouse/internal/workloadidentity"
 )
 
 type relayAudit struct {

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 // Refusal reason codes reach only the audit row and log, never the caller.

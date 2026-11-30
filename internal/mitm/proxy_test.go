@@ -22,9 +22,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/ca"
-	"github.com/Infisical/agent-vault/internal/ratelimit"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/ca"
+	"github.com/trmlabs/trm-gatehouse/internal/ratelimit"
 )
 
 // fakeSessionResolver delegates to a per-test closure. Tests supply

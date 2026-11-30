@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 // drainFixture's /slow handler waits for release, so a test can hold a request in flight across Shutdown.

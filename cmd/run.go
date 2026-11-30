@@ -18,13 +18,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
-	"github.com/Infisical/agent-vault/internal/isolation"
-	"github.com/Infisical/agent-vault/internal/session"
-	"github.com/Infisical/agent-vault/internal/store"
-	"github.com/Infisical/agent-vault/internal/telemetry"
 	"github.com/charmbracelet/huh"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/isolation"
+	"github.com/trmlabs/trm-gatehouse/internal/session"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/telemetry"
 )
 
 //go:embed skill_cli.md

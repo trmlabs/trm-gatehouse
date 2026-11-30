@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/workloadidentity"
+	"github.com/trmlabs/trm-gatehouse/internal/workloadidentity"
 )
 
 // FixedConfig is operator-owned; no field may come from requests.

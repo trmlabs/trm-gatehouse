@@ -3,7 +3,7 @@ package workloadidentity
 import (
 	"slices"
 
-	"github.com/Infisical/agent-vault/internal/imagerule"
+	"github.com/trmlabs/trm-gatehouse/internal/imagerule"
 )
 
 const (

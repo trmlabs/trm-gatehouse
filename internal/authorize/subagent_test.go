@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/authorize/authorizetest"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize/authorizetest"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
 // subagentCatalog has explorer (auto-1, may register explorerSubagents; negative omits it) and auditor (auto-2, registers none).

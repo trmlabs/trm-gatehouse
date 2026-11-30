@@ -12,10 +12,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/envcompat"
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 var auditCmd = &cobra.Command{

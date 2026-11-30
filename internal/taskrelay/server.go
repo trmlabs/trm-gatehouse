@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/workloadidentity"
+	"github.com/trmlabs/trm-gatehouse/internal/workloadidentity"
 )
 
 // handshakeTimeout is the default bound on a connection's setup: several times a TLS handshake plus admission, yet it frees a slot held by a stalled client.

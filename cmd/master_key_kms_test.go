@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auth"
-	"github.com/Infisical/agent-vault/internal/crypto"
-	"github.com/Infisical/agent-vault/internal/keywrap"
-	"github.com/Infisical/agent-vault/internal/store"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/auth"
+	"github.com/trmlabs/trm-gatehouse/internal/crypto"
+	"github.com/trmlabs/trm-gatehouse/internal/keywrap"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 const testKMSKey = "gcpkms://projects/p/locations/l/keyRings/r/cryptoKeys/k"

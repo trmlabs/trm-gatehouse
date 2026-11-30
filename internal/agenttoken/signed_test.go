@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/authorize"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 const signedIssuer = "https://issuer.example"

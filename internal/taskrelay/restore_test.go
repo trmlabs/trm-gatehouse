@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/proxyactivity"
-	"github.com/Infisical/agent-vault/internal/store"
-	"github.com/Infisical/agent-vault/internal/store/storetest"
+	"github.com/trmlabs/trm-gatehouse/internal/proxyactivity"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/store/storetest"
 )
 
 type anyProxy struct{}

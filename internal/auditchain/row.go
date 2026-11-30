@@ -31,7 +31,7 @@ const (
 )
 
 // Causes are the fixed codes an upstream_error row's cause may carry.
-var Causes = []string{"dial_timeout", "tls_handshake", "conn_refused", "conn_reset", "dns", "tls_certificate", "response_timeout", "other"}
+var Causes = []string{"dial_timeout", "tls_handshake", "conn_refused", "conn_reset", "dns", "tls_certificate", "response_timeout", "client_gone", "other"}
 
 // Row is one audit record. It carries identifiers and fixed outcome codes only: never a credential, token or query text.
 // UpstreamMessage is the one free-text field and can echo agent-supplied text.

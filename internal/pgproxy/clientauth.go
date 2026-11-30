@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/decoy"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/decoy"
 
 	"github.com/jackc/pgx/v5/pgproto3"
 )

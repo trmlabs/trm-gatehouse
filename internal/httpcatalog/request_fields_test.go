@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
 )
 
 const slackEntry = `{"name":"slack","host":"slack.com","pathPrefixes":["/api/chat.postMessage","/api/chat.update"],"methods":["POST"],
@@ -88,6 +88,7 @@ func TestRequestFieldsSlackMethodsOnly(t *testing.T) {
 
 func TestSlackOperationNamesTheMethod(t *testing.T) {
 	want := map[string]string{
+		"/api/auth.test":             "slack.auth_test",
 		"/api/chat.postMessage":      "slack.chat_post_message",
 		"/api/chat.update":           "slack.chat_update",
 		"/api/reactions.add":         "slack.reactions_add",
@@ -223,6 +224,60 @@ func TestRequestFieldsSlackMethodParameters(t *testing.T) {
 			types = nil
 		}
 		err := e.CheckRequestFields(tc.path, tc.query, types, []byte(tc.body))
+		if (err == nil) != tc.ok || (err != nil && !errors.Is(err, ErrRequestField)) {
+			t.Errorf("%s %q %q: err=%v, want ok=%v", tc.path, tc.query, tc.body, err, tc.ok)
+		}
+	}
+}
+
+func TestRequestFieldsSlackAuthTestIsTheOneChannelFreeMethod(t *testing.T) {
+	for path, params := range slackMethods {
+		if (len(params) == 0) != (path == "/api/auth.test") || (len(params) > 0 && params[0] != "channel") {
+			t.Errorf("%s: only auth.test may skip the channel rule, and every other method lists channel first: %v", path, params)
+		}
+	}
+	withAuth := strings.NewReplacer(`"/api/chat.postMessage","/api/chat.update"`, `"/api/auth.test","/api/chat.postMessage"`,
+		`"methods":["POST"]`, `"methods":["GET","POST"]`).Replace(slackEntry)
+	c, err := Parse([]byte(`{"entries":[` + withAuth + `]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, verb := range []string{"GET", "POST"} {
+		if _, err := c.Match("slack.com", 443, verb, "/api/auth.test", "pool-a"); err != nil {
+			t.Errorf("%s auth.test: %v", verb, err)
+		}
+	}
+	for _, path := range []string{"/api/conversations.join", "/api/users.info", "/api/team.info", "/api/auth.revoke", "/api/auth.testX"} {
+		if _, err := c.Match("slack.com", 443, "POST", path, "pool-a"); !errors.Is(err, ErrUnlisted) {
+			t.Errorf("%s: err=%v, want unlisted", path, err)
+		}
+	}
+	for name, doc := range map[string]string{
+		"a join":                           strings.Replace(withAuth, `"/api/auth.test"`, `"/api/conversations.join"`, 1),
+		"another channel-free method":      strings.Replace(withAuth, `"/api/auth.test"`, `"/api/users.info"`, 1),
+		"auth.test without a channel rule": strings.Replace(withAuth, `,"requestFields":[{"name":"channel","values":["C0123456789","C0987654321"]}]`, ``, 1),
+	} {
+		if _, err := Parse([]byte(`{"entries":[` + doc + `]}`)); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	e := c.Entries()[0]
+	form, json := []string{"application/x-www-form-urlencoded"}, []string{"application/json; charset=utf-8"}
+	for _, tc := range []struct {
+		path, query, body string
+		types             []string
+		ok                bool
+	}{
+		{"/api/auth.test", "", "", form, true},
+		{"/api/auth.test", "", "", nil, true},
+		{"/api/auth.test", "", "{}", json, true},
+		{"/api/auth.test", "", "channel=C0123456789", form, false},
+		{"/api/auth.test", "token=xoxb-other", "", nil, false},
+		{"/api/auth.test", "", `{"team_id":"T0123456789"}`, json, false},
+		{"/api/auth.test/x", "", "", nil, false},
+		{"/api/chat.postMessage", "", "text=x", form, false},
+	} {
+		err := e.CheckRequestFields(tc.path, tc.query, tc.types, []byte(tc.body))
 		if (err == nil) != tc.ok || (err != nil && !errors.Is(err, ErrRequestField)) {
 			t.Errorf("%s %q %q: err=%v, want ok=%v", tc.path, tc.query, tc.body, err, tc.ok)
 		}

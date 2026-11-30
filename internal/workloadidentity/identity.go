@@ -22,8 +22,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // Binding maps one account to broker authorization records; PodUID optionally restricts admission to one pod. A pool binding may omit AgentID and VaultID (see ProvisionPools).
@@ -47,6 +47,8 @@ type Binding struct {
 	TrustDomain string `json:"trustDomain,omitempty"`
 	// Service admits any live Pod of this account in the namespace, with no controller or lifetime rule, and gives it Pool; ImageDigests are required unless AllowUnpinnedImages is set. A service session ends with its token or Config.MaxServiceSessionSeconds, and the Pod re-attests with a fresh token. Pods of a long-lived service roll over by Deployment, so deployments must restrict who may create Pods under the account (admission policy, not shipped here).
 	Service bool `json:"service,omitempty"`
+	// ArgoApplication replaces ServiceAccountUID on a service binding in the broker's own cluster: the account is admitted by name while it is live with that UID and carries this Argo CD Application's tracking annotation. The deployment must let only Argo CD write the account (admission policy, not shipped here).
+	ArgoApplication string `json:"argoApplication,omitempty"`
 	// AllowUnpinnedImages is the explicit opt-in for a service binding with no ImageDigests; any Pod of the account is then admitted whatever image it runs.
 	AllowUnpinnedImages bool `json:"allowUnpinnedImages,omitempty"`
 	// Proxy makes this a shared proxy's binding; see ProxyBinding.
@@ -228,7 +230,15 @@ func newResolver(c Config, s Store, observer bool) (*Resolver, error) {
 	proxyNamespaces := map[string]bool{}
 	catalogBindings := map[string]bool{}
 	for _, b := range c.Bindings {
-		if !pathSegment(b.Namespace) || !pathSegment(b.ServiceAccount) || b.ServiceAccountUID == "" || (!observer && (b.AgentID == "" || b.VaultID == "")) {
+		if b.ArgoApplication != "" {
+			if !b.Service || b.TrustDomain != "" || b.ServiceAccountUID != "" {
+				return nil, errors.New("argoApplication applies to a service binding of the broker's own cluster, which then sets no account UID")
+			}
+			if !pathSegment(b.ArgoApplication) {
+				return nil, errors.New("argoApplication is the bare name of an Application in Argo CD's own namespace")
+			}
+		}
+		if !pathSegment(b.Namespace) || !pathSegment(b.ServiceAccount) || (b.ServiceAccountUID == "" && b.ArgoApplication == "") || (!observer && (b.AgentID == "" || b.VaultID == "")) {
 			return nil, errors.New("workload identity binding requires namespace, account, account UID, agent and vault")
 		}
 		if observer && (b.AgentID != "" || b.VaultID != "") {
@@ -576,10 +586,11 @@ func exactly(values []string, value string) bool { return len(values) == 1 && va
 
 // Refusals for a check the broker could not complete; each is ErrInvalidSession to callers, so no caller admits on one.
 var (
-	errStoreUnavailable       = brokercore.Unavailable("store_unavailable")
-	errTokenReviewUnavailable = brokercore.Unavailable("token_review_unavailable")
-	errPodLookupUnavailable   = brokercore.Unavailable("pod_lookup_unavailable")
-	errCheckTimeout           = brokercore.Unavailable("check_timeout")
+	errStoreUnavailable         = brokercore.Unavailable("store_unavailable")
+	errTokenReviewUnavailable   = brokercore.Unavailable("token_review_unavailable")
+	errPodLookupUnavailable     = brokercore.Unavailable("pod_lookup_unavailable")
+	errAccountLookupUnavailable = brokercore.Unavailable("account_lookup_unavailable")
+	errCheckTimeout             = brokercore.Unavailable("check_timeout")
 )
 
 // ended is ctx.Err plus a deadline check: Err stays nil until a timer or parent cancel propagates, which can be after the deadline.

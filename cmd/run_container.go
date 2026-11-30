@@ -17,7 +17,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"github.com/Infisical/agent-vault/internal/isolation"
+	"github.com/trmlabs/trm-gatehouse/internal/isolation"
 )
 
 // containerOnlyFlags are no-ops in host mode. Reject silently rather

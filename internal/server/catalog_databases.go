@@ -8,13 +8,14 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Infisical/agent-vault/internal/authorize"
-	"github.com/Infisical/agent-vault/internal/entitlement"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/pgproxy"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize"
+	"github.com/trmlabs/trm-gatehouse/internal/entitlement"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/pgproxy"
 )
 
-// catalogDatabaseResolver re-resolves from the live catalog on every connection and recheck, re-verifying the session token and membership for the session's life.
+// catalogDatabaseResolver re-resolves from the live catalog on every connection and recheck,
+// re-verifying the session token and membership for the session's life.
 type catalogDatabaseResolver struct {
 	catalog      interface{ Current() httpcatalog.Catalog }
 	runner       authorize.Verifier

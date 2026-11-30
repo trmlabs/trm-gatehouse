@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
 )
 
 // graphqlScanLimit bounds how much of one answer is parsed; a larger answer is relayed whole and unscanned.

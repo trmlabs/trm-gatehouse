@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/pgproxy"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/pgproxy"
 )
 
 const databaseCatalog = `{"pools":[{"name":"cursor","namespace":"agents","serviceAccount":"example-worker"},{"name":"ci","namespace":"ci","serviceAccount":"runner"}],

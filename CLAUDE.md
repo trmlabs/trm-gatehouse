@@ -43,7 +43,7 @@ make docker       # Multi-stage Docker image; data persisted at /data/.agent-vau
 - **User-facing operator docs** — [README.md](README.md).
 - **Environment variables** — [.env.example](.env.example) is the canonical list.
 - **Public docs site** — Mintlify source lives under [docs/](docs/). Flag reference: [docs/reference/cli.mdx](docs/reference/cli.mdx). Env var reference: [docs/self-hosting/environment-variables.mdx](docs/self-hosting/environment-variables.mdx).
-- **Go module**: `github.com/Infisical/agent-vault`. CLI framework: [spf13/cobra](https://github.com/spf13/cobra).
+- **Go module**: `github.com/trmlabs/trm-gatehouse`. CLI framework: [spf13/cobra](https://github.com/spf13/cobra).
 
 ## Conventions
 

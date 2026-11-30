@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain/cloudlog"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain/cloudlog"
 )
 
 func TestAuditOutputIsStdoutAloneUnlessCloudLoggingIsOn(t *testing.T) {

@@ -57,10 +57,9 @@ required — there is no project-file or interactive-picker fallback.`,
 		var result struct {
 			Keys        []string `json:"keys"`
 			Credentials []struct {
-				Key         string `json:"key"`
-				Type        string `json:"type"`
-				Value       string `json:"value"`
-				Unavailable bool   `json:"unavailable"`
+				Key   string `json:"key"`
+				Type  string `json:"type"`
+				Value string `json:"value"`
 			} `json:"credentials"`
 		}
 		if err := json.Unmarshal(respBody, &result); err != nil {
@@ -73,7 +72,7 @@ required — there is no project-file or interactive-picker fallback.`,
 		}
 
 		t := newTable(cmd.OutOrStdout())
-		// Type (static/oauth/dynamic) is only present with the credentials list,
+		// Type (static/oauth) is only present with the credentials list,
 		// which the server returns to members+; key-only listings omit it.
 		switch {
 		case len(result.Credentials) == 0:
@@ -84,11 +83,7 @@ required — there is no project-file or interactive-picker fallback.`,
 		case reveal:
 			t.AppendHeader(table.Row{"KEY", "TYPE", "VALUE"})
 			for _, cred := range result.Credentials {
-				val := cred.Value
-				if cred.Unavailable {
-					val = "(unavailable: check lease permissions)"
-				}
-				t.AppendRow(table.Row{cred.Key, credTypeLabel(cred.Type), val})
+				t.AppendRow(table.Row{cred.Key, credTypeLabel(cred.Type), cred.Value})
 			}
 		default:
 			t.AppendHeader(table.Row{"KEY", "TYPE"})

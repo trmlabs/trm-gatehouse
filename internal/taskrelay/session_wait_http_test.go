@@ -11,10 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/bolt"
+	"github.com/trmlabs/trm-gatehouse/internal/bolt"
 )
 
 const fileSession = "h.p.claude-run"
+
+// lateClaim is how long after the CONNECT the token appears; the wait is the 4s maximum so a slow runner still has seconds to spare.
+const lateClaim = 300 * time.Millisecond
 
 // connectThroughSelfRelay sends one CONNECT through a self-mode HTTP relay and returns the session header the broker saw and how long the answer took.
 func connectThroughSelfRelay(t *testing.T, session func(*UpstreamConfig), waitSeconds int, afterConnect func()) (header string, took time.Duration) {
@@ -69,13 +72,13 @@ func claudeSessionFile(t *testing.T) func(*UpstreamConfig) {
 	return func(up *UpstreamConfig) { up.SessionFile = path }
 }
 
-// A CONNECT that beats a Claude runner's session file by one second waits for it and carries the token.
+// A CONNECT that beats a Claude runner's session file waits for it and carries the token.
 func TestConnectWaitsForTheClaudeSessionFile(t *testing.T) {
 	session := claudeSessionFile(t)
 	var up UpstreamConfig
 	session(&up)
-	header, _ := connectThroughSelfRelay(t, session, 0, func() {
-		time.Sleep(time.Second)
+	header, _ := connectThroughSelfRelay(t, session, 4, func() {
+		time.Sleep(lateClaim)
 		if e := os.WriteFile(up.SessionFile, []byte(fileSession+"\n"), 0o600); e != nil {
 			t.Error(e)
 		}
@@ -96,13 +99,13 @@ func TestConnectSendsNoTokenWhenTheClaudeSessionFileNeverAppears(t *testing.T) {
 	}
 }
 
-// A CONNECT that beats a Cursor claim by one second waits for it and carries the token.
+// A CONNECT that beats a Cursor claim waits for it and carries the token.
 func TestConnectWaitsForTheCursorClaim(t *testing.T) {
 	dir := socketDir(t)
 	late := &identitySocket{}
 	late.status.Store(200)
-	header, _ := connectThroughSelfRelay(t, func(up *UpstreamConfig) { up.SessionSocketDir, up.SessionAudience = dir, "gatehouse-broker" }, 0, func() {
-		time.Sleep(time.Second)
+	header, _ := connectThroughSelfRelay(t, func(up *UpstreamConfig) { up.SessionSocketDir, up.SessionAudience = dir, "gatehouse-broker" }, 4, func() {
+		time.Sleep(lateClaim)
 		serveIdentitySocket(t, dir, "bc-7", late, func() int64 { return time.Now().Add(5 * time.Minute).Unix() })
 	})
 	if header != "h.p.bc-71" {

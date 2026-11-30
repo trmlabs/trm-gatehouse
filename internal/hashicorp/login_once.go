@@ -7,7 +7,7 @@ import (
 
 	vaultapi "github.com/hashicorp/vault/api"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
 )
 
 // LoginOnce logs in once from the projected token named by VAULT_JWT_MOUNT, VAULT_JWT_ROLE and VAULT_JWT_TOKEN_FILE; done revokes the login.

@@ -7,9 +7,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/broker"
-	"github.com/Infisical/agent-vault/internal/crypto"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/crypto"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // fakeCredStore satisfies CredentialStore for tests.
@@ -717,79 +717,5 @@ func TestInject_CredentialKeysIncludesSubstitution(t *testing.T) {
 	}
 	if res == nil || len(res.CredentialKeys) != 2 {
 		t.Fatalf("expected CredentialKeys to include both auth and substitution keys, got %+v", res)
-	}
-}
-
-// fakeDynamicResolver satisfies DynamicCredentialResolver.
-type fakeDynamicResolver struct {
-	val   string
-	ok    bool
-	err   error
-	calls int
-}
-
-func (f *fakeDynamicResolver) Resolve(_ context.Context, _, _ string) (string, bool, error) {
-	f.calls++
-	return f.val, f.ok, f.err
-}
-
-func TestInject_DynamicFallback_Resolves(t *testing.T) {
-	key32 := make32(0x22)
-	f := newFakeCredStore()
-	f.setServices(t, "v1", []broker.Service{{
-		Host: "db.example.com",
-		Auth: broker.Auth{Type: "bearer", Token: "DB_POSTGRES_PASSWORD"},
-	}})
-	// No static credential set → GetCredential misses, falls through to dynamic.
-	dyn := &fakeDynamicResolver{val: "leased-pw", ok: true}
-
-	p := NewStoreCredentialProvider(f, key32)
-	p.Dynamic = dyn
-
-	res, err := p.Inject(context.Background(), "v1", "db.example.com", 0, "/")
-	if err != nil {
-		t.Fatalf("unexpected err: %v", err)
-	}
-	if res.Headers["Authorization"] != "Bearer leased-pw" {
-		t.Fatalf("got Authorization=%q", res.Headers["Authorization"])
-	}
-	if dyn.calls != 1 {
-		t.Fatalf("expected dynamic resolver called once, got %d", dyn.calls)
-	}
-}
-
-func TestInject_DynamicFallback_NotDynamic_StillMissing(t *testing.T) {
-	key32 := make32(0x22)
-	f := newFakeCredStore()
-	f.setServices(t, "v1", []broker.Service{{
-		Host: "db.example.com",
-		Auth: broker.Auth{Type: "bearer", Token: "DB_POSTGRES_PASSWORD"},
-	}})
-	dyn := &fakeDynamicResolver{ok: false} // not a dynamic credential
-
-	p := NewStoreCredentialProvider(f, key32)
-	p.Dynamic = dyn
-
-	_, err := p.Inject(context.Background(), "v1", "db.example.com", 0, "/")
-	if !errors.Is(err, ErrCredentialMissing) {
-		t.Fatalf("expected ErrCredentialMissing, got %v", err)
-	}
-}
-
-func TestInject_DynamicFallback_ErrorPropagates(t *testing.T) {
-	key32 := make32(0x22)
-	f := newFakeCredStore()
-	f.setServices(t, "v1", []broker.Service{{
-		Host: "db.example.com",
-		Auth: broker.Auth{Type: "bearer", Token: "DB_POSTGRES_PASSWORD"},
-	}})
-	dyn := &fakeDynamicResolver{err: errors.New("infisical down")}
-
-	p := NewStoreCredentialProvider(f, key32)
-	p.Dynamic = dyn
-
-	_, err := p.Inject(context.Background(), "v1", "db.example.com", 0, "/")
-	if err == nil {
-		t.Fatalf("expected error to propagate")
 	}
 }

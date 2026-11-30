@@ -12,6 +12,8 @@ import (
 	"errors"
 	"math/big"
 	"net/http"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -53,6 +55,8 @@ type Session struct {
 	Unnamed string
 	// Unseen names a claim whose value this broker has not seen before (UnseenSource), or ""; it never changes Kind.
 	Unseen string
+	// Unrecognized names, sorted, the Claude claims this verifier does not read (act.<name> inside act); values are never kept.
+	Unrecognized []string
 }
 
 // Why a verified token names no person: fixed codes, safe to log, that tell a platform's change apart from a setup gap.
@@ -115,6 +119,42 @@ type claims struct {
 	} `json:"act"`
 }
 
+// knownClaims and knownActClaims are every Claude claim the verifier reads or deliberately ignores.
+var (
+	knownClaims    = []string{"iss", "sub", "aud", "exp", "nbf", "iat", "jti", "ccr:role", "ccr:session_id", "ccr:account_id", "account_email", "act"}
+	knownActClaims = []string{"sub", "email", "attested_by"}
+	claimName      = regexp.MustCompile(`^[A-Za-z0-9:_.-]{1,64}$`)
+)
+
+// unrecognized lists the claim names outside the known sets; a name unsafe to log reads as "other".
+func unrecognized(payload []byte) []string {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(payload, &top) != nil {
+		return nil
+	}
+	var act map[string]json.RawMessage
+	_ = json.Unmarshal(top["act"], &act)
+	var out []string
+	add := func(prefix, name string, known []string) {
+		if slices.Contains(known, name) {
+			return
+		}
+		if !claimName.MatchString(name) {
+			out = append(out, "other")
+			return
+		}
+		out = append(out, prefix+name)
+	}
+	for name := range top {
+		add("", name, knownClaims)
+	}
+	for name := range act {
+		add("act.", name, knownActClaims)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // Verify checks signature, issuer, role, lifetime and audience shape; entitlement is a live per-request lookup elsewhere.
 func (v *Verifier) Verify(ctx context.Context, token string) (Session, error) {
 	if len(token) == 0 || len(token) > 16384 || strings.ContainsAny(token, " \t\r\n") {
@@ -166,7 +206,8 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Session, error) {
 		return Session{}, ErrInvalid
 	}
 	sum := sha256.Sum256([]byte(raw))
-	session := Session{Kind: KindNone, Pools: pools, Run: c.Session, TokenID: c.TokenID, Account: c.Account, Expires: expires, TokenSHA256: hex.EncodeToString(sum[:])}
+	session := Session{Kind: KindNone, Pools: pools, Run: c.Session, TokenID: c.TokenID, Account: c.Account, Expires: expires, TokenSHA256: hex.EncodeToString(sum[:]),
+		Unrecognized: unrecognized(payload)}
 	if strings.HasPrefix(c.Act.Sub, "agent:") || strings.HasPrefix(c.Act.Sub, "user:") {
 		session.Owner = c.Act.Sub
 	}

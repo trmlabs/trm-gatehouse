@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/imagerule"
+	"github.com/trmlabs/trm-gatehouse/internal/imagerule"
 )
 
 // Tests use plain role names; tests of the environment rule set Environment or clear this themselves.

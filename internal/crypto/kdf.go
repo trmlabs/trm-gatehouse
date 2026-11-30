@@ -9,7 +9,7 @@ import (
 
 	"golang.org/x/crypto/argon2" // goes once the upgrade default is on everywhere and Argon2 records are gone
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
 )
 
 // KDF algorithm names as stored next to the params.

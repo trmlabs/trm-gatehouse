@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/server"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/server"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 func shortStartupRetry(t *testing.T, window time.Duration) {

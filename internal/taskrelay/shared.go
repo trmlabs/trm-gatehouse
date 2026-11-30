@@ -17,8 +17,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/imagerule"
-	"github.com/Infisical/agent-vault/internal/workloadidentity"
+	"github.com/trmlabs/trm-gatehouse/internal/imagerule"
+	"github.com/trmlabs/trm-gatehouse/internal/workloadidentity"
 )
 
 // SharedConfig runs one shared proxy for many agent Pods: it matches each connection's source address to one live Pod in its own cluster, checks it, and presents its own projected token with an attestation of the Pod.

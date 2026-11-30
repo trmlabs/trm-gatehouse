@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
 )
 
 type shutdownVault struct {

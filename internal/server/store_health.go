@@ -5,7 +5,8 @@ import (
 	"time"
 )
 
-// The readiness gate reads a background reachability check, not a per-probe ping, which would queue behind store traffic under load and pull a healthy replica out of the Service.
+// The readiness gate reads a background reachability check, not a per-probe ping, which would
+// queue behind store traffic and pull a healthy replica out of the Service.
 const (
 	storePingEvery   = 2 * time.Second
 	storePingTimeout = 2 * time.Second

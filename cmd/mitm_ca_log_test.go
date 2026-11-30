@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/ca"
-	"github.com/Infisical/agent-vault/internal/crypto"
+	"github.com/trmlabs/trm-gatehouse/internal/ca"
+	"github.com/trmlabs/trm-gatehouse/internal/crypto"
 )
 
 type memoryCAStore struct{ state *ca.CAStateRecord }

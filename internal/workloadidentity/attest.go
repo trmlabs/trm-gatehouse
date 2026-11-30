@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 var _ brokercore.Attestor = (*Resolver)(nil)
@@ -407,13 +407,37 @@ func (r *Resolver) attest(ctx context.Context, token string, peer netip.Addr, re
 	return scope, nil
 }
 
+// checkArgoAccount admits a token only for the live account of that UID that Argo CD tracks under the binding's Application, so a deleted account's token fails at once.
+func (r *Resolver) checkArgoAccount(ctx context.Context, b *Binding, uid string) error {
+	var account struct {
+		Metadata struct {
+			UID         string            `json:"uid"`
+			Annotations map[string]string `json:"annotations"`
+		} `json:"metadata"`
+	}
+	if err := r.api(ctx, http.MethodGet, "/api/v1/namespaces/"+url.PathEscape(b.Namespace)+"/serviceaccounts/"+url.PathEscape(b.ServiceAccount), nil, &account); err != nil {
+		if kubeUnavailable(err) {
+			return errAccountLookupUnavailable
+		}
+		return brokercore.Denied("account_unreadable")
+	}
+	// Argo CD's tracking id is application:group/kind:namespace/name, with an empty group for a core kind.
+	if uid == "" || account.Metadata.UID != uid {
+		return brokercore.Denied("account_uid_mismatch")
+	}
+	if account.Metadata.Annotations["argocd.argoproj.io/tracking-id"] != b.ArgoApplication+":/ServiceAccount:"+b.Namespace+"/"+b.ServiceAccount {
+		return brokercore.Denied("account_not_argo_managed")
+	}
+	return nil
+}
+
 // attestVerified is attest after the token verifies; it fills known as the binding and the live Pod are read.
 func (r *Resolver) attestVerified(ctx context.Context, c claims, d *domain, token string, peer netip.Addr, renewal bool, known *brokercore.DenialContext) (*brokercore.ProxyScope, error) {
 	k := c.Kubernetes
 	var binding *Binding
 	for i := range r.config.Bindings {
 		b := &r.config.Bindings[i]
-		if b.TrustDomain == d.name && b.Namespace == k.Namespace && b.ServiceAccount == k.ServiceAccount.Name && b.ServiceAccountUID == k.ServiceAccount.UID {
+		if b.TrustDomain == d.name && b.Namespace == k.Namespace && b.ServiceAccount == k.ServiceAccount.Name && (b.ServiceAccountUID == k.ServiceAccount.UID || b.ArgoApplication != "") {
 			binding = b
 			break
 		}
@@ -422,6 +446,11 @@ func (r *Resolver) attestVerified(ctx context.Context, c claims, d *domain, toke
 		return nil, brokercore.Denied("no_binding")
 	}
 	known.Pool = binding.Pool
+	if binding.ArgoApplication != "" {
+		if err := r.checkArgoAccount(ctx, binding, k.ServiceAccount.UID); err != nil {
+			return nil, err
+		}
+	}
 	attestation := brokercore.AttestationFrom(ctx)
 	if binding.Proxy != nil {
 		// The token is the proxy's own, so its Pod is not the caller's.

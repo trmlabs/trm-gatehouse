@@ -6,7 +6,7 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 // authorizationLoop bounds the lifetime of an already-open session after token revocation/expiry, grant

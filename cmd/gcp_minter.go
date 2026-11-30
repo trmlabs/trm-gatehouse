@@ -13,9 +13,9 @@ import (
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/mitm"
-	"github.com/Infisical/agent-vault/internal/netguard"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/mitm"
+	"github.com/trmlabs/trm-gatehouse/internal/netguard"
 )
 
 const googleScope = "https://www.googleapis.com/auth/cloud-platform"

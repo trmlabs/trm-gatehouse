@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Infisical/agent-vault/internal/store"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 var resetCmd = &cobra.Command{

@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/authorize"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
 // Refusal reasons of the config-driven verifier, beside the oidc_* codes the runnerid verifier gives.

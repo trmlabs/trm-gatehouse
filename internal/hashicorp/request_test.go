@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 type requestConfigStore struct {
@@ -76,7 +76,7 @@ func TestRequestResolverFailureNeverReturnsOldValues(t *testing.T) {
 			case "store-missing":
 				s.row = nil
 			case "wrong-kind":
-				s.row.Kind = store.CredentialStoreInfisical
+				s.row.Kind = "other-store"
 			case "fetch-error":
 				f.err = errors.New("error with secret-canary")
 			case "duplicate-fields":

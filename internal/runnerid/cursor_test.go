@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -74,6 +75,21 @@ func TestCursorServiceAccountRunHasNoPerson(t *testing.T) {
 	s, err := v.Verify(context.Background(), signRS256(t, key, "c1", c))
 	if err != nil || s.Kind != KindAgent || s.Subject != "service_account:9" || s.Owner != "service_account:9" {
 		t.Fatalf("session %+v err %v", s, err)
+	}
+}
+
+// An API run a service account started keeps its source and team, and another team's run is refused.
+func TestCursorServiceAccountAPIRunIsBoundToTheTeam(t *testing.T) {
+	v, key, now := cursorSetup(t)
+	c := cursorClaimsFor(now)
+	c["sub"], c["source"] = "service_account:sa-1", "api"
+	s, err := v.Verify(context.Background(), signRS256(t, key, "c1", c))
+	if err != nil || s.Kind != KindAgent || s.Subject != "service_account:sa-1" || s.Source != SourceAPI || s.Automation != "" || s.Team != "7" {
+		t.Fatalf("session %+v err %v", s, err)
+	}
+	c["team_id"] = "8"
+	if _, err := v.Verify(context.Background(), signRS256(t, key, "c1", c)); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("another team's service account: %v", err)
 	}
 }
 

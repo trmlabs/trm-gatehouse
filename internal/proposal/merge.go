@@ -3,7 +3,7 @@ package proposal
 import (
 	"fmt"
 
-	"github.com/Infisical/agent-vault/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
 )
 
 // MergeServices upserts and deletes by Name and panics on an empty Name, which would collapse entries onto one key.

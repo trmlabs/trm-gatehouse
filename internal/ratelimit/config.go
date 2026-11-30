@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
 )
 
 // Profile is a named bundle of tier defaults.

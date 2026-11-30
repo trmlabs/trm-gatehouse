@@ -41,3 +41,13 @@ func (s *SQLStore) PodHasSession(ctx context.Context, pod string) (bool, error) 
 	}
 	return err == nil, err
 }
+
+// RunnerSessionPin reads the live pin under a key without setting one.
+func (s *SQLStore) RunnerSessionPin(ctx context.Context, key string) (string, bool, error) {
+	var pod string
+	err := s.db.QueryRowContext(ctx, s.dialect.Rebind(`SELECT pod FROM runner_session_binding WHERE token = ? AND expires_ms > `+s.dbNowMs()), key).Scan(&pod) // #nosec G202 -- constant clock expression
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return pod, err == nil, err
+}

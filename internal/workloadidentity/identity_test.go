@@ -20,9 +20,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/store"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 type fakeStore struct {

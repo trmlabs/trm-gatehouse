@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/authorize/authorizetest"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize/authorizetest"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
 // captureDrift swaps the drift reporter for one writing to a buffer, on a clock the test moves.

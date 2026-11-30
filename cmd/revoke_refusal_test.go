@@ -3,8 +3,8 @@ package cmd
 import (
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
 )
 
 func TestRevokeRefusalRowsAreValidAuditEvents(t *testing.T) {

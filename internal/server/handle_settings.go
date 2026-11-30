@@ -10,7 +10,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Infisical/agent-vault/internal/ratelimit"
+	"github.com/trmlabs/trm-gatehouse/internal/ratelimit"
 )
 
 // handleEmailTest sends a test email to verify SMTP configuration; owner-only, optional JSON {"to": ...} defaults to the owner.

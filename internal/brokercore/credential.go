@@ -10,10 +10,10 @@ import (
 	"net"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/broker"
-	"github.com/Infisical/agent-vault/internal/crypto"
-	"github.com/Infisical/agent-vault/internal/oauth"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/crypto"
+	"github.com/trmlabs/trm-gatehouse/internal/oauth"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // UnmatchedHostPolicy controls requests whose host matches no broker service; PolicyPassthrough is the default.
@@ -76,11 +76,6 @@ type OAuthStore interface {
 	UpdateCredentialOAuthError(ctx context.Context, vaultID, key string, errMsg string) error
 }
 
-// DynamicCredentialResolver resolves keys not stored statically; ok=false means not dynamic, a non-nil error is a real failure.
-type DynamicCredentialResolver interface {
-	Resolve(ctx context.Context, vaultID, key string) (value string, ok bool, err error)
-}
-
 // RequestSecretResolver reads external values for this request only. handled=true
 // forbids fallback to persisted credentials, including when resolution fails.
 type RequestSecretResolver interface {
@@ -94,8 +89,7 @@ type StoreCredentialProvider struct {
 	Store          CredentialStore
 	OAuthStore     OAuthStore // nil = no OAuth refresh
 	EncKey         []byte
-	Refresher      *oauth.Refresher          // nil = no OAuth refresh
-	Dynamic        DynamicCredentialResolver // nil = no dynamic-secret resolution
+	Refresher      *oauth.Refresher // nil = no OAuth refresh
 }
 
 // NewStoreCredentialProvider constructs a provider. encKey must be 32 bytes.
@@ -199,15 +193,6 @@ func (p *StoreCredentialProvider) Inject(ctx context.Context, vaultID, targetHos
 		}
 		cred, err := p.Store.GetCredential(ctx, vaultID, key)
 		if err != nil || cred == nil {
-			// No static credential: try resolving it as a dynamic-secret field.
-			if p.Dynamic != nil {
-				if val, ok, derr := p.Dynamic.Resolve(ctx, vaultID, key); derr != nil {
-					return "", derr
-				} else if ok {
-					cache[key] = val
-					return val, nil
-				}
-			}
 			return "", fmt.Errorf("credential %q not found", key)
 		}
 

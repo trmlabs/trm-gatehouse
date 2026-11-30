@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/server"
+	"github.com/trmlabs/trm-gatehouse/internal/server"
 )
 
 func TestProxyCertificateSettingsAreAllOrNothing(t *testing.T) {

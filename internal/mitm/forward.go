@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/ratelimit"
-	"github.com/Infisical/agent-vault/internal/requestlog"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/ratelimit"
+	"github.com/trmlabs/trm-gatehouse/internal/requestlog"
 )
 
 type flushingWriter struct {

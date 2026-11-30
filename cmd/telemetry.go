@@ -3,8 +3,8 @@ package cmd
 import (
 	"net/http"
 
-	"github.com/Infisical/agent-vault/internal/telemetry"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/telemetry"
 )
 
 var tel *telemetry.Telemetry

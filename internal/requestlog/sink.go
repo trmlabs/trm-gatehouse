@@ -4,8 +4,8 @@ package requestlog
 import (
 	"context"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // Record is the in-memory shape handed to sinks: brokercore.ProxyEvent plus actor and vault context.

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/server"
-	"github.com/Infisical/agent-vault/internal/store/storetest"
+	"github.com/trmlabs/trm-gatehouse/internal/server"
+	"github.com/trmlabs/trm-gatehouse/internal/store/storetest"
 )
 
 func TestStartupProvisionsPoolBindings(t *testing.T) {

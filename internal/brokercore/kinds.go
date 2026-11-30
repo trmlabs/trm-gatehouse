@@ -11,7 +11,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
 )
 
 // Identity kinds a verified scope carries; each listener admits only the kinds it was opened for.

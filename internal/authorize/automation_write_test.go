@@ -4,11 +4,12 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/authorize/authorizetest"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize/authorizetest"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
-// writeCatalog lists a git, a github-api and a header entry for three Automations: auto-1 names the two GitHub entries in write, auto-2 has an empty write list, auto-3 has no write key.
+// writeCatalog lists a git, a github-api and a header entry for three Automations: auto-1 names
+// both GitHub entries in write, auto-2 has an empty list, auto-3 no write key.
 func writeCatalog(t *testing.T) httpcatalog.Catalog {
 	t.Helper()
 	c, err := httpcatalog.Parse([]byte(`{

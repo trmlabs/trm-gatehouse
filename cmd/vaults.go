@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/session"
-	"github.com/Infisical/agent-vault/internal/store"
 	"github.com/jedib0t/go-pretty/v6/table"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/session"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 var vaultCmd = &cobra.Command{
@@ -40,12 +40,6 @@ var vaultCreateCmd = &cobra.Command{
 		switch credStore {
 		case "", store.CredentialStoreBuiltin:
 			// no extra payload
-		case store.CredentialStoreInfisical:
-			cs, err := infisicalStorePayloadFromFlags(cmd)
-			if err != nil {
-				return err
-			}
-			payload["credential_store"] = cs
 		case store.CredentialStoreHashicorp:
 			mount, _ := cmd.Flags().GetString("hashicorp-mount")
 			secretPath, _ := cmd.Flags().GetString("hashicorp-path")
@@ -71,7 +65,7 @@ var vaultCreateCmd = &cobra.Command{
 				"poll_interval_seconds": pollSecs,
 			}
 		default:
-			return fmt.Errorf("unsupported --credential-store %q (use %s, %s, or %s)", credStore, store.CredentialStoreBuiltin, store.CredentialStoreInfisical, store.CredentialStoreHashicorp)
+			return fmt.Errorf("unsupported --credential-store %q (use %s or %s)", credStore, store.CredentialStoreBuiltin, store.CredentialStoreHashicorp)
 		}
 
 		body, err := json.Marshal(payload)
@@ -103,33 +97,6 @@ var vaultCreateCmd = &cobra.Command{
 var vaultCredentialStoreCmd = &cobra.Command{
 	Use:   "credential-store",
 	Short: "Inspect the credential store backing a vault",
-}
-
-// infisicalStorePayloadFromFlags validates the Infisical flags and returns the credential-store payload.
-func infisicalStorePayloadFromFlags(cmd *cobra.Command) (map[string]interface{}, error) {
-	projectID, _ := cmd.Flags().GetString("infisical-project-id")
-	environment, _ := cmd.Flags().GetString("infisical-environment")
-	secretPath, _ := cmd.Flags().GetString("infisical-path")
-	pollSecs, _ := cmd.Flags().GetInt("poll-interval-seconds")
-
-	if projectID == "" || environment == "" {
-		return nil, fmt.Errorf("--infisical-project-id and --infisical-environment are required for the %s credential store", store.CredentialStoreInfisical)
-	}
-	if pollSecs < 10 {
-		return nil, fmt.Errorf("--poll-interval-seconds must be at least 10")
-	}
-	if secretPath == "" {
-		secretPath = "/"
-	}
-	return map[string]interface{}{
-		"kind": store.CredentialStoreInfisical,
-		"config": map[string]interface{}{
-			"project_id":  projectID,
-			"environment": environment,
-			"secret_path": secretPath,
-		},
-		"poll_interval_seconds": pollSecs,
-	}, nil
 }
 
 var vaultCredentialStoreShowCmd = &cobra.Command{
@@ -194,12 +161,10 @@ var vaultCredentialStoreSetCmd = &cobra.Command{
 	Use:   "set <name>",
 	Short: "Switch the credential store backing a vault",
 	Long: "Switch a vault's credential store after creation.\n\n" +
-		"Switching to infisical OVERWRITES the vault's built-in credentials with the\n" +
-		"secrets fetched from the connected source and starts polling. It requires\n" +
-		"instance-owner role, since the broker's machine identity authorizes the\n" +
-		"upstream fetch. Switching to builtin disconnects the external source\n" +
-		"(polling stops) but KEEPS the last synced secrets in place as editable\n" +
-		"built-in credentials, and is allowed for vault admins too.",
+		"Switching to builtin disconnects the external source (polling stops) but\n" +
+		"KEEPS the last synced secrets in place as editable built-in credentials,\n" +
+		"and is allowed for vault admins. Connect a HashiCorp Vault source with\n" +
+		"vault create --credential-store hashicorp.",
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
@@ -209,26 +174,15 @@ var vaultCredentialStoreSetCmd = &cobra.Command{
 		switch kind {
 		case store.CredentialStoreBuiltin:
 			payload = map[string]interface{}{"kind": store.CredentialStoreBuiltin}
-		case store.CredentialStoreInfisical:
-			cs, err := infisicalStorePayloadFromFlags(cmd)
-			if err != nil {
-				return err
-			}
-			payload = cs
 		case "":
-			return fmt.Errorf("--kind is required (%s or %s)", store.CredentialStoreBuiltin, store.CredentialStoreInfisical)
+			return fmt.Errorf("--kind is required (%s)", store.CredentialStoreBuiltin)
 		default:
-			return fmt.Errorf("unsupported --kind %q (use %s or %s)", kind, store.CredentialStoreBuiltin, store.CredentialStoreInfisical)
+			return fmt.Errorf("unsupported --kind %q (use %s)", kind, store.CredentialStoreBuiltin)
 		}
 
 		yes, _ := cmd.Flags().GetBool("yes")
 		if !yes {
-			var warning string
-			if kind == store.CredentialStoreInfisical {
-				warning = fmt.Sprintf("%s Switching vault %q to Infisical will OVERWRITE its built-in credentials with the secrets from the connected source.", warningText("WARNING"), name)
-			} else {
-				warning = fmt.Sprintf("%s Switching vault %q to built-in disconnects Infisical; the synced secrets are kept as built-in credentials and stop updating.", warningText("WARNING"), name)
-			}
+			warning := fmt.Sprintf("%s Switching vault %q to built-in disconnects its external store; the synced secrets are kept as built-in credentials and stop updating.", warningText("WARNING"), name)
 			ok, err := confirmByName(cmd, warning, name)
 			if err != nil {
 				return err
@@ -275,10 +229,6 @@ func printCredentialStore(out io.Writer, cs map[string]interface{}) {
 	fmt.Fprintf(out, "Credential store: %v\n", cs["kind"])
 	if cfg, ok := cs["config"].(map[string]interface{}); ok {
 		switch kind {
-		case store.CredentialStoreInfisical:
-			fmt.Fprintf(out, "  Project:     %v\n", cfg["project_id"])
-			fmt.Fprintf(out, "  Environment: %v\n", cfg["environment"])
-			fmt.Fprintf(out, "  Path:        %v\n", cfg["secret_path"])
 		case store.CredentialStoreHashicorp:
 			fmt.Fprintf(out, "  Mount:       %v\n", cfg["mount"])
 			fmt.Fprintf(out, "  Path:        %v\n", cfg["secret_path"])
@@ -615,10 +565,7 @@ func init() {
 
 	vaultDeleteCmd.Flags().Bool("yes", false, "Skip confirmation prompt")
 
-	vaultCreateCmd.Flags().String("credential-store", "", "credential store kind: builtin (default), infisical, or hashicorp (infisical/hashicorp owner only)")
-	vaultCreateCmd.Flags().String("infisical-project-id", "", "Infisical project ID (required when --credential-store=infisical)")
-	vaultCreateCmd.Flags().String("infisical-environment", "", "Infisical environment slug, e.g. dev/prod")
-	vaultCreateCmd.Flags().String("infisical-path", "/", "Infisical secret path (default /)")
+	vaultCreateCmd.Flags().String("credential-store", "", "credential store kind: builtin (default) or hashicorp (hashicorp owner only)")
 	vaultCreateCmd.Flags().String("hashicorp-mount", "secret", "HashiCorp Vault KV mount path (required when --credential-store=hashicorp)")
 	vaultCreateCmd.Flags().String("hashicorp-path", "", "HashiCorp Vault secret path within the mount (required when --credential-store=hashicorp)")
 	vaultCreateCmd.Flags().Int("hashicorp-kv-version", 2, "HashiCorp Vault KV engine version: 1 or 2 (default 2)")
@@ -631,11 +578,7 @@ func init() {
 	vaultCmd.AddCommand(vaultUseCmd)
 	vaultCmd.AddCommand(vaultCurrentCmd)
 
-	vaultCredentialStoreSetCmd.Flags().String("kind", "", "target credential store kind: builtin or infisical")
-	vaultCredentialStoreSetCmd.Flags().String("infisical-project-id", "", "Infisical project ID (required when --kind=infisical)")
-	vaultCredentialStoreSetCmd.Flags().String("infisical-environment", "", "Infisical environment slug, e.g. dev/prod")
-	vaultCredentialStoreSetCmd.Flags().String("infisical-path", "/", "Infisical secret path (default /)")
-	vaultCredentialStoreSetCmd.Flags().Int("poll-interval-seconds", 60, "Sync cadence floor for the external store (min 10)")
+	vaultCredentialStoreSetCmd.Flags().String("kind", "", "target credential store kind: builtin")
 	vaultCredentialStoreSetCmd.Flags().Bool("yes", false, "Skip confirmation prompt")
 
 	vaultCredentialStoreCmd.AddCommand(vaultCredentialStoreShowCmd)

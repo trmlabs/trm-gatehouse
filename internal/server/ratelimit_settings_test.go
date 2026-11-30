@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/ratelimit"
+	"github.com/trmlabs/trm-gatehouse/internal/ratelimit"
 )
 
 // fakeSettingsStore exercises the GetSetting/SetSetting path only.

@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // The target deployment keeps the cleanup journal on PostgreSQL.

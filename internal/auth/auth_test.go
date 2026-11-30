@@ -3,7 +3,7 @@ package auth
 import (
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/crypto"
+	"github.com/trmlabs/trm-gatehouse/internal/crypto"
 )
 
 func TestSetupWithPasswordAndUnlockRoundTrip(t *testing.T) {

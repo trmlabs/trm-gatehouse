@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/store"
 	vaultapi "github.com/hashicorp/vault/api"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // stubVault is a minimal Vault HTTP API answering KV v1 and v2 reads, so tests run the real client without Docker.

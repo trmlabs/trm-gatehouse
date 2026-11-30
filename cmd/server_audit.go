@@ -3,17 +3,17 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 	"log/slog"
 	"os"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/auditchain/cloudlog"
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/metrics"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain/cloudlog"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/metrics"
 )
 
 const (
@@ -52,7 +52,7 @@ func sharedAuditChain(ctx context.Context, client *hashicorp.Client, db any, get
 	return chain, nil
 }
 
-// auditHealth takes a copy whose audit trail stopped for good out of the Service and restarts it; an overdue checkpoint is shared by every copy, so it keeps the retryable refusal.
+// auditHealth takes a copy whose audit trail stopped for good out of the Service and restarts it; an overdue checkpoint is shared, so it stays retryable.
 // Both read the chain at probe time, so any start order sees one made later.
 func auditHealth(ready, live func(string, func() bool)) {
 	stopped := func() bool {
@@ -80,7 +80,7 @@ func revokeRefusalEvent(kind string) auditchain.Event {
 // newAuditChain is auditchain.New, replaced in tests.
 var newAuditChain = auditchain.New
 
-// startAuditChain starts the signed audit trail when GATEHOUSE_AUDIT_CHAIN is set; incomplete settings fail startup rather than serve unaudited. It also returns the Cloud Logging copy to close and the checkpoint loop's stop and done handles.
+// startAuditChain starts the signed audit trail when GATEHOUSE_AUDIT_CHAIN is set; incomplete settings fail startup rather than serve unaudited.
 func startAuditChain(ctx context.Context, client *hashicorp.Client, db any, getenv func(string) string, logger *slog.Logger) (*auditchain.Chain, *cloudlog.Sink, context.CancelFunc, chan struct{}, error) {
 	if !boolEnvValue("GATEHOUSE_AUDIT_CHAIN") {
 		logger.Warn("pgproxy: signed audit trail is off (GATEHOUSE_AUDIT_CHAIN unset); database sessions are not audited")

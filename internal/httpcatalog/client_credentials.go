@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -59,14 +60,14 @@ func (e *Entry) normalizeClientCredentials() error {
 func (c Catalog) HasTokenHost(host string) bool {
 	host = strings.ToLower(host)
 	for _, e := range c.entries {
-		if e.ClientCredentials != nil && e.ClientCredentials.TokenHost == host {
+		if (e.ClientCredentials != nil && e.ClientCredentials.TokenHost == host) || (e.CursorKeyExchange && e.Host == host) {
 			return true
 		}
 	}
 	return false
 }
 
-// ClientTokens mints tokens and keeps each until a quarter of its life remains. It reads the client through Keys on every call, so a deleted client is refused and a rotated one used; the client is sent only in the token request, which never follows a redirect.
+// ClientTokens mints tokens, or exchanges cursorKeyExchange keys, and keeps each until a quarter of its life remains. It reads the client through Keys on every call, so a deleted client is refused and a rotated one used; the client is sent only in the token request, which never follows a redirect.
 type ClientTokens struct {
 	Keys interface {
 		Get(context.Context, KeyRef) (Secret, error)
@@ -107,6 +108,9 @@ func (t *ClientTokens) fresh(st *clientState, version int) bool {
 }
 
 func clientCacheKey(e *Entry) string {
+	if e.CursorKeyExchange {
+		return strings.Join([]string{e.Name, "cursor", e.Host, strconv.Itoa(e.Port), e.Key.Mount, e.Key.Path, e.Key.Field}, "\x00")
+	}
 	c := e.ClientCredentials
 	return strings.Join([]string{e.Name, c.TokenHost, c.TokenPath, c.Audience, c.Scope, c.Client.Mount, c.Client.Path}, "\x00")
 }
@@ -128,15 +132,18 @@ func (t *ClientTokens) state(e *Entry) *clientState {
 
 // Token returns the current access token, minting when none, near its end, or the client has a new KV version; concurrent callers share one mint.
 func (t *ClientTokens) Token(ctx context.Context, e *Entry) (Secret, error) {
-	if e == nil || e.ClientCredentials == nil || t.Keys == nil || t.Client == nil {
+	if e == nil || (e.ClientCredentials == nil && !e.CursorKeyExchange) || t.Keys == nil || t.Client == nil {
 		return Secret{}, ErrClientToken
 	}
-	ref := e.ClientCredentials.Client
-	id, err := t.Keys.Get(ctx, ref.Field("client_id"))
-	if err != nil {
-		return Secret{}, err
+	failed := ErrClientToken
+	var id, secret Secret
+	var err error
+	if e.CursorKeyExchange {
+		failed = ErrCursorExchange
+		secret, err = t.Keys.Get(ctx, e.Key)
+	} else if id, err = t.Keys.Get(ctx, e.ClientCredentials.Client.Field("client_id")); err == nil {
+		secret, err = t.Keys.Get(ctx, e.ClientCredentials.Client.Field("client_secret"))
 	}
-	secret, err := t.Keys.Get(ctx, ref.Field("client_secret"))
 	if err != nil {
 		return Secret{}, err
 	}
@@ -147,13 +154,19 @@ func (t *ClientTokens) Token(ctx context.Context, e *Entry) (Secret, error) {
 		return st.token, nil
 	}
 	if !st.failed.IsZero() && t.now().Sub(st.failed) < failedMintInterval {
-		return Secret{}, ErrClientToken
+		return Secret{}, failed
 	}
 	issued := t.now()
-	value, life, err := t.mint(ctx, e.ClientCredentials, id.Value(), secret.Value())
+	var value string
+	var life time.Duration
+	if e.CursorKeyExchange {
+		value, life, err = t.exchange(ctx, e, secret.Value(), issued)
+	} else {
+		value, life, err = t.mint(ctx, e.ClientCredentials, id.Value(), secret.Value())
+	}
 	if err != nil {
 		st.failed = t.now()
-		return Secret{}, ErrClientToken
+		return Secret{}, failed
 	}
 	st.token, st.life, st.expires, st.failed = Secret{value: value, Version: secret.Version}, life, issued.Add(life), time.Time{}
 	return st.token, nil
@@ -209,7 +222,7 @@ func headerSafe(v string) bool {
 }
 
 func (t *ClientTokens) Invalidate(e *Entry) {
-	if e == nil || e.ClientCredentials == nil {
+	if e == nil || (e.ClientCredentials == nil && !e.CursorKeyExchange) {
 		return
 	}
 	st := t.state(e)
@@ -225,7 +238,7 @@ func (t *ClientTokens) Invalidate(e *Entry) {
 func (t *ClientTokens) Prune(c Catalog) {
 	keep := map[string]bool{}
 	for i := range c.entries {
-		if e := &c.entries[i]; e.ClientCredentials != nil {
+		if e := &c.entries[i]; e.ClientCredentials != nil || e.CursorKeyExchange {
 			keep[clientCacheKey(e)] = true
 		}
 	}

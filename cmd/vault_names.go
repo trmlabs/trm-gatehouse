@@ -5,8 +5,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 // kvMountEnv names the KV v2 mount for the broker's own documents (audit HMAC key, GitHub App key fallback).
@@ -34,6 +34,9 @@ func catalogSettings(getenv func(string) string) error {
 	if err := httpcatalog.SetKeyPrefix(getenv(httpcatalog.KeyPrefixEnv)); err != nil {
 		return err
 	}
+	if err := httpcatalog.SetPoolKeys(getenv(httpcatalog.PoolKeysEnv)); err != nil {
+		return err
+	}
 	if err := httpcatalog.SetSettingsMaxBytes(getenv(httpcatalog.SettingsMaxBytesEnv)); err != nil {
 		return err
 	}
@@ -45,6 +48,7 @@ func validateSettings(cmd *cobra.Command) func(string) string {
 	flags := map[string]string{
 		"GATEHOUSE_CATALOG_ENVIRONMENT": "environment",
 		httpcatalog.KeyPrefixEnv:        "key-prefix",
+		httpcatalog.PoolKeysEnv:         "pool-keys",
 		httpcatalog.RolePatternEnv:      "role-pattern",
 		httpcatalog.SettingsMaxBytesEnv: "settings-max-bytes",
 	}
@@ -57,6 +61,7 @@ func validateSettings(cmd *cobra.Command) func(string) string {
 func init() {
 	f := brokerCatalogValidateCmd.Flags()
 	f.String("key-prefix", envcompat.Getenv(httpcatalog.KeyPrefixEnv), "KV path every HTTP key must lie under; empty means "+httpcatalog.DefaultKeyPrefix)
+	f.String("pool-keys", envcompat.Getenv(httpcatalog.PoolKeysEnv), "exact KV documents, mount:path#field joined by commas, a key may name outside the key prefix; empty allows none")
 	f.String("role-pattern", envcompat.Getenv(httpcatalog.RolePatternEnv), "database role naming rule: a regular expression for the role before -readonly or -readwrite, with {environment}; empty means "+httpcatalog.DefaultRolePattern)
 	f.String("settings-max-bytes", envcompat.Getenv(httpcatalog.SettingsMaxBytesEnv), fmt.Sprintf("bytes one Automation's settings may hold, names and values together; empty means %d", httpcatalog.DefaultSettingsMaxBytes))
 }

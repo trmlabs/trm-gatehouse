@@ -11,7 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"github.com/Infisical/agent-vault/internal/authorize/authorizetest"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize/authorizetest"
 	"io"
 	"math/big"
 	"net"
@@ -26,10 +26,10 @@ import (
 
 	"golang.org/x/oauth2"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/entitlement"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/entitlement"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
 type gcpRoot struct{}

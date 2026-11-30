@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/injection"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/injection"
 )
 
 // injectionRoutes are the GitHub REST routes whose responses carry text outside authors wrote, including file patches and commit messages.

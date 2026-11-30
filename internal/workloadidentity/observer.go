@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/runtimestatus"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/runtimestatus"
 )
 
 // Observer verifies live Kubernetes identity for a read-only status surface; it has no SessionResolver methods or store and destination grants.

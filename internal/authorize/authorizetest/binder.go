@@ -34,3 +34,11 @@ func (b *MemBinder) PodHasSession(_ context.Context, pod string) (bool, error) {
 	_, claude := b.pins["claude-pod:"+pod]
 	return cursor || claude, nil
 }
+
+// RunnerSessionPin reads a pin without setting one.
+func (b *MemBinder) RunnerSessionPin(_ context.Context, key string) (string, bool, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	v, ok := b.pins[key]
+	return v, ok, nil
+}

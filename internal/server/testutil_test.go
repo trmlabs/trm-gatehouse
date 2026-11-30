@@ -3,7 +3,7 @@ package server
 import (
 	"log/slog"
 
-	"github.com/Infisical/agent-vault/internal/notify"
+	"github.com/trmlabs/trm-gatehouse/internal/notify"
 )
 
 // testServerOption configures a Server created by newTestServer.

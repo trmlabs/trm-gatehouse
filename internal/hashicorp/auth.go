@@ -1,5 +1,4 @@
 // Package hashicorp wraps the HashiCorp Vault API: auth detection, client construction and the per-vault sync worker.
-// sync.go deliberately duplicates internal/infisical/sync.go; extract a shared engine before adding a third store.
 package hashicorp
 
 import (

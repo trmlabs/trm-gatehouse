@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 func TestSignedTokenListenerAdmitsOnlyConnect(t *testing.T) {

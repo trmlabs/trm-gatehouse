@@ -4,10 +4,10 @@ import (
 	"context"
 	"strings"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/authorize"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 // SessionHeader carries the runner's session token from the in-Pod sidecar; a worker cannot set it.
@@ -82,7 +82,7 @@ func (p *Proxy) attribute(ctx context.Context, scope *brokercore.ProxyScope, eve
 	if a.Runner != nil {
 		verifier = a.Runner
 	}
-	who := authorize.Attribute(ctx, pool, sessionToken(ctx), authorize.Claims{TokenAgent: tokenAgent(scope), TokenSource: scope.TokenSource, TokenRun: scope.TokenRun, TokenActor: scope.TokenActor, TokenOwner: scope.TokenOwner}, verifier)
+	who := authorize.Attribute(ctx, pool, sessionToken(ctx), authorize.Claims{Pod: scope.WorkloadID, ClaimedAccount: scope.ClaimedAccount, TokenAgent: tokenAgent(scope), TokenSource: scope.TokenSource, TokenRun: scope.TokenRun, TokenActor: scope.TokenActor, TokenOwner: scope.TokenOwner}, verifier, a.Sessions)
 	event.Source, event.Automation, event.AutomationName, event.AutomationOwner = who.Source, who.Automation, who.AutomationName, who.AutomationOwner
 	if who.Run != "" {
 		event.Run, event.Requester = who.Run, who.RunPerson

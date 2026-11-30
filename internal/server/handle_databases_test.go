@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 func setupDatabaseAPITest(t *testing.T) (srv *Server, ms *mockStore, adminToken, memberToken string) {

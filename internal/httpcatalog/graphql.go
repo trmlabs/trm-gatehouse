@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -186,6 +187,9 @@ func parseGitHubGraphQL(body []byte, query *bool) (GitHubGraphQL, error) {
 	}
 	if len(req.Query) > maxGraphQLDocument {
 		return GitHubGraphQL{}, ErrGraphQLLimit
+	}
+	if strings.ContainsFunc(req.Query, graphqlControlChar) || graphqlControlEscape.MatchString(req.Query) {
+		return GitHubGraphQL{}, ErrGraphQLShape
 	}
 	doc, err := parser.ParseQueryWithTokenLimit(&ast.Source{Input: req.Query}, maxGraphQLTokens)
 	if err != nil {
@@ -897,3 +901,11 @@ func fixedPayload(set ast.SelectionSet) bool {
 }
 
 func (t GraphQLTarget) String() string { return fmt.Sprintf("%s %s", t.Kind, t.ID) }
+
+// A control character, raw or \u-escaped, can't be printed back faithfully, and gqlparser 2.5.64
+// accepts the escape; an escaped backslash before the u is refused too, which fails closed.
+var graphqlControlEscape = regexp.MustCompile(`\\u(00[01][0-9A-Fa-f]|007[Ff]|\{0*([01]?[0-9A-Fa-f]|7[Ff])\})`)
+
+func graphqlControlChar(r rune) bool {
+	return (r < 0x20 && r != '\t' && r != '\n' && r != '\r') || r == 0x7f
+}

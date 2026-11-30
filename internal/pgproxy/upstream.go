@@ -13,8 +13,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
 	"github.com/jackc/pgx/v5/pgproto3"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 // upstreamSession is the live upstream connection plus the post-authentication startup messages replayed to the agent.

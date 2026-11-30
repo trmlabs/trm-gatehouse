@@ -7,11 +7,11 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/envcompat"
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/pgproxy"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/pgproxy"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // NewDurableVaultLeaseMinter requires the SQL cleanup journal. Call Close after the PostgreSQL broker has stopped; a failed cleanup stays pending on disk.

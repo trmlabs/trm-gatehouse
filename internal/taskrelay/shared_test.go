@@ -22,8 +22,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgproto3"
 
-	"github.com/Infisical/agent-vault/internal/imagerule"
-	"github.com/Infisical/agent-vault/internal/workloadidentity"
+	"github.com/trmlabs/trm-gatehouse/internal/imagerule"
+	"github.com/trmlabs/trm-gatehouse/internal/workloadidentity"
 )
 
 const (

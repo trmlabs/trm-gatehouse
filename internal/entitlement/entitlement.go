@@ -61,7 +61,8 @@ type flight struct {
 	err    error
 }
 
-// Cache wraps a Source with a short per-person, per-group-set cache; concurrent lookups of one question share one directory call, and each person has a directory budget.
+// Cache wraps a Source with a short per-person, per-group-set cache; concurrent lookups of one
+// question share one directory call, and each person has a directory budget.
 type Cache struct {
 	Source           Source
 	TTL              time.Duration
@@ -88,7 +89,8 @@ func (c *Cache) Lookup(ctx context.Context, subject string, groups []string) (Pe
 	return c.lookup(ctx, subject, groups, false)
 }
 
-// Fresh asks the source now, ignoring any cached answer, and caches the result. Over the person's budget it accepts an answer at most RecentAnswer old or refuses.
+// Fresh asks the source now, ignoring any cached answer, and caches the result. Over the
+// person's budget it accepts an answer at most RecentAnswer old or refuses.
 func (c *Cache) Fresh(ctx context.Context, subject string, groups []string) (Person, time.Duration, error) {
 	return c.lookup(ctx, subject, groups, true)
 }
@@ -236,6 +238,9 @@ type Requester struct {
 	Subject string // the person's email; for an automation, its id
 	// Granted is set for an Automation the catalog lists the entry for; it is the only grant on a cursor-automation pool.
 	Granted bool
+	// Owner is the person a Claude owner's block serves; above T0 their directory account must
+	// exist and be enabled, and from T2 they must be in the entry's groups.
+	Owner string
 }
 
 // Decision records why a request was allowed or refused, for the audit row.
@@ -258,8 +263,8 @@ func WithRecheck(ctx context.Context) context.Context {
 
 func isRecheck(ctx context.Context) bool { v, _ := ctx.Value(recheckKey{}).(bool); return v }
 
-// Decide applies the lesser of the pool ceiling and the requester's entitlements. A T2 admission always asks the directory now; T1 admissions and rechecks may use the cache.
-// On a cursor-automation pool, at every tier, the requester must be an Automation the catalog lists the entry for (Granted); no group is checked and the directory is never asked.
+// Decide applies the lesser of the pool ceiling and the requester's entitlements. T2 admissions always ask the directory now; T1 may use the cache.
+// On a cursor-automation pool, at every tier, the requester must be an Automation the catalog lists the entry for (Granted); no group is checked.
 func Decide(ctx context.Context, cache *Cache, pool Pool, entry Entry, who Requester) Decision {
 	tier := entry.Tier
 	if tier == "" {
@@ -306,6 +311,9 @@ func Decide(ctx context.Context, cache *Cache, pool Pool, entry Entry, who Reque
 			return d
 		}
 	case "cursor-automation":
+		if who.Owner != "" {
+			return ownerLive(ctx, cache, who.Owner, entry.Requires, want, !isRecheck(ctx), d)
+		}
 		d.Allowed, d.Outcome = true, "automation_granted"
 		return d
 	default:
@@ -339,6 +347,41 @@ func Decide(ctx context.Context, cache *Cache, pool Pool, entry Entry, who Reque
 	// A refusing recheck or fresh answer forgets the person, so none of their other sessions rides an older answer.
 	if isRecheck(ctx) || (fresh && (err == nil || errors.Is(err, ErrNotInDirectory))) {
 		cache.Purge(who.Subject)
+	}
+	return d
+}
+
+// ownerLive grants a Claude owner's block only while the owner's directory account exists and
+// is enabled; from T2 the owner must also be in every required group.
+func ownerLive(ctx context.Context, cache *Cache, owner string, requires []string, want int, notRecheck bool, d Decision) Decision {
+	fresh := want >= 2 && notRecheck
+	var groups []string
+	if want >= 2 {
+		groups = requires
+	}
+	if cache == nil || cache.Source == nil {
+		d.Outcome = "entitlement_config"
+		return d
+	}
+	person, age, err := cache.lookup(ctx, owner, groups, fresh)
+	d.CacheAge = age
+	switch {
+	case errors.Is(err, ErrLookupLimited):
+		d.Outcome = "entitlement_rate_limited"
+	case errors.Is(err, ErrNotInDirectory):
+		d.Outcome = "not_in_directory"
+	case err != nil:
+		d.Outcome = "entitlement_unavailable"
+	case !person.Enabled:
+		d.ObjectID, d.Department, d.Outcome = person.ObjectID, person.Department, "account_disabled"
+	case !subset(groups, person.MemberOf):
+		d.ObjectID, d.Department, d.Outcome = person.ObjectID, person.Department, "not_entitled"
+	default:
+		d.ObjectID, d.Department, d.Allowed, d.Outcome = person.ObjectID, person.Department, true, "automation_granted"
+		return d
+	}
+	if isRecheck(ctx) || (fresh && (err == nil || errors.Is(err, ErrNotInDirectory))) {
+		cache.Purge(owner)
 	}
 	return d
 }

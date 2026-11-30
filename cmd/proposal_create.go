@@ -6,9 +6,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Infisical/agent-vault/internal/broker"
-	"github.com/Infisical/agent-vault/internal/proposal"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/proposal"
 )
 
 // proposalCreateRequest mirrors the server's request shape for POST /v1/proposals.

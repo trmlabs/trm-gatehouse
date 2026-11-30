@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 // fakeConn implements net.Conn for testing. Only SetReadDeadline is used

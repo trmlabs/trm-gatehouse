@@ -16,7 +16,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
 )
 
 // MaxBodyBytes bounds the response bytes handed to a screener.

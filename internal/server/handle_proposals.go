@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/crypto"
-	"github.com/Infisical/agent-vault/internal/proposal"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/crypto"
+	"github.com/trmlabs/trm-gatehouse/internal/proposal"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // handleProposalApproveDetails returns proposal approval page data as JSON.

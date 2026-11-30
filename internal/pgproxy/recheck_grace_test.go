@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 // graceLoop runs one authorization loop whose store answers per mode and reports whether it terminated.

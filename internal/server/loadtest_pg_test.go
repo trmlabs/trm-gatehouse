@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/pgproxy"
 	"github.com/jackc/pgx/v5"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/pgproxy"
 )
 
 type loadAuth struct{}

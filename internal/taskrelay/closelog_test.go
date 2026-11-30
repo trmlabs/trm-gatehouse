@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/imagerule"
+	"github.com/trmlabs/trm-gatehouse/internal/imagerule"
 )
 
 type syncBuffer struct {

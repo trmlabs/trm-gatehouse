@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 // CI restarts let an agent update its own pull request's branch or rerun a workflow run on a branch the pool could push to.

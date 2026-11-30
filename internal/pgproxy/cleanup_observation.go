@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/runtimestatus"
+	"github.com/trmlabs/trm-gatehouse/internal/runtimestatus"
 )
 
 // CleanupSnapshot observes the dedicated broker after admission is withdrawn.

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
 )
 
 func envInt(key string, fallback int) int {

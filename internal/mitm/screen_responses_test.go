@@ -9,9 +9,9 @@ import (
 	"testing/iotest"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/injection"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/injection"
 )
 
 // screened builds a fixture whose vendor entry sets screenResponses as asked and whose screener is on or off.

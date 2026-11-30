@@ -61,8 +61,11 @@ type cursorClaims struct {
 // SourceAutomations is the source of a run an Automation started.
 const SourceAutomations = "AUTOMATIONS"
 
+// SourceAPI is the source of a run a program started with an API key.
+const SourceAPI = "API"
+
 // cursorSources are the sources this broker knows; any other is reported as Unseen, never refused for it.
-var cursorSources = []string{"WEBSITE", "API", "SLACK", SourceAutomations}
+var cursorSources = []string{"WEBSITE", SourceAPI, "SLACK", SourceAutomations}
 
 func (v *CursorVerifier) now() time.Time {
 	if v.Now != nil {

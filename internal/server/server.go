@@ -19,23 +19,22 @@ import (
 
 	"net"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/crypto"
-	"github.com/Infisical/agent-vault/internal/envcompat"
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/infisical"
-	"github.com/Infisical/agent-vault/internal/mitm"
-	"github.com/Infisical/agent-vault/internal/netguard"
-	"github.com/Infisical/agent-vault/internal/notify"
-	"github.com/Infisical/agent-vault/internal/oauth"
-	"github.com/Infisical/agent-vault/internal/pgproxy"
-	"github.com/Infisical/agent-vault/internal/pidfile"
-	"github.com/Infisical/agent-vault/internal/proxyactivity"
-	"github.com/Infisical/agent-vault/internal/proxycert"
-	"github.com/Infisical/agent-vault/internal/ratelimit"
-	"github.com/Infisical/agent-vault/internal/requestlog"
-	"github.com/Infisical/agent-vault/internal/store"
-	"github.com/Infisical/agent-vault/internal/telemetry"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/crypto"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/mitm"
+	"github.com/trmlabs/trm-gatehouse/internal/netguard"
+	"github.com/trmlabs/trm-gatehouse/internal/notify"
+	"github.com/trmlabs/trm-gatehouse/internal/oauth"
+	"github.com/trmlabs/trm-gatehouse/internal/pgproxy"
+	"github.com/trmlabs/trm-gatehouse/internal/pidfile"
+	"github.com/trmlabs/trm-gatehouse/internal/proxyactivity"
+	"github.com/trmlabs/trm-gatehouse/internal/proxycert"
+	"github.com/trmlabs/trm-gatehouse/internal/ratelimit"
+	"github.com/trmlabs/trm-gatehouse/internal/requestlog"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/telemetry"
 )
 
 //go:embed all:webdist
@@ -85,14 +84,6 @@ type Server struct {
 	httpAbort func()
 	// touchCache throttles session-touch writes because each UPDATE takes the single WAL writer slot; pruned periodically.
 	touchCache sync.Map // raw token (string) -> time.Time
-	// infisicalClient is nil when INFISICAL_URL is unset; create handlers
-	// reject kind="infisical" then.
-	infisicalClient *infisical.Client
-	// infisicalSyncer is built in Run; exposed for manual-refresh RefreshOnce.
-	infisicalSyncer *infisical.Syncer
-	// infisicalDynamic resolves Infisical dynamic-secret leases on demand; built
-	// in Run alongside the syncer when a client is attached. Nil disables it.
-	infisicalDynamic *infisical.DynamicResolver
 	// hashicorpClient is nil when VAULT_ADDR is unset; create handlers then reject kind="hashicorp".
 	hashicorpClient *hashicorp.Client
 	hashicorpSyncer *hashicorp.Syncer
@@ -134,12 +125,6 @@ func (s *Server) RateLimit() *ratelimit.Registry { return s.rateLimit }
 
 // AttachMITM registers an optional MITM proxy whose lifecycle is bound to this Server.
 func (s *Server) AttachMITM(p *mitm.Proxy) { s.mitm = p }
-
-// AttachInfisical registers the Infisical client. Must be called before Start.
-func (s *Server) AttachInfisical(c *infisical.Client) { s.infisicalClient = c }
-
-// AttachInfisicalSyncer pre-wires a syncer instead of letting Start build one; used by tests to inject a fake fetcher.
-func (s *Server) AttachInfisicalSyncer(syncer *infisical.Syncer) { s.infisicalSyncer = syncer }
 
 // AttachHashicorp must be called before Start.
 func (s *Server) AttachHashicorp(c *hashicorp.Client) { s.hashicorpClient = c }
@@ -274,28 +259,8 @@ func (s *Server) CredentialProvider() brokercore.CredentialProvider {
 		EncKey:     s.encKey,
 		Refresher:  s.oauthRefresher,
 	}
-	// Late-bind via an adapter: the proxy captures this provider before Start() builds s.infisicalDynamic.
-	p.Dynamic = lateDynamicResolver{s}
 	p.RequestSecrets = requestSecrets{s}
 	return p
-}
-
-// lateDynamicResolver reads s.infisicalDynamic per call because Start() builds it after the MITM proxy captured the provider.
-type lateDynamicResolver struct{ s *Server }
-
-func (l lateDynamicResolver) Resolve(ctx context.Context, vaultID, key string) (string, bool, error) {
-	if l.s.infisicalDynamic == nil {
-		return "", false, nil
-	}
-	return l.s.infisicalDynamic.Resolve(ctx, vaultID, key)
-}
-
-// revokeDynamicLeases evicts the lease cache synchronously and revokes upstream in the background so a slow Infisical cannot stall the response.
-func (s *Server) revokeDynamicLeases(vaultID string) {
-	if s.infisicalDynamic == nil {
-		return
-	}
-	s.infisicalDynamic.RevokeVaultAsync(vaultID)
 }
 
 // credentialStoreAdapter adds the typed UnmatchedHostPolicy lookup to brokercore.CredentialStore over the generic store.
@@ -457,11 +422,6 @@ type Store interface {
 	ReplaceVaultCredentialsForSync(ctx context.Context, vaultID, configJSON string, items []store.EncryptedKV) (applied bool, err error)
 	SetVaultExternalStore(ctx context.Context, p store.SetVaultExternalStoreParams) (*store.VaultCredentialStore, error)
 	DeleteVaultCredentialStore(ctx context.Context, vaultID string) error
-
-	// Dynamic-secret lease tracking (Infisical)
-	InsertDynamicSecretLease(ctx context.Context, lease store.DynamicSecretLease) error
-	DeleteDynamicSecretLease(ctx context.Context, leaseID string) error
-	ListDynamicSecretLeases(ctx context.Context) ([]store.DynamicSecretLease, error)
 
 	// Agents
 	CreateAgent(ctx context.Context, name, createdBy, role string) (*store.Agent, error)
@@ -1324,26 +1284,11 @@ func (s *Server) Start() error {
 			run(pruneCtx)
 		}()
 	}
-	if s.infisicalSyncer == nil && s.infisicalClient != nil {
-		s.infisicalSyncer = infisical.NewSyncer(s.store, s.infisicalClient, s.encKey, s.logger)
-	}
-	if s.infisicalSyncer != nil {
-		runSyncer(s.infisicalSyncer.Run)
-	}
 	if !s.credentialProxy && s.hashicorpSyncer == nil && s.hashicorpClient != nil {
 		s.hashicorpSyncer = hashicorp.NewSyncer(s.store, s.hashicorpClient, s.encKey, s.logger)
 	}
 	if !s.credentialProxy && s.hashicorpSyncer != nil {
 		runSyncer(s.hashicorpSyncer.Run)
-	}
-
-	// Dynamic-secret resolver: leases minted on demand from the proxy path.
-	// Sweep orphaned leases (rows surviving a prior process) in the background.
-	if s.infisicalDynamic == nil && s.infisicalClient != nil {
-		s.infisicalDynamic = infisical.NewDynamicResolver(s.store, s.infisicalClient, s.logger)
-	}
-	if s.infisicalDynamic != nil {
-		go s.infisicalDynamic.SweepOrphans(pruneCtx)
 	}
 
 	if observerLn != nil {
@@ -1462,12 +1407,6 @@ func (s *Server) Start() error {
 			fmt.Fprintln(os.Stderr, "warning: external-store syncer did not stop within 5s; skipping key wipe to avoid racing in-flight encrypts")
 			return nil
 		}
-	}
-
-	// Revoke outstanding dynamic-secret leases (best-effort, self-bounded).
-	// Independent of s.encKey: revocation needs only lease IDs + the client.
-	if s.infisicalDynamic != nil {
-		s.infisicalDynamic.Close(context.Background())
 	}
 
 	fmt.Println("server shut down gracefully")

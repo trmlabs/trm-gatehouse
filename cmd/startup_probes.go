@@ -14,9 +14,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
-	"github.com/Infisical/agent-vault/internal/pidfile"
-	"github.com/Infisical/agent-vault/internal/server"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/pidfile"
+	"github.com/trmlabs/trm-gatehouse/internal/server"
 )
 
 // vaultRequired reports whether this deployment's settings need Vault to serve.

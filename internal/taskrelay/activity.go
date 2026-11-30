@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/workloadidentity"
+	"github.com/trmlabs/trm-gatehouse/internal/workloadidentity"
 )
 
 // activity holds last-seen times per agent Sandbox (no target, bytes or profile), keyed by controller so a replaced Pod keeps its history.

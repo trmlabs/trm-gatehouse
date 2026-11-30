@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/crypto"
+	"github.com/trmlabs/trm-gatehouse/internal/crypto"
 )
 
 func TestCheckFIPSLogsTheModeAndRefusesWhenRequired(t *testing.T) {

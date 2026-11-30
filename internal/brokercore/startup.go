@@ -32,7 +32,7 @@ var canonicalKeys = func() map[string]string {
 	return m
 }()
 
-// StartupValue checks one value for a canonical key; startup parameters override role settings, so each is bounded and client-only multibyte encodings and off standard_conforming_strings are refused.
+// StartupValue checks one value for a canonical key; startup parameters override role settings, so each is bounded and risky encodings are refused.
 func StartupValue(key, value string) (string, bool) {
 	switch key {
 	case "statement_timeout":

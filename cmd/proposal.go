@@ -11,12 +11,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/proposal"
-	"github.com/Infisical/agent-vault/internal/session"
-	"github.com/Infisical/agent-vault/internal/store"
 	"github.com/charmbracelet/huh"
 	"github.com/jedib0t/go-pretty/v6/table"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/proposal"
+	"github.com/trmlabs/trm-gatehouse/internal/session"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 	"golang.org/x/term"
 )
 

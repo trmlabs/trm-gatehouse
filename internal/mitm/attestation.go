@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/agenttoken"
-	"github.com/Infisical/agent-vault/internal/authorize"
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/agenttoken"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 // PeerReader returns the worker's address for an accepted connection; it must read no further than the PROXY header.

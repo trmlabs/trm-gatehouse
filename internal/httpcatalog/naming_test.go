@@ -46,6 +46,46 @@ func TestKeyPrefixSetting(t *testing.T) {
 	}
 }
 
+func TestPoolKeysAllowOnlyTheNamedDocuments(t *testing.T) {
+	t.Cleanup(func() { _ = SetPoolKeys("") })
+	doc := func(path, field string) []byte {
+		entry := strings.Replace(validEntry, `"path":"vendors/serpapi","field":"key"`, `"path":"`+path+`","field":"`+field+`"`, 1)
+		return []byte(`{"entries":[` + entry + `]}`)
+	}
+	if _, err := Parse(doc("stage/search-pool", "api-key")); err == nil {
+		t.Fatal("a key outside vendors/ parsed with no pool keys set")
+	}
+	if err := SetPoolKeys(" gatehouse:stage/search-pool#api-key , gatehouse:stage/other#key"); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		path, field string
+		ok          bool
+	}{
+		{"stage/search-pool", "api-key", true},
+		{"stage/other", "key", true},
+		{"vendors/serpapi", "key", true},
+		{"stage/search-pool", "key", false},
+		{"stage/search-pool/x", "api-key", false},
+		{"stage/other", "api-key", false},
+	} {
+		if _, err := Parse(doc(c.path, c.field)); (err == nil) != c.ok {
+			t.Errorf("%s#%s: err=%v, want ok=%v", c.path, c.field, err, c.ok)
+		}
+	}
+	for _, bad := range []string{"stage/pool#api-key", "gatehouse:stage/pool", "gatehouse:Stage/pool#k", "gatehouse:a/../b#k", "Gate:stage/pool#k", "gatehouse:stage/pool#a b", ","} {
+		if err := SetPoolKeys(bad); err == nil || !strings.Contains(err.Error(), PoolKeysEnv) {
+			t.Errorf("pool keys %q: err=%v, want refused naming %s", bad, err, PoolKeysEnv)
+		}
+	}
+	if err := SetPoolKeys(""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Parse(doc("stage/search-pool", "api-key")); err == nil {
+		t.Fatal("empty pool keys still allowed the document")
+	}
+}
+
 func TestKeyPrefixAppliesToClientCertificates(t *testing.T) {
 	t.Cleanup(func() { _ = SetKeyPrefix("") })
 	doc := func(path string) []byte {

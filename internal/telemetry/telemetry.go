@@ -11,7 +11,7 @@ import (
 	"github.com/denisbrodbeck/machineid"
 	"github.com/posthog/posthog-go"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
 )
 
 type Telemetry struct {

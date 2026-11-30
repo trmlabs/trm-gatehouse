@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/ratelimit"
+	"github.com/trmlabs/trm-gatehouse/internal/ratelimit"
 )
 
 // rateLimitSettingPayload is the stored rate-limit setting: a profile plus optional per-tier overrides (empty inherits).

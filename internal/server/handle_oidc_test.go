@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/oidclogin"
-	"github.com/Infisical/agent-vault/internal/oidclogin/oidctest"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/oidclogin"
+	"github.com/trmlabs/trm-gatehouse/internal/oidclogin/oidctest"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 func oidcServer(t *testing.T, passwordsOff bool) (*Server, *mockStore, *oidctest.IdP) {

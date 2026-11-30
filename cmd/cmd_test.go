@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/pidfile"
-	"github.com/Infisical/agent-vault/internal/store"
-	"github.com/Infisical/agent-vault/internal/store/storetest"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/pidfile"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/store/storetest"
 )
 
 // executeCommand runs the root command with the given args and captures output.
@@ -176,7 +176,7 @@ func TestVaultCredentialStoreSubcommandsRegistered(t *testing.T) {
 	if setCmd == nil {
 		t.Fatal("set command not found under credential-store")
 	}
-	for _, flag := range []string{"kind", "infisical-project-id", "infisical-environment", "infisical-path", "poll-interval-seconds", "yes"} {
+	for _, flag := range []string{"kind", "yes"} {
 		if setCmd.Flags().Lookup(flag) == nil {
 			t.Errorf("expected credential-store set to define --%s flag", flag)
 		}

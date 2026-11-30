@@ -21,9 +21,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/hashicorp"
 	vaultapi "github.com/hashicorp/vault/api"
 	"github.com/jackc/pgx/v5"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
 )
 
 // verifyCombinedExecutableRestart runs the actual CLI against the persisted store; an explicit binary is built by the runner, never taken from PATH.

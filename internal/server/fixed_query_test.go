@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
 )
 
 func TestFixedQueryOwnerConfiguration(t *testing.T) {

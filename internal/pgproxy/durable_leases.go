@@ -14,8 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // CleanupJournal is the store's per-replica cleanup journal. Owner expiry is
@@ -60,7 +60,7 @@ type DurableLeaseOptions struct {
 	// Neither its caller leaving nor a graceful Close cuts it short.
 	IssueTimeout time.Duration
 	// OrphanAge is how old an unaccounted lease must be, by Vault's clock, to be revoked as an orphan.
-	// At least IssueTimeout plus 30s, so clock skew between Vault and the broker never makes an issuance under way look like one. Default IssueTimeout plus a minute.
+	// At least IssueTimeout plus 30s, so clock skew between Vault and the broker never makes a live issuance look stale. Default IssueTimeout plus a minute.
 	OrphanAge time.Duration
 	// UnknownSettle is how long an unknown issuance's child token must have been dead, by the database clock,
 	// before Vault's lease list is read to clear it.
@@ -549,7 +549,7 @@ func (m *DurableLeaseMinter) reconcileRecords(ctx context.Context, binding strin
 		if err := m.journal.CheckDatabaseCleanupOwner(ctx, m.owner); err != nil {
 			return err
 		}
-		// A record no live session holds is a dead session's: its credential is revoked by path, its child token is not (no policy could limit accessor revoke to the broker's own tokens).
+		// A record no live session holds is a dead session's: its credential is revoked by path, its child token is not (accessor revoke cannot be scoped).
 		// The journal is the broker's own record of what it minted, so a restarted replica may still revoke it.
 		m.client.AdoptLease(record.LeaseID)
 		cleanupCtx, cancel := context.WithTimeout(ctx, leaseRevokeTimeout)

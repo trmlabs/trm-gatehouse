@@ -8,8 +8,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/broker"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 type PoolStore interface {

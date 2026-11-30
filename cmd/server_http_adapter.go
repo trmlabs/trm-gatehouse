@@ -13,14 +13,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/githubapp"
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/injection"
-	"github.com/Infisical/agent-vault/internal/mitm"
-	"github.com/Infisical/agent-vault/internal/netguard"
-	"github.com/Infisical/agent-vault/internal/server"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/githubapp"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/injection"
+	"github.com/trmlabs/trm-gatehouse/internal/mitm"
+	"github.com/trmlabs/trm-gatehouse/internal/netguard"
+	"github.com/trmlabs/trm-gatehouse/internal/server"
 )
 
 var sharedCatalog struct {
@@ -111,7 +111,7 @@ func logDroppedCatalogParts(logger *slog.Logger, version int, dropped []httpcata
 	}
 }
 
-// httpHeaderAdapter needs the strict credential proxy, a Vault client and the signed audit chain, and refuses to start without them rather than serve unaudited traffic.
+// httpHeaderAdapter needs the strict credential proxy, a Vault client and the signed audit chain, and refuses to start without them.
 func httpHeaderAdapter(ctx context.Context, srv *server.Server, getenv func(string) string) (*mitm.HeaderAdapter, error) {
 	if getenv("GATEHOUSE_CATALOG_VAULT_PATH") == "" && getenv("GATEHOUSE_CATALOG_VAULT_PREFIX") == "" && getenv("GATEHOUSE_HTTP_CATALOG_FILE") == "" {
 		return nil, nil
@@ -243,7 +243,7 @@ func signInFailedEvent(binding, stage string, status int, took time.Duration) au
 	return e
 }
 
-// auth0Client logs users in over the guarded dialer, to a catalog-named Auth0 domain on 443 only, never following a redirect: the login body holds a password and client secret.
+// auth0Client logs users in over the guarded dialer to a catalog-named Auth0 domain on 443 only, never following a redirect: the login body holds a password.
 func auth0Client(catalog interface{ Current() httpcatalog.Catalog }, dial func(context.Context, string, string) (net.Conn, error)) *http.Client {
 	pinned := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(addr)
@@ -271,7 +271,7 @@ func tokenClient(catalog interface{ Current() httpcatalog.Catalog }, dial func(c
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
-// automatedAuthClient signs users in over the guarded dialer to a catalog-named service address only, never following a redirect; a sign-in takes tens of seconds.
+// automatedAuthClient signs users in over the guarded dialer to a catalog-named service address only, never following a redirect.
 func automatedAuthClient(catalog interface{ Current() httpcatalog.Catalog }, dial func(context.Context, string, string) (net.Conn, error)) *http.Client {
 	pinned := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if !catalog.Current().HasAutomatedAuth(addr) {
@@ -319,7 +319,7 @@ func catalogEnvironment(getenv func(string) string) error {
 	return nil
 }
 
-// githubAppSigner signs App JWTs with the key imported into Transit so it never leaves Vault; GATEHOUSE_GITHUB_APP_KV_PATH selects a PEM on the KV mount as fallback.
+// githubAppSigner signs App JWTs with the key imported into Transit so it never leaves Vault; GATEHOUSE_GITHUB_APP_KV_PATH selects a KV PEM as fallback.
 func githubAppSigner(client *hashicorp.Client, getenv func(string) string) (githubapp.JWTSigner, error) {
 	if key := getenv("GATEHOUSE_GITHUB_APP_TRANSIT_KEY"); key != "" {
 		mount := getenv("GATEHOUSE_GITHUB_APP_TRANSIT_MOUNT")
@@ -355,7 +355,7 @@ func boundedSetting(getenv func(string) string, name string, def, max int) (int,
 	return n, nil
 }
 
-// githubGraphQLBudget is the per-installation GraphQL budget: nil unless GATEHOUSE_GITHUB_GRAPHQL_BUDGET is "enforce", with its floor from GATEHOUSE_GITHUB_GRAPHQL_BUDGET_FLOOR.
+// githubGraphQLBudget is the per-installation GraphQL budget: nil unless GATEHOUSE_GITHUB_GRAPHQL_BUDGET is "enforce"; floor from ..._BUDGET_FLOOR.
 func githubGraphQLBudget(getenv func(string) string) (*mitm.GitHubBudget, error) {
 	switch getenv("GATEHOUSE_GITHUB_GRAPHQL_BUDGET") {
 	case "":

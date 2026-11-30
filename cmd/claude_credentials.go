@@ -11,7 +11,7 @@ import (
 // keychainItemName is the macOS Keychain service name Claude Code stores its OAuth credential under.
 const keychainItemName = "Claude Code-credentials"
 
-// populateClaudeCredentialsFromKeychain copies the macOS Keychain credential to ~/.claude/.credentials.json without overwriting an existing, possibly newer file.
+// populateClaudeCredentialsFromKeychain copies the macOS Keychain credential to ~/.claude/.credentials.json without overwriting a possibly newer file.
 // Best-effort: failures are swallowed so the container still starts.
 func populateClaudeCredentialsFromKeychain(hostAgentDir string) {
 	if runtime.GOOS != "darwin" {

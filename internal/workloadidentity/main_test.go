@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/imagerule"
+	"github.com/trmlabs/trm-gatehouse/internal/imagerule"
 )
 
 // Image prefixes in this package's tests lie under one example registry.

@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
-// AutomationSettingsConfig, in self mode only, has a Cursor worker's sidecar write the broker's plain settings for the run's Automation to File as shell exports.
+// AutomationSettingsConfig, in self mode only, has a Cursor worker's or Claude runner's sidecar write the broker's plain settings for the run's Automation to File as shell exports.
 type AutomationSettingsConfig struct {
 	File string `json:"file"`
 	// WaitSeconds bounds how long the file may be missing after the sidecar starts (default 180, 1 to 3600).
@@ -38,8 +38,8 @@ const (
 )
 
 func (s *AutomationSettingsConfig) validate(c FixedConfig) error {
-	// Only a sidecar relaying a Cursor run's token can name an Automation.
-	if !c.Self || c.Shared != nil || c.Connect == nil || c.Connect.Upstream.SessionSocketDir == "" {
+	// Only a sidecar relaying a run's token (a Cursor socket or a Claude session file) can name an Automation.
+	if !c.Self || c.Shared != nil || c.Connect == nil || (c.Connect.Upstream.SessionSocketDir == "" && c.Connect.Upstream.SessionFile == "") {
 		return errConfig
 	}
 	if !filepath.IsAbs(s.File) || filepath.Clean(s.File) != s.File || filepath.Dir(s.File) == "/" || strings.ContainsAny(s.File, "\r\n") {

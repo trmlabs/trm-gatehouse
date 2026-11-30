@@ -321,3 +321,24 @@ func TestClaudeTokenExpiry(t *testing.T) {
 		}
 	}
 }
+
+// Claims the verifier does not read are named, sorted, for a log line; their values never leave the token.
+func TestUnrecognizedClaimsAreNamed(t *testing.T) {
+	_, v, key, now := setup(t)
+	s, err := v.Verify(context.Background(), sign(t, key, "k1", personClaims(*now)))
+	if err != nil || s.Unrecognized != nil {
+		t.Fatalf("known claims: %+v %v", s.Unrecognized, err)
+	}
+	c := personClaims(*now)
+	c["sub"], c["jti"], c["ccr:session_id"], c["account_email"] = "user:user_1", "j1", "cse_1", "alice@example.com"
+	c["ccr:trigger_id"], c["routine"] = "trg_1", map[string]any{"id": "r1"}
+	c["act"] = map[string]any{"sub": "user:user_1", "email": "alice@example.com", "attested_by": "x", "routine_id": "r1"}
+	c["bad name\n"], c[strings.Repeat("z", 65)] = 1, 1
+	s, err = v.Verify(context.Background(), sign(t, key, "k1", c))
+	if err != nil || s.Kind != KindPerson {
+		t.Fatalf("session %+v err %v", s, err)
+	}
+	if got := strings.Join(s.Unrecognized, ","); got != "act.routine_id,ccr:trigger_id,other,routine" {
+		t.Fatalf("unrecognized %q", got)
+	}
+}

@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/pgproxy"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/pgproxy"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 type agentAuthAdapter struct{ resolver brokercore.SessionResolver }
@@ -169,7 +169,8 @@ func (s *Server) DatabaseResolver() pgproxy.DatabaseResolver {
 	return NewStoreDatabaseResolver(s.store)
 }
 
-// SeedDatabaseServices seeds the store from GATEHOUSE_DB_SERVICES once per service, leaving services already in the store (even after deletion or API edits) untouched; unknown vaults are skipped with a warning.
+// SeedDatabaseServices seeds the store from GATEHOUSE_DB_SERVICES once per service, leaving services
+// already in the store untouched; unknown vaults are skipped with a warning.
 func (s *Server) SeedDatabaseServices(ctx context.Context, byVault map[string][]pgproxy.DatabaseService) (int, error) {
 	seeded := 0
 	for vaultName, services := range byVault {

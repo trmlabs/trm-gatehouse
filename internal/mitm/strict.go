@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/agenttoken"
-	"github.com/Infisical/agent-vault/internal/broker"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/ratelimit"
-	"github.com/Infisical/agent-vault/internal/requestlog"
-	"github.com/Infisical/agent-vault/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/agenttoken"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/ratelimit"
+	"github.com/trmlabs/trm-gatehouse/internal/requestlog"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
 const strictResponseLimit = 1 << 20

@@ -10,10 +10,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
-// The cross-cluster listener admits only proxy-attested identities and carries both protocols on one port: a PostgreSQL stream opens with its attestation preamble, HTTP with CONNECT; anything else is closed.
+// The cross-cluster listener admits only proxy-attested identities on one port: a PostgreSQL stream
+// opens with its attestation preamble, HTTP with CONNECT; anything else is closed.
 
 // EnableCrossCluster opens the listener on 127.0.0.1 behind a same-Pod TLS front that sends a PROXY header. It needs the credential proxy.
 func (s *Server) EnableCrossCluster(addr string) error {
@@ -160,7 +161,8 @@ const (
 	routeCertificate = "certificate"
 )
 
-// routeCrossCluster peeks the PROXY header and first eight bytes without consuming them. A shared proxy's certificate request (HTTP POST) goes to the certificate server with the proxy's address as remote address.
+// routeCrossCluster peeks the PROXY header and first eight bytes without consuming them; a shared
+// proxy's certificate request (HTTP POST) goes to the certificate server.
 func routeCrossCluster(c net.Conn) (net.Conn, string, error) {
 	_ = c.SetReadDeadline(time.Now().Add(crossClusterRouteTimeout))
 	defer func() { _ = c.SetReadDeadline(time.Time{}) }()

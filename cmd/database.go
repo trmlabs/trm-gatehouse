@@ -9,8 +9,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/Infisical/agent-vault/internal/server"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/server"
 )
 
 // databaseServiceView mirrors the server's view of a database; it holds references, never a password.

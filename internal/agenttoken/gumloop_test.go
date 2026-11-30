@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/authorize"
-	"github.com/Infisical/agent-vault/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
 func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }

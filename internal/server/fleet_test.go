@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/pgproxy"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/pgproxy"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 type sessionStore struct{ err error }

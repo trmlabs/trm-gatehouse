@@ -7,7 +7,7 @@ import (
 	"net"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 // kindedListener tags every connection with the identity kinds it admits,

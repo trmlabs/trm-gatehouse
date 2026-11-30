@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/authorize/authorizetest"
-	"github.com/Infisical/agent-vault/internal/entitlement"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize/authorizetest"
+	"github.com/trmlabs/trm-gatehouse/internal/entitlement"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 const tokenAgentHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -147,12 +147,12 @@ func TestCursorRunCannotUseAGumloopAgentsBlock(t *testing.T) {
 
 func TestAttributeNamesAGumloopAgentAndNoRunBorrowsItsBlock(t *testing.T) {
 	pool, _ := tokenCatalog(t, true, gumloopAgent).Pool("automations")
-	got := Attribute(context.Background(), pool, "", Claims{TokenAgent: "gl-1", TokenSource: SourceGumloopOIDC}, nil)
+	got := Attribute(context.Background(), pool, "", Claims{TokenAgent: "gl-1", TokenSource: SourceGumloopOIDC}, nil, nil)
 	if got.Source != SourceGumloopOIDC || got.Automation != "gl-1" || got.AutomationName != "gumloop-one" {
 		t.Fatalf("%+v", got)
 	}
 	runs := cursorRuns{"run-gl": automationRun("alice@example.com", "bc-1", "gl-1")}
-	if got := Attribute(context.Background(), pool, "run-gl", Claims{}, runs); got.AutomationName != "" || got.AutomationOwner != "" {
+	if got := Attribute(context.Background(), pool, "run-gl", Claims{}, runs, nil); got.AutomationName != "" || got.AutomationOwner != "" {
 		t.Errorf("a run naming a Gumloop agent was given its block's name: %+v", got)
 	}
 }
@@ -198,10 +198,10 @@ func TestSignedTokenAgentIsDecidedForItsBlockAndHarness(t *testing.T) {
 		t.Errorf("a token with no signed source: %+v", who)
 	}
 	// A refusal made before any entry is authorized still names the signed token's run and actor.
-	if got := Attribute(context.Background(), pool, "", Claims{TokenAgent: "signed-1", TokenSource: SourceSignedToken, TokenRun: "42:1", TokenActor: "octo-cat"}, nil); got.Automation != "signed-1" || got.Run != "42:1" || got.RunPerson != "octo-cat" {
+	if got := Attribute(context.Background(), pool, "", Claims{TokenAgent: "signed-1", TokenSource: SourceSignedToken, TokenRun: "42:1", TokenActor: "octo-cat"}, nil, nil); got.Automation != "signed-1" || got.Run != "42:1" || got.RunPerson != "octo-cat" {
 		t.Errorf("attribute: %+v", got)
 	}
-	if got := Attribute(context.Background(), pool, "", Claims{TokenAgent: "signed-1", TokenRun: "42", TokenActor: "x"}, nil); got.Run != "" || got.RunPerson != "" {
+	if got := Attribute(context.Background(), pool, "", Claims{TokenAgent: "signed-1", TokenRun: "42", TokenActor: "x"}, nil, nil); got.Run != "" || got.RunPerson != "" {
 		t.Errorf("attribute for a token with no signed source: %+v", got)
 	}
 	// A Cursor run token may not name a signed-token block's id, and a Cursor Automation is not reachable by a signed token.
@@ -242,7 +242,7 @@ func TestCursorRunCannotUseAGoogleAgentsBlock(t *testing.T) {
 
 func TestAttributeNamesAGoogleAgent(t *testing.T) {
 	pool, _ := tokenCatalog(t, true, googleAgent).Pool("automations")
-	got := Attribute(context.Background(), pool, "", Claims{TokenAgent: "gg-1", TokenSource: SourceGoogleOIDC}, nil)
+	got := Attribute(context.Background(), pool, "", Claims{TokenAgent: "gg-1", TokenSource: SourceGoogleOIDC}, nil, nil)
 	if got.Source != SourceGoogleOIDC || got.Automation != "gg-1" || got.AutomationName != "google-one" {
 		t.Fatalf("%+v", got)
 	}

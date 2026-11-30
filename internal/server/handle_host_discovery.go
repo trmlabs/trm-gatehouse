@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
 )
 
 const (

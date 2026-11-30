@@ -3,10 +3,10 @@ VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT  := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 DATE    := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -s -w \
-	-X github.com/Infisical/agent-vault/cmd.version=$(VERSION) \
-	-X github.com/Infisical/agent-vault/cmd.commit=$(COMMIT) \
-	-X github.com/Infisical/agent-vault/cmd.date=$(DATE) \
-	-X github.com/Infisical/agent-vault/cmd.posthogAPIKey=$(POSTHOG_API_KEY)
+	-X github.com/trmlabs/trm-gatehouse/cmd.version=$(VERSION) \
+	-X github.com/trmlabs/trm-gatehouse/cmd.commit=$(COMMIT) \
+	-X github.com/trmlabs/trm-gatehouse/cmd.date=$(DATE) \
+	-X github.com/trmlabs/trm-gatehouse/cmd.posthogAPIKey=$(POSTHOG_API_KEY)
 
 .PHONY: build dev test lint coverage test-all clean docker web web-dev sdk-ts sdk-ts-test
 

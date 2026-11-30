@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/Infisical/agent-vault/internal/broker"
-	"github.com/Infisical/agent-vault/internal/catalog"
-	"github.com/Infisical/agent-vault/internal/proposal"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/catalog"
+	"github.com/trmlabs/trm-gatehouse/internal/proposal"
 )
 
 // rejectDeprecatedDescription returns the index of the first service with the removed `description` field, or -1 (also -1 on malformed JSON).

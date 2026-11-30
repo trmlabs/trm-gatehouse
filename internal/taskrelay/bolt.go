@@ -8,7 +8,7 @@ import (
 	"net"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/bolt"
+	"github.com/trmlabs/trm-gatehouse/internal/bolt"
 )
 
 // BoltListenerConfig is one Bolt port routed by login user name (the catalog entry) with Placeholder as password.

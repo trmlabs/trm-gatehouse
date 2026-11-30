@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // DefaultMaxRequestBytes is the default request body cap on the MITM ingress, separate from the control-plane limitBody.

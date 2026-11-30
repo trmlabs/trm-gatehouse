@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/broker"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // reservedVaultNames are names that conflict with /vaults/* frontend routes.

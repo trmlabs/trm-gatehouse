@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 // RefusalHeader names, on every catalog-adapter refusal, a fixed code from the refusals table that an agent can branch on; never request data.
@@ -38,6 +38,7 @@ var refusals = map[string]refusalKind{
 	"broker_unavailable":       {status: http.StatusServiceUnavailable, retryAfter: 1, next: "this broker cannot take the request now; " + nextRetry},
 	"key_unavailable":          {status: http.StatusServiceUnavailable, retryAfter: 5, next: "the destination key could not be read; " + nextRetry},
 	"token_unavailable":        {status: http.StatusServiceUnavailable, retryAfter: 5, next: "a token for the destination could not be minted; " + nextRetry},
+	"cursor_exchange_failed":   {status: http.StatusServiceUnavailable, retryAfter: 5, next: "the broker could not exchange its Cursor key for an access token; " + nextRetry},
 	"client_cert_unavailable":  {status: http.StatusServiceUnavailable, retryAfter: 5, next: "the client certificate for the destination could not be read; " + nextRetry},
 	"target_lookup":            {status: http.StatusServiceUnavailable, retryAfter: 5, next: "GitHub could not be asked what this GraphQL request's pull request or label is; " + nextRetry},
 	"seed_unavailable":         {status: http.StatusServiceUnavailable, retryAfter: 5, next: "the browser session could not be prepared; " + nextRetry},
@@ -116,12 +117,13 @@ var refusals = map[string]refusalKind{
 	"requester_unverifiable": {next: nextReport},
 	"refused":                {next: "the broker refused this request; " + nextReport},
 
-	// Lasting, on a Cursor Automation's run.
-	"not_automation":            {next: "this pool serves only runs a listed Cursor Automation started; " + nextNotAllowed},
+	// Lasting, on an Automation's run.
+	"not_automation":            {next: "this pool serves only runs a listed Cursor Automation or service account started; " + nextNotAllowed},
 	"automation_unlisted":       {next: "the catalog lists no Automation with this run's id; " + nextNotAllowed},
 	"automation_on_person_pool": {next: "a run a Cursor Automation started is not served on a pool for people's own runs; " + nextNotAllowed},
 	"automation_not_granted":    {next: "the catalog does not list this destination for this run's Automation; " + nextNotAllowed},
 	"automation_read_only":      {next: "the catalog gives this run's Automation fetch and reads only on this GitHub destination, not pushes or pull request changes; " + nextNotAllowed},
+	"claude_owner_unlisted":     {next: "the catalog names no Automation for the person who owns this Claude session on this pool; " + nextNotAllowed},
 
 	// Lasting, on a subagent's run or its registration (authorize.RegisterSubagent).
 	"subagents_not_granted": {next: "the catalog does not let this Automation's runs register subagents; " + nextNotAllowed},

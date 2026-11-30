@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Infisical/agent-vault/internal/pidfile"
-	"github.com/Infisical/agent-vault/internal/store"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/pidfile"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 var migrateDBCmd = &cobra.Command{

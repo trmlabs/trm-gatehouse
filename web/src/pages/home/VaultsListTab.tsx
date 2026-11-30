@@ -4,8 +4,6 @@ import type { AuthContext } from "../../router";
 import Sheet from "../../components/Sheet";
 import VaultForm, {
   emptyVaultForm,
-  infisicalFieldsValid,
-  buildInfisicalConfig,
   hashicorpFieldsValid,
   buildHashicorpConfig,
   type VaultFormValues,
@@ -386,20 +384,7 @@ function CreateVaultButton({ onCreated }: { onCreated: (name: string) => void })
     setSubmitting(true);
     setError("");
     const body: Record<string, unknown> = { name: trimmed };
-    if (values.kind === "infisical") {
-      if (!infisicalFieldsValid(values)) {
-        setError("Project ID and environment are required for Infisical.");
-        setSubmitting(false);
-        return;
-      }
-      try {
-        body.credential_store = { kind: "infisical", config: buildInfisicalConfig(values) };
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Invalid Infisical config.");
-        setSubmitting(false);
-        return;
-      }
-    } else if (values.kind === "hashicorp") {
+    if (values.kind === "hashicorp") {
       if (!hashicorpFieldsValid(values)) {
         setError("Mount and secret path are required for HashiCorp Vault.");
         setSubmitting(false);
@@ -427,7 +412,6 @@ function CreateVaultButton({ onCreated }: { onCreated: (name: string) => void })
     }
   }
 
-  const infisicalAvailable = availableStores.includes("infisical");
   const hashicorpAvailable = availableStores.includes("hashicorp");
 
   return (
@@ -463,7 +447,6 @@ function CreateVaultButton({ onCreated }: { onCreated: (name: string) => void })
               loading={submitting}
               disabled={
                 !values.name.trim() ||
-                !infisicalFieldsValid(values) ||
                 !hashicorpFieldsValid(values)
               }
             >
@@ -478,7 +461,6 @@ function CreateVaultButton({ onCreated }: { onCreated: (name: string) => void })
             setValues((v) => ({ ...v, ...patch }));
             setError("");
           }}
-          infisicalOptionDisabled={!infisicalAvailable}
           hashicorpOptionDisabled={!hashicorpAvailable}
           namePlaceholder="e.g. my-project"
           autoFocusName
@@ -486,10 +468,7 @@ function CreateVaultButton({ onCreated }: { onCreated: (name: string) => void })
           error={error}
           storeTooltip={
             <>
-              Built-in keeps credentials in Gatehouse. Infisical and HashiCorp Vault sync read-only from your external instance.
-              {!infisicalAvailable && (
-                <> Set <code>INFISICAL_URL</code> on the server to enable Infisical-backed vaults.</>
-              )}
+              Built-in keeps credentials in Gatehouse. HashiCorp Vault syncs read-only from your external instance.
               {!hashicorpAvailable && (
                 <> Set <code>VAULT_ADDR</code> on the server to enable HashiCorp-backed vaults.</>
               )}

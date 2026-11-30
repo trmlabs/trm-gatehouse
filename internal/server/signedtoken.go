@@ -8,7 +8,7 @@ import (
 	"net"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 // The signed-token listener carries HTTP CONNECT only and admits only signed-token harness ID tokens.

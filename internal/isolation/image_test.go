@@ -21,7 +21,7 @@ func TestAssetsHash_Format(t *testing.T) {
 
 // TestAssetsHash_Stable pins the embedded assets hash; update it with any asset change, since users rebuild the image on it.
 func TestAssetsHash_Stable(t *testing.T) {
-	const want = "f173f7f205e9"
+	const want = "20deaa3d71fc"
 	got, err := assetsHash()
 	if err != nil {
 		t.Fatalf("assetsHash: %v", err)

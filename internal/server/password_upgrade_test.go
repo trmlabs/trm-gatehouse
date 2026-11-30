@@ -8,9 +8,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/auth"
-	"github.com/Infisical/agent-vault/internal/crypto"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/auth"
+	"github.com/trmlabs/trm-gatehouse/internal/crypto"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // legacyArgon2User swaps a mock user's hash for an Argon2id one, as stored before PBKDF2.

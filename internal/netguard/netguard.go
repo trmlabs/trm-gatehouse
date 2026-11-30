@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
 )
 
 // AllowPrivateFromEnv reports whether GATEHOUSE_ALLOW_PRIVATE_RANGES permits private ranges; default false. Metadata endpoints stay blocked.

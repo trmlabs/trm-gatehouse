@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
 )
 
 // maxRecheckGrace caps how long a session may outlive its last confirmation.

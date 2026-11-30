@@ -25,12 +25,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/actionref"
-	"github.com/Infisical/agent-vault/internal/broker"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/store"
 	vaultapi "github.com/hashicorp/vault/api"
+	"github.com/trmlabs/trm-gatehouse/internal/actionref"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // Starts its own disposable Vault; never uses VAULT_ADDR or credentials from the caller's environment.

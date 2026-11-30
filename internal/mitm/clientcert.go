@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 // Client certificates: an entry's certificate and key come from Vault through a one-minute cache; the key signs the handshake in the broker and goes nowhere else.

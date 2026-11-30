@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/Infisical/agent-vault/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
 )
 
 type discoverService struct {

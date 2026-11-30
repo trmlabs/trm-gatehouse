@@ -3,13 +3,14 @@ package authorize
 import (
 	"encoding/json"
 	"io"
+	"log/slog"
 	"os"
 	"regexp"
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
 // DriftType tags the identity drift line so a log sink can select it from other output.
@@ -101,7 +102,8 @@ func (l *driftLog) prune(now time.Time) {
 	}
 }
 
-// claimDrift lists the claim values a verified run token carries that this broker has not seen; it is read before any binding, so a refused run is still reported.
+// claimDrift lists the claim values a verified run token carries that this broker has not
+// seen; it is read before any binding, so a refused run is still reported.
 func claimDrift(platform string, pool httpcatalog.Pool, s runnerid.Session) []Drift {
 	var out []Drift
 	for _, reason := range []string{s.Unseen, s.Unnamed} {
@@ -146,4 +148,59 @@ func noPersonRemedy(drift []Drift) string {
 		}
 	}
 	return ""
+}
+
+// claimLog logs, at info and once per session, the names of Claude claims the verifier does not read, so a new one is seen.
+type claimLog struct {
+	logger *slog.Logger
+	now    func() time.Time
+	mu     sync.Mutex
+	seen   map[string]time.Time
+}
+
+var claimLogger = &claimLog{now: time.Now}
+
+// report keys on the session id, else the token hash, held for the longest token lifetime in bounded memory.
+func (l *claimLog) report(s runnerid.Session, pool string) {
+	if len(s.Unrecognized) == 0 {
+		return
+	}
+	key := s.Run
+	if key == "" {
+		key = s.TokenSHA256
+	}
+	l.mu.Lock()
+	now := l.now()
+	if l.seen == nil || len(l.seen) >= driftKeys {
+		l.prune(now)
+	}
+	if seen, ok := l.seen[key]; ok && now.Sub(seen) < claimRepeat {
+		l.mu.Unlock()
+		return
+	}
+	l.seen[key] = now
+	l.mu.Unlock()
+	logger := l.logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger.Info("runner token carries claims the broker does not read", slog.String("platform", PlatformClaude), slog.String("pool", pool), slog.Any("claims", s.Unrecognized))
+}
+
+// claimRepeat outlasts any Claude token, so one session logs once.
+const claimRepeat = 12 * time.Hour
+
+func (l *claimLog) prune(now time.Time) {
+	if l.seen == nil {
+		l.seen = map[string]time.Time{}
+		return
+	}
+	for k, t := range l.seen {
+		if now.Sub(t) >= claimRepeat {
+			delete(l.seen, k)
+		}
+	}
+	if len(l.seen) >= driftKeys {
+		l.seen = map[string]time.Time{}
+	}
 }

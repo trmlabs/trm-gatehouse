@@ -5,9 +5,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/session"
 	"github.com/jedib0t/go-pretty/v6/table"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/session"
 )
 
 var authSessionsCmd = &cobra.Command{

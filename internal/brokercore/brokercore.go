@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Infisical/agent-vault/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
 )
 
 // DefaultMaxResponseBytes is the default response body cap on the MITM ingress; 0 means unlimited (streamed, no OOM risk).

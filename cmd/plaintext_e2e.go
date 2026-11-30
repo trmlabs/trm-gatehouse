@@ -5,7 +5,7 @@ package cmd
 import (
 	"log/slog"
 
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 // testPlaintextDatabases honours GATEHOUSE_CATALOG_PLAINTEXT_DATABASES in the e2e build only, for the TLS-less Kind fixture.

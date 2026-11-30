@@ -9,8 +9,8 @@ import (
 	"testing/iotest"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/injection"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/injection"
 )
 
 type stuckScreener struct{ release chan struct{} }

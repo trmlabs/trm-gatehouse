@@ -3,7 +3,7 @@ package cmd
 import (
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
 )
 
 func TestHostWarnings(t *testing.T) {

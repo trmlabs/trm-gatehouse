@@ -31,6 +31,16 @@ func checkRunnerSessionPins(t *testing.T, s *SQLStore) {
 	if _, err := s.BindRunnerSession(ctx, "", "pod-a", hour); err == nil {
 		t.Fatal("empty token pinned")
 	}
+	// A read returns a live pin and sets none.
+	if pod, found, err := s.RunnerSessionPin(ctx, "tok-1"); err != nil || !found || pod != "pod-a" {
+		t.Fatalf("read pin: %q %v %v", pod, found, err)
+	}
+	if _, found, err := s.RunnerSessionPin(ctx, "tok-unset"); err != nil || found {
+		t.Fatalf("unset pin: %v %v", found, err)
+	}
+	if _, found, _ := s.RunnerSessionPin(ctx, "tok-unset"); found {
+		t.Fatal("a read set a pin")
+	}
 }
 
 // A Pod has a session once its run owner is pinned, and not after that pin expires.

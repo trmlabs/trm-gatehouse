@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 // forwardGCP serves a gcp entry: the worker holds at most the placeholder, and the broker adds a token minted for this entry alone (downscoped, impersonated, or an ID token).

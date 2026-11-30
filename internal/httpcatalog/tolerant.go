@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
-	"github.com/Infisical/agent-vault/internal/imagerule"
+	"github.com/trmlabs/trm-gatehouse/internal/imagerule"
 )
 
 // Dropped names one part a tolerant load left out, and why; names are safe to log, reasons carry no entry contents.
@@ -152,6 +153,29 @@ func ParseTolerant(data []byte) (Catalog, []Dropped, error) {
 		}
 		pools = kept
 	}
+	// An automation pool naming a ccpool_ ID needs a kept Claude harness and an environment of its own, or it is dropped alone.
+	dropPool := func(name string, err error) {
+		pools = slices.DeleteFunc(pools, func(p keptPool) bool { return p.pool.Name == name })
+		harnesses = slices.DeleteFunc(harnesses, func(h keptHarness) bool { return h.harness.Authorization.PoolName == name })
+		delete(poolByName, name)
+		drop("pool", name, err)
+	}
+	claude := map[string]bool{}
+	for _, h := range harnesses {
+		claude[h.harness.Authorization.PoolName] = claude[h.harness.Authorization.PoolName] || claudeAutomationHarness(h.harness)
+	}
+	for _, p := range slices.Clone(pools) {
+		if p.pool.Identity == IdentityCursorAutomation && p.pool.CCPoolID != "" && !claude[p.pool.Name] {
+			dropPool(p.pool.Name, errors.New("names a ccpoolID but no Claude automation harness"))
+		}
+	}
+	list := make([]Pool, len(pools))
+	for i, p := range pools {
+		list[i] = p.pool
+	}
+	for _, clash := range sharedAutomationEnvironments(list) {
+		dropPool(clash.name, fmt.Errorf("names pool %q's ccpoolID; an automation pool's Claude environment serves no other pool", clash.other))
+	}
 
 	type keptEntry struct {
 		raw   json.RawMessage
@@ -246,7 +270,9 @@ func ParseTolerant(data []byte) (Catalog, []Dropped, error) {
 	automations = dropDuplicates(automations, func(a keptAutomation) string { return a.id }, func(a keptAutomation) {
 		drop("automation", a.id, errors.New("duplicate automation id"))
 	})
-	automations = dropClaims(automations, func(a keptAutomation) []claim { return append(googleClaims(a.block), signedClaims(a.block)...) }, func(a keptAutomation, c claim) {
+	automations = dropClaims(automations, func(a keptAutomation) []claim {
+		return slices.Concat(googleClaims(a.block), signedClaims(a.block), claudeOwnerClaims(a.block), serviceAccountClaims(a.block))
+	}, func(a keptAutomation, c claim) {
 		drop("automation", a.id, errors.New(c.conflict()))
 	})
 
@@ -409,6 +435,22 @@ func signedClaims(a Automation) []claim {
 		return nil
 	}
 	return []claim{{key: "signed " + t.Harness + "\x00" + t.Subject, reason: "names a signed-token harness and subject another automation names"}}
+}
+
+// claudeOwnerClaims mirrors indexClaudeOwners' check that one person owns at most one block.
+func claudeOwnerClaims(a Automation) []claim {
+	if a.ClaudeOwner == "" {
+		return nil
+	}
+	return []claim{{key: "claude " + a.ClaudeOwner, reason: "names a claudeOwner another automation names"}}
+}
+
+// serviceAccountClaims mirrors indexCursorServiceAccounts' check that one Cursor service account belongs to one block.
+func serviceAccountClaims(a Automation) []claim {
+	if a.CursorServiceAccount == "" {
+		return nil
+	}
+	return []claim{{key: "cursor service account " + a.CursorServiceAccount, reason: "names a cursorServiceAccount another automation names"}}
 }
 
 // dropClaims drops every part holding a claim that conflicts with another claim on the same key, itself included.

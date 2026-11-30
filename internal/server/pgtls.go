@@ -12,7 +12,8 @@ import (
 	"time"
 )
 
-// The broker terminates TLS itself so pool admission sees the worker's own address without a PROXY header; the handshake runs in the connection handler under its startup deadline and pending/serving caps.
+// The broker terminates TLS itself so pool admission sees the worker's own address without a PROXY
+// header; the handshake runs under the startup deadline and pending/serving caps.
 
 const pgTLSReloadInterval = time.Second
 
@@ -23,7 +24,8 @@ type pgTLSFront struct {
 	certs *certificateFiles
 }
 
-// EnablePostgresTLS reads certFile and keyFile now (a bad pair fails startup) and re-reads on change. It cannot be combined with the cross-cluster listener, whose front sends a PROXY header.
+// EnablePostgresTLS reads certFile and keyFile now (a bad pair fails startup) and re-reads on change.
+// It cannot be combined with the cross-cluster listener, whose front sends PROXY.
 func (s *Server) EnablePostgresTLS(addr, certFile, keyFile string) error {
 	if s.crossClusterAddr != "" {
 		return errors.New("the PostgreSQL TLS listener cannot be combined with the cross-cluster listener")

@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/agenttoken"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/mitm"
-	"github.com/Infisical/agent-vault/internal/server"
+	"github.com/trmlabs/trm-gatehouse/internal/agenttoken"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/mitm"
+	"github.com/trmlabs/trm-gatehouse/internal/server"
 )
 
 const agentCatalogHead = `harnesses:

@@ -5,7 +5,7 @@ import (
 	"net"
 	"strconv"
 
-	"github.com/Infisical/agent-vault/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
 )
 
 // Status represents the lifecycle state of a proposal.

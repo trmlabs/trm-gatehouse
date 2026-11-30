@@ -13,14 +13,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auth"
-	"github.com/Infisical/agent-vault/internal/envcompat"
-	"github.com/Infisical/agent-vault/internal/pidfile"
-	"github.com/Infisical/agent-vault/internal/session"
-	"github.com/Infisical/agent-vault/internal/store"
-	"github.com/Infisical/agent-vault/internal/telemetry"
 	"github.com/charmbracelet/huh"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/auth"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/pidfile"
+	"github.com/trmlabs/trm-gatehouse/internal/session"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/telemetry"
 	"golang.org/x/term"
 )
 

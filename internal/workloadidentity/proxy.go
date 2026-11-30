@@ -11,8 +11,8 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/imagerule"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/imagerule"
 )
 
 // ProxyBinding makes a Binding a shared proxy's: namespace, account and account UID name one proxy service account, and the broker admits the agent Pods it attests;

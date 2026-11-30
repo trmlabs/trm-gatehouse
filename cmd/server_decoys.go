@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/decoy"
-	"github.com/Infisical/agent-vault/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/decoy"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
 )
 
 var sharedDecoys struct {

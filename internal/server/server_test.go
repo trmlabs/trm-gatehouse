@@ -17,12 +17,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Infisical/agent-vault/internal/auth"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/crypto"
-	"github.com/Infisical/agent-vault/internal/infisical"
-	"github.com/Infisical/agent-vault/internal/notify"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/auth"
+	"github.com/trmlabs/trm-gatehouse/internal/crypto"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/notify"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // tp is an alias for timePtr (defined in server.go, same package).
@@ -1323,14 +1322,6 @@ func (m *mockStore) DeleteVaultCredentialStore(_ context.Context, vaultID string
 	return nil
 }
 
-func (m *mockStore) InsertDynamicSecretLease(_ context.Context, _ store.DynamicSecretLease) error {
-	return nil
-}
-func (m *mockStore) DeleteDynamicSecretLease(_ context.Context, _ string) error { return nil }
-func (m *mockStore) ListDynamicSecretLeases(_ context.Context) ([]store.DynamicSecretLease, error) {
-	return nil, nil
-}
-
 func (m *mockStore) GetCredentialOAuth(_ context.Context, _, _ string) (*store.CredentialOAuth, error) {
 	return nil, nil
 }
@@ -1983,7 +1974,7 @@ func TestCredentialsSetSuccess(t *testing.T) {
 func TestCredentialsSetRejectedForExternalStore(t *testing.T) {
 	ms, token := setupMockStoreWithSession(t)
 	ms.credStores["root-ns-id"] = &store.VaultCredentialStore{
-		VaultID: "root-ns-id", Kind: "infisical",
+		VaultID: "root-ns-id", Kind: "hashicorp",
 	}
 	encKey := make([]byte, 32)
 	srv := newTestServer(withStore(ms), withEncKey(encKey))
@@ -2008,7 +1999,7 @@ func TestCredentialsSetRejectedForExternalStore(t *testing.T) {
 func TestCredentialsDeleteRejectedForExternalStore(t *testing.T) {
 	ms, token := setupMockStoreWithSession(t)
 	ms.credStores["root-ns-id"] = &store.VaultCredentialStore{
-		VaultID: "root-ns-id", Kind: "infisical",
+		VaultID: "root-ns-id", Kind: "hashicorp",
 	}
 	srv := newTestServer(withStore(ms))
 
@@ -3379,16 +3370,16 @@ func TestOwnerCannotAccessVaultWithoutGrant(t *testing.T) {
 	}
 }
 
-// GET /v1/instance/credential-stores lists only kinds the caller can create: "infisical" needs a client and owner role.
+// GET /v1/instance/credential-stores lists only kinds the caller can create: "hashicorp" needs a client and owner role.
 func TestInstanceCredentialStores(t *testing.T) {
 	cases := []struct {
 		name            string
 		asMember        bool
-		attachInfisical bool
+		attachHashicorp bool
 		want            []string
 	}{
-		{"owner sees builtin only when no infisical client", false, false, []string{store.CredentialStoreBuiltin}},
-		{"owner sees both when client attached", false, true, []string{store.CredentialStoreBuiltin, store.CredentialStoreInfisical}},
+		{"owner sees builtin only when no hashicorp client", false, false, []string{store.CredentialStoreBuiltin}},
+		{"owner sees both when client attached", false, true, []string{store.CredentialStoreBuiltin, store.CredentialStoreHashicorp}},
 		{"member sees builtin only even when client attached", true, true, []string{store.CredentialStoreBuiltin}},
 	}
 	for _, tc := range cases {
@@ -3399,8 +3390,8 @@ func TestInstanceCredentialStores(t *testing.T) {
 				token = setupMemberSession(t, ms)
 			}
 			srv := newTestServer(withStore(ms))
-			if tc.attachInfisical {
-				srv.AttachInfisical(&infisical.Client{})
+			if tc.attachHashicorp {
+				srv.AttachHashicorp(&hashicorp.Client{})
 			}
 
 			req := httptest.NewRequest(http.MethodGet, "/v1/instance/credential-stores", nil)
@@ -3429,7 +3420,7 @@ func TestVaultCreateExternalRequiresOwner(t *testing.T) {
 	memberToken := setupMemberSession(t, ms)
 	srv := newTestServer(withStore(ms))
 
-	body := `{"name":"loot","credential_store":{"kind":"infisical","config":{"project_id":"p","environment":"prod","secret_path":"/"},"poll_interval_seconds":60}}`
+	body := `{"name":"loot","credential_store":{"kind":"hashicorp","config":{"mount":"secret","secret_path":"p","kv_version":2},"poll_interval_seconds":60}}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/vaults", strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+memberToken)
 	req.Header.Set("Content-Type", "application/json")
@@ -3456,8 +3447,8 @@ func patchCredentialStore(t *testing.T, srv *Server, token, vault, body string) 
 func TestVaultCredentialStoreSwitchToBuiltin(t *testing.T) {
 	ms, ownerToken := setupMockStoreWithSession(t)
 	ms.credStores["root-ns-id"] = &store.VaultCredentialStore{
-		VaultID: "root-ns-id", Kind: "infisical",
-		ConfigJSON: `{"project_id":"p","environment":"dev","secret_path":"/"}`,
+		VaultID: "root-ns-id", Kind: "hashicorp",
+		ConfigJSON: `{"mount":"secret","secret_path":"p","kv_version":2}`,
 	}
 	srv := newTestServer(withStore(ms))
 
@@ -3501,35 +3492,6 @@ func TestVaultCredentialStoreSwitchInvalidKind(t *testing.T) {
 	}
 }
 
-// Switching to Infisical when the server has no Infisical client must 503,
-// mirroring the create gate.
-func TestVaultCredentialStoreSwitchToInfisicalNoClient(t *testing.T) {
-	ms, ownerToken := setupMockStoreWithSession(t)
-	srv := newTestServer(withStore(ms)) // no AttachInfisical → infisicalClient nil
-
-	body := `{"kind":"infisical","config":{"project_id":"p","environment":"dev","secret_path":"/"},"poll_interval_seconds":60}`
-	rec := patchCredentialStore(t, srv, ownerToken, "default", body)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 without infisical client, got %d: %s", rec.Code, rec.Body.String())
-	}
-}
-
-// Connecting to Infisical is owner-only; a non-owner admin gets 403 even with a client attached.
-func TestVaultCredentialStoreSwitchToInfisicalRequiresOwner(t *testing.T) {
-	ms, _ := setupMockStoreWithSession(t)
-	adminToken := setupMemberSession(t, ms, "root-ns-id")
-	// Promote to vault admin while leaving the instance role at "member".
-	ms.GrantVaultRole(context.Background(), "member-user-id", "user", "root-ns-id", "admin")
-	srv := newTestServer(withStore(ms))
-	srv.AttachInfisical(&infisical.Client{})
-
-	body := `{"kind":"infisical","config":{"project_id":"p","environment":"dev","secret_path":"/"},"poll_interval_seconds":60}`
-	rec := patchCredentialStore(t, srv, adminToken, "default", body)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 for non-owner vault admin, got %d: %s", rec.Code, rec.Body.String())
-	}
-}
-
 // Disconnecting (switch to builtin) stays allowed for a non-owner vault admin —
 // only the connect path is owner-gated.
 func TestVaultCredentialStoreSwitchToBuiltinAllowsAdmin(t *testing.T) {
@@ -3537,8 +3499,8 @@ func TestVaultCredentialStoreSwitchToBuiltinAllowsAdmin(t *testing.T) {
 	adminToken := setupMemberSession(t, ms, "root-ns-id")
 	ms.GrantVaultRole(context.Background(), "member-user-id", "user", "root-ns-id", "admin")
 	ms.credStores["root-ns-id"] = &store.VaultCredentialStore{
-		VaultID: "root-ns-id", Kind: "infisical",
-		ConfigJSON: `{"project_id":"p","environment":"dev","secret_path":"/"}`,
+		VaultID: "root-ns-id", Kind: "hashicorp",
+		ConfigJSON: `{"mount":"secret","secret_path":"p","kv_version":2}`,
 	}
 	srv := newTestServer(withStore(ms))
 
@@ -3548,48 +3510,14 @@ func TestVaultCredentialStoreSwitchToBuiltinAllowsAdmin(t *testing.T) {
 	}
 }
 
-// infisical_available is owner-gated: true for an owner, false for a non-owner vault admin.
-func TestVaultSettingsInfisicalAvailableOwnerGated(t *testing.T) {
-	settingsAvailable := func(t *testing.T, srv *Server, token string) bool {
-		t.Helper()
-		req := httptest.NewRequest(http.MethodGet, "/v1/vaults/default/settings", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		rec := httptest.NewRecorder()
-		srv.httpServer.Handler.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("settings GET: expected 200, got %d: %s", rec.Code, rec.Body.String())
-		}
-		var resp struct {
-			InfisicalAvailable bool `json:"infisical_available"`
-		}
-		if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
-			t.Fatalf("decode: %v", err)
-		}
-		return resp.InfisicalAvailable
-	}
-
-	ms, ownerToken := setupMockStoreWithSession(t)
-	adminToken := setupMemberSession(t, ms, "root-ns-id")
-	ms.GrantVaultRole(context.Background(), "member-user-id", "user", "root-ns-id", "admin")
-	srv := newTestServer(withStore(ms))
-	srv.AttachInfisical(&infisical.Client{})
-
-	if !settingsAvailable(t, srv, ownerToken) {
-		t.Fatalf("expected infisical_available=true for owner")
-	}
-	if settingsAvailable(t, srv, adminToken) {
-		t.Fatalf("expected infisical_available=false for non-owner admin")
-	}
-}
-
 // TestVaultContextRedactsConfigForNonAdmin pins that upstream topology is returned only to vault admins and owners.
 func TestVaultContextRedactsConfigForNonAdmin(t *testing.T) {
 	ms, ownerToken := setupMockStoreWithSession(t)
 	memberToken := setupMemberSession(t, ms, "root-ns-id")
 	ms.credStores["root-ns-id"] = &store.VaultCredentialStore{
 		VaultID:    "root-ns-id",
-		Kind:       "infisical",
-		ConfigJSON: `{"project_id":"secret-proj","environment":"prod","secret_path":"/svc"}`,
+		Kind:       "hashicorp",
+		ConfigJSON: `{"mount":"secret","secret_path":"secret-proj/svc","kv_version":2}`,
 	}
 	srv := newTestServer(withStore(ms))
 
@@ -3615,15 +3543,15 @@ func TestVaultContextRedactsConfigForNonAdmin(t *testing.T) {
 	if asOwner["config"] == nil {
 		t.Fatalf("owner must see config, got %+v", asOwner)
 	}
-	if asOwner["kind"] != "infisical" {
-		t.Fatalf("owner kind: want infisical, got %v", asOwner["kind"])
+	if asOwner["kind"] != "hashicorp" {
+		t.Fatalf("owner kind: want hashicorp, got %v", asOwner["kind"])
 	}
 
 	asMember := hit(memberToken)
 	if _, leaked := asMember["config"]; leaked {
 		t.Fatalf("member must NOT see config, got %+v", asMember)
 	}
-	if asMember["kind"] != "infisical" {
+	if asMember["kind"] != "hashicorp" {
 		t.Fatalf("member must still see kind, got %v", asMember["kind"])
 	}
 }
@@ -3634,8 +3562,8 @@ func TestVaultContextRedactsLastSyncErrorForNonAdmin(t *testing.T) {
 	memberToken := setupMemberSession(t, ms, "root-ns-id")
 	ms.credStores["root-ns-id"] = &store.VaultCredentialStore{
 		VaultID:       "root-ns-id",
-		Kind:          "infisical",
-		ConfigJSON:    `{"project_id":"p","environment":"prod","secret_path":"/"}`,
+		Kind:          "hashicorp",
+		ConfigJSON:    `{"mount":"secret","secret_path":"p","kv_version":2}`,
 		LastSyncError: `duplicate secret key "API_KEY" under both /stripe and /openai; flat key-value cannot disambiguate`,
 	}
 	srv := newTestServer(withStore(ms))
@@ -3672,14 +3600,14 @@ func TestVaultContextRedactsLastSyncErrorForNonAdmin(t *testing.T) {
 // stubFetcher returns canned results so each branch of
 // POST /v1/vaults/{name}/sync can be exercised in isolation.
 type stubFetcher struct {
-	secrets []infisical.Secret
+	secrets []hashicorp.Secret
 	err     error
 }
 
-func (s *stubFetcher) FetchSecrets(_ context.Context, _ infisical.VaultConfig) ([]infisical.Secret, error) {
+func (s *stubFetcher) FetchSecrets(_ context.Context, _ hashicorp.VaultConfig) ([]hashicorp.Secret, error) {
 	return s.secrets, s.err
 }
-func (s *stubFetcher) AuthMethod() infisical.AuthMethod { return infisical.AuthUniversal }
+func (s *stubFetcher) AuthMethod() hashicorp.AuthMethod { return hashicorp.AuthToken }
 
 func TestVaultSyncNow_NotFound(t *testing.T) {
 	ms, token := setupMockStoreWithSession(t)
@@ -3713,10 +3641,10 @@ func TestVaultSyncNow_BuiltinVaultReturns400(t *testing.T) {
 func TestVaultSyncNow_NoSyncerReturns503(t *testing.T) {
 	ms, token := setupMockStoreWithSession(t)
 	ms.credStores["root-ns-id"] = &store.VaultCredentialStore{
-		VaultID: "root-ns-id", Kind: "infisical",
-		ConfigJSON: `{"project_id":"p","environment":"dev","secret_path":"/"}`,
+		VaultID: "root-ns-id", Kind: "hashicorp",
+		ConfigJSON: `{"mount":"secret","secret_path":"p","kv_version":2}`,
 	}
-	srv := newTestServer(withStore(ms)) // intentionally no AttachInfisicalSyncer
+	srv := newTestServer(withStore(ms)) // intentionally no AttachHashicorpSyncer
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/vaults/default/sync", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -3728,16 +3656,16 @@ func TestVaultSyncNow_NoSyncerReturns503(t *testing.T) {
 	}
 	var resp map[string]string
 	_ = json.NewDecoder(rec.Body).Decode(&resp)
-	if resp["code"] != "infisical_not_configured" {
-		t.Fatalf("expected code=infisical_not_configured, got %v", resp)
+	if resp["code"] != "hashicorp_not_configured" {
+		t.Fatalf("expected code=hashicorp_not_configured, got %v", resp)
 	}
 }
 
 // attachStubSyncer wires a Syncer driven by `fetcher` onto srv and returns
 // the populated credStores row so the test can assert post-sync state.
 func attachStubSyncer(t *testing.T, srv *Server, ms *mockStore, fetcher interface {
-	FetchSecrets(context.Context, infisical.VaultConfig) ([]infisical.Secret, error)
-	AuthMethod() infisical.AuthMethod
+	FetchSecrets(context.Context, hashicorp.VaultConfig) ([]hashicorp.Secret, error)
+	AuthMethod() hashicorp.AuthMethod
 }) {
 	t.Helper()
 	dek := make([]byte, 32)
@@ -3745,21 +3673,21 @@ func attachStubSyncer(t *testing.T, srv *Server, ms *mockStore, fetcher interfac
 		dek[i] = byte(i + 1)
 	}
 	srv.encKey = dek
-	syncer := infisical.NewSyncer(ms, fetcher, dek, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	srv.AttachInfisicalSyncer(syncer)
-	srv.AttachInfisical(&infisical.Client{}) // present so other gates relax; not used by RefreshOnce
+	syncer := hashicorp.NewSyncer(ms, fetcher, dek, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv.AttachHashicorpSyncer(syncer)
+	srv.AttachHashicorp(&hashicorp.Client{}) // present so other gates relax; not used by RefreshOnce
 }
 
 func TestVaultSyncNow_Success(t *testing.T) {
 	ms, token := setupMockStoreWithSession(t)
 	ms.credStores["root-ns-id"] = &store.VaultCredentialStore{
-		VaultID: "root-ns-id", Kind: "infisical",
-		ConfigJSON:     `{"project_id":"p","environment":"dev","secret_path":"/"}`,
+		VaultID: "root-ns-id", Kind: "hashicorp",
+		ConfigJSON:     `{"mount":"secret","secret_path":"p","kv_version":2}`,
 		LastSyncStatus: "pending",
 	}
 	srv := newTestServer(withStore(ms))
 	attachStubSyncer(t, srv, ms, &stubFetcher{
-		secrets: []infisical.Secret{{Key: "STRIPE_KEY", Value: "sk_1"}},
+		secrets: []hashicorp.Secret{{Key: "STRIPE_KEY", Value: "sk_1"}},
 	})
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/vaults/default/sync", nil)
@@ -3776,8 +3704,8 @@ func TestVaultSyncNow_Success(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if resp.CredentialStore["kind"] != "infisical" {
-		t.Fatalf("kind: want infisical, got %v", resp.CredentialStore["kind"])
+	if resp.CredentialStore["kind"] != "hashicorp" {
+		t.Fatalf("kind: want hashicorp, got %v", resp.CredentialStore["kind"])
 	}
 	if resp.CredentialStore["last_sync_status"] != "ok" {
 		t.Fatalf("status: want ok, got %v", resp.CredentialStore["last_sync_status"])
@@ -3791,13 +3719,13 @@ func TestVaultSyncNow_Success(t *testing.T) {
 func TestVaultSyncNow_InvalidKeyReturns400(t *testing.T) {
 	ms, token := setupMockStoreWithSession(t)
 	ms.credStores["root-ns-id"] = &store.VaultCredentialStore{
-		VaultID: "root-ns-id", Kind: "infisical",
-		ConfigJSON: `{"project_id":"p","environment":"dev","secret_path":"/"}`,
+		VaultID: "root-ns-id", Kind: "hashicorp",
+		ConfigJSON: `{"mount":"secret","secret_path":"p","kv_version":2}`,
 	}
 	srv := newTestServer(withStore(ms))
 	attachStubSyncer(t, srv, ms, &stubFetcher{
 		// kebab-case key violates broker.CredentialKeyPattern → ErrInvalidKey.
-		secrets: []infisical.Secret{{Key: "stripe-key", Value: "sk_1"}},
+		secrets: []hashicorp.Secret{{Key: "stripe-key", Value: "sk_1"}},
 	})
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/vaults/default/sync", nil)
@@ -3824,12 +3752,12 @@ func TestVaultSyncNow_InvalidKeyRedactedForNonAdmin(t *testing.T) {
 	ms, _ := setupMockStoreWithSession(t)
 	memberToken := setupMemberSession(t, ms, "root-ns-id")
 	ms.credStores["root-ns-id"] = &store.VaultCredentialStore{
-		VaultID: "root-ns-id", Kind: "infisical",
-		ConfigJSON: `{"project_id":"p","environment":"dev","secret_path":"/"}`,
+		VaultID: "root-ns-id", Kind: "hashicorp",
+		ConfigJSON: `{"mount":"secret","secret_path":"p","kv_version":2}`,
 	}
 	srv := newTestServer(withStore(ms))
 	attachStubSyncer(t, srv, ms, &stubFetcher{
-		secrets: []infisical.Secret{{Key: "stripe-key", Value: "sk_1"}},
+		secrets: []hashicorp.Secret{{Key: "stripe-key", Value: "sk_1"}},
 	})
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/vaults/default/sync", nil)
@@ -3853,12 +3781,12 @@ func TestVaultSyncNow_InvalidKeyRedactedForNonAdmin(t *testing.T) {
 func TestVaultSyncNow_GenericUpstreamFailureReturns502(t *testing.T) {
 	ms, token := setupMockStoreWithSession(t)
 	ms.credStores["root-ns-id"] = &store.VaultCredentialStore{
-		VaultID: "root-ns-id", Kind: "infisical",
-		ConfigJSON: `{"project_id":"p","environment":"dev","secret_path":"/"}`,
+		VaultID: "root-ns-id", Kind: "hashicorp",
+		ConfigJSON: `{"mount":"secret","secret_path":"p","kv_version":2}`,
 	}
 	srv := newTestServer(withStore(ms))
-	// Real SDK error embeds INFISICAL_URL; the handler must scrub it from the response.
-	upstreamErr := errors.New("APIError: CallListSecretsV3Raw [GET https://infisical.internal/api/v3/secrets/raw] [status-code=404]")
+	// Real SDK error embeds VAULT_ADDR; the handler must scrub it from the response.
+	upstreamErr := errors.New("APIError: Error making API request [GET https://vault.internal/v1/secret/data/p] [status-code=404]")
 	attachStubSyncer(t, srv, ms, &stubFetcher{err: upstreamErr})
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/vaults/default/sync", nil)
@@ -3871,10 +3799,10 @@ func TestVaultSyncNow_GenericUpstreamFailureReturns502(t *testing.T) {
 	}
 	var resp map[string]string
 	_ = json.NewDecoder(rec.Body).Decode(&resp)
-	if resp["code"] != "infisical_fetch_failed" {
-		t.Fatalf("expected code=infisical_fetch_failed, got %v", resp)
+	if resp["code"] != "hashicorp_fetch_failed" {
+		t.Fatalf("expected code=hashicorp_fetch_failed, got %v", resp)
 	}
-	if strings.Contains(resp["error"], "infisical.internal") {
+	if strings.Contains(resp["error"], "vault.internal") {
 		t.Fatalf("scrubbed response must not leak the upstream URL; got %q", resp["error"])
 	}
 }
@@ -5354,8 +5282,8 @@ func TestVaultListOmitsCredentialStoreForBuiltin(t *testing.T) {
 	}
 	extID := ms.vaults["ext"].ID
 	ms.credStores[extID] = &store.VaultCredentialStore{
-		VaultID: extID, Kind: store.CredentialStoreInfisical,
-		ConfigJSON: `{"project_id":"p","environment":"dev","secret_path":"/"}`,
+		VaultID: extID, Kind: store.CredentialStoreHashicorp,
+		ConfigJSON: `{"mount":"secret","secret_path":"p","kv_version":2}`,
 	}
 	srv := newTestServer(withStore(ms))
 
@@ -5384,8 +5312,8 @@ func TestVaultListOmitsCredentialStoreForBuiltin(t *testing.T) {
 	if !ok {
 		t.Fatalf("external vault must include credential_store, got %+v", byName["ext"])
 	}
-	if cs["kind"] != "infisical" {
-		t.Fatalf("kind: want infisical, got %v", cs["kind"])
+	if cs["kind"] != "hashicorp" {
+		t.Fatalf("kind: want hashicorp, got %v", cs["kind"])
 	}
 }
 
@@ -7470,39 +7398,6 @@ func TestDiscoveredHostsNoBrokerConfig(t *testing.T) {
 	// No broker config = no services to filter against, all hosts pass through
 	if resp.Total != 1 {
 		t.Fatalf("expected total=1, got %d", resp.Total)
-	}
-}
-
-// TestCredentialProvider_LateBindsDynamicResolver pins that a provider captured before Start() sees the later-assigned resolver.
-func TestCredentialProvider_LateBindsDynamicResolver(t *testing.T) {
-	srv := newTestServer()
-
-	// Capture at "attach time", while infisicalDynamic is still nil.
-	cp := srv.CredentialProvider()
-	p, ok := cp.(*brokercore.StoreCredentialProvider)
-	if !ok {
-		t.Fatalf("expected *brokercore.StoreCredentialProvider, got %T", cp)
-	}
-	adapter, ok := p.Dynamic.(lateDynamicResolver)
-	if !ok {
-		t.Fatalf("expected lateDynamicResolver, got %T", p.Dynamic)
-	}
-	// The adapter holds the live Server and reads s.infisicalDynamic per call,
-	// so it can never go stale against the field Start() assigns later.
-	if adapter.s != srv {
-		t.Fatal("adapter not bound to the server")
-	}
-
-	// Pre-bind: infisicalDynamic is nil, so the adapter reports "not dynamic"
-	// without panicking (the typed-nil trap the old snapshot guarded against).
-	if _, ok, err := p.Dynamic.Resolve(context.Background(), "v1", "SOME_KEY"); ok || err != nil {
-		t.Fatalf("pre-bind: expected ok=false err=nil, got ok=%v err=%v", ok, err)
-	}
-
-	// The captured provider must reach the resolver assigned by Start().
-	srv.infisicalDynamic = infisical.NewDynamicResolver(srv.store, nil, slog.New(slog.DiscardHandler))
-	if _, ok, err := p.Dynamic.Resolve(context.Background(), "v1", "SOME_KEY"); ok || err != nil {
-		t.Fatalf("post-bind: expected ok=false err=nil, got ok=%v err=%v", ok, err)
 	}
 }
 

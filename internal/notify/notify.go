@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
 )
 
 // SMTPConfig holds the SMTP server configuration loaded from environment variables.

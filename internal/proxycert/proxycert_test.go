@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
 )
 
 var proxyNames = []string{"gatehouse-proxy.gatehouse-proxy.svc.cluster.local", "gatehouse-proxy.gatehouse-proxy.svc"}

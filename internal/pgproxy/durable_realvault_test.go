@@ -19,10 +19,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/store"
 	vaultapi "github.com/hashicorp/vault/api"
 	"github.com/jackc/pgx/v5"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 func realDurableInputs(t *testing.T) (*hashicorp.Client, *pgx.Conn, *DatabaseService) {

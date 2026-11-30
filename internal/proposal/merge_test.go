@@ -3,7 +3,7 @@ package proposal
 import (
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
 )
 
 func mergeBearer(token string) *broker.Auth {

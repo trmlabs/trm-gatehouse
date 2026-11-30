@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/runtimestatus"
+	"github.com/trmlabs/trm-gatehouse/internal/runtimestatus"
 )
 
 func TestObserverOverVerifiedTLS(t *testing.T) {

@@ -37,7 +37,7 @@ SLACK_APP_TOKEN=__slack_app_token__
 EXAMPLE_API_BASE_URL=https://api.example.com
 ```
 
-For local development without Gatehouse, use real local credentials in `.env`. For shared, hosted, or production environments, use placeholders and store the real values in Gatehouse.
+For local development without Gatehouse, keep the placeholders in `.env` and export the real credentials in your shell instead, for example from your password manager. Values already in your shell take precedence over `.env`. For shared, hosted, or production environments, use placeholders and store the real values in Gatehouse.
 
 Run the CLI harness:
 

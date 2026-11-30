@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/agenttoken"
-	"github.com/Infisical/agent-vault/internal/authorize"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/agenttoken"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
 func TestResolveAgentTokenGoogleOIDC(t *testing.T) {

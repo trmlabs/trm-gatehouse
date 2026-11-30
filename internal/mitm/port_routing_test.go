@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 // TestMITMPortBasedRouting verifies two HTTPS services on one host with different ports get their own credentials.

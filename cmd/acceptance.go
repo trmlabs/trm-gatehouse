@@ -8,7 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Infisical/agent-vault/internal/acceptance"
+	"github.com/trmlabs/trm-gatehouse/internal/acceptance"
 )
 
 var acceptanceCmd = &cobra.Command{

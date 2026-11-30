@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
 )
 
 // maxDatabaseURLFile bounds DATABASE_URL_FILE; a connection URL is far shorter.
@@ -64,7 +64,7 @@ func databaseURLReload() func() (string, error) {
 	return databaseURL
 }
 
-// databaseURLChanged reports, per call, whether the URL file changed since the last call. It stats the resolved target, because a Secret mount swaps a symlink.
+// databaseURLChanged reports whether the URL file changed since the last call; it stats the resolved target, because a Secret mount swaps a symlink.
 func databaseURLChanged() func() bool {
 	path := envcompat.Getenv("DATABASE_URL_FILE")
 	if path == "" {

@@ -58,5 +58,5 @@ func (e *Entry) normalizeBasicPairs() error {
 
 func (r KeyRef) valid() bool {
 	_, path := keyPath()
-	return ValidMount(r.Mount) && len(r.Path) <= 127 && path.MatchString(r.Path) && r.Field != ""
+	return poolKey(r) || ValidMount(r.Mount) && len(r.Path) <= 127 && path.MatchString(r.Path) && r.Field != ""
 }

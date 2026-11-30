@@ -14,10 +14,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/githubapp"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/githubapp"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 // forwardGit serves git smart-HTTP for a catalog git entry: the worker sends no credential and the broker adds a token for this one repository, write only for a push to a write binding.

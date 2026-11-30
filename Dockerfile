@@ -1,5 +1,5 @@
 # ---- Frontend build ----
-FROM --platform=$BUILDPLATFORM node:26.12.1-alpine@sha256:9bd229b644e391df00fb989efa732335aefc6170a05d8c163c5c8ca9870da401 AS frontend
+FROM --platform=$BUILDPLATFORM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS frontend
 
 USER root
 
@@ -37,17 +37,17 @@ COPY --from=frontend /internal/server/webdist /src/internal/server/webdist
 RUN mkdir -p /rootfs/usr/local/bin /rootfs/data/.agent-vault \
     && chown -R 65532:65532 /rootfs/data \
     && GOFIPS140=v1.0.0 CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w \
-    -X github.com/Infisical/agent-vault/cmd.version=${VERSION} \
-    -X github.com/Infisical/agent-vault/cmd.commit=${COMMIT} \
-    -X github.com/Infisical/agent-vault/cmd.date=${BUILD_DATE} \
-    -X github.com/Infisical/agent-vault/cmd.posthogAPIKey=${POSTHOG_API_KEY}" \
+    -X github.com/trmlabs/trm-gatehouse/cmd.version=${VERSION} \
+    -X github.com/trmlabs/trm-gatehouse/cmd.commit=${COMMIT} \
+    -X github.com/trmlabs/trm-gatehouse/cmd.date=${BUILD_DATE} \
+    -X github.com/trmlabs/trm-gatehouse/cmd.posthogAPIKey=${POSTHOG_API_KEY}" \
     -o /rootfs/usr/local/bin/agent-vault .
 
 # ---- CA bundle source ----
-FROM alpine:3.24.1@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS certs
+FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS certs
 
 # ---- Runtime stage ----
-FROM busybox:1.37.0@sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e
+FROM busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
 
 COPY --from=builder /rootfs/ /
 COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

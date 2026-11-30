@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/bolt"
-	"github.com/Infisical/agent-vault/internal/taskrelay"
+	"github.com/trmlabs/trm-gatehouse/internal/bolt"
+	"github.com/trmlabs/trm-gatehouse/internal/taskrelay"
 )
 
 // realMemgraph starts a broker in front of the real Memgraph the environment names, for an entry with write

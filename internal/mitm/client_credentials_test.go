@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 type mintedTokens struct {

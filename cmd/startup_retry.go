@@ -12,7 +12,7 @@ import (
 
 	vaultapi "github.com/hashicorp/vault/api"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
 )
 
 // defaultStartupRetry is when a still-failing Vault step starts logging at error level; with probes answering it keeps retrying past it.

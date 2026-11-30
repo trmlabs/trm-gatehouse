@@ -7,10 +7,10 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Infisical/agent-vault/internal/broker"
-	"github.com/Infisical/agent-vault/internal/session"
 	"github.com/charmbracelet/huh"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/session"
 	"golang.org/x/term"
 	"gopkg.in/yaml.v3"
 )

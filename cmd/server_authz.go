@@ -13,14 +13,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/agenttoken"
-	"github.com/Infisical/agent-vault/internal/authorize"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/entitlement"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/mitm"
-	"github.com/Infisical/agent-vault/internal/netguard"
-	"github.com/Infisical/agent-vault/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/agenttoken"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/entitlement"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/mitm"
+	"github.com/trmlabs/trm-gatehouse/internal/netguard"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
 // authorization is the Claude and Cursor verifiers and the entitlement cache,
@@ -274,7 +274,8 @@ func subagentsServable(adapter *mitm.HeaderAdapter) error {
 	return nil
 }
 
-// gumloopVerifier is nil when no Gumloop setting is set (the issuer alone is a partial config and fails), and refuses Gumloop settings without the static-token port; else the JWKS URL (https) and audience are both required; the issuer env var overrides the default issuer.
+// gumloopVerifier is nil when no Gumloop setting is set and refuses settings without the
+// static-token port; else the JWKS URL (https) and audience are required.
 func gumloopVerifier(getenv func(string) string) (*runnerid.GumloopVerifier, error) {
 	url, audience, issuer := getenv("GATEHOUSE_GUMLOOP_JWKS_URL"), getenv("GATEHOUSE_GUMLOOP_AUDIENCE"), getenv("GATEHOUSE_GUMLOOP_ISSUER")
 	if url == "" && audience == "" && issuer == "" {
@@ -297,7 +298,7 @@ func gumloopVerifier(getenv func(string) string) (*runnerid.GumloopVerifier, err
 	return &runnerid.GumloopVerifier{JWKSURL: url, Issuer: issuer, Audience: audience, Client: client}, nil
 }
 
-// signedTokenClient fetches signing keys for signed-token harnesses: five seconds, no redirect, and no connection to a private address unless the environment allows it.
+// signedTokenClient fetches signing keys for signed-token harnesses: five seconds, no redirect, and no private address unless the environment allows it.
 func signedTokenClient() *http.Client {
 	return &http.Client{Timeout: 5 * time.Second, CheckRedirect: runnerid.RefuseRedirects,
 		Transport: &http.Transport{DialContext: netguard.SafeDialContext(netguard.AllowPrivateFromEnv()), TLSHandshakeTimeout: 5 * time.Second}}

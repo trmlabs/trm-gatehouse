@@ -9,10 +9,10 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/store"
 	vaultapi "github.com/hashicorp/vault/api"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 func testRealVaultFixedQuery(t *testing.T, hc *hashicorp.Client, admin *vaultapi.Client) {

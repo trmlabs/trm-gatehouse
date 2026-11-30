@@ -9,12 +9,12 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auth"
-	"github.com/Infisical/agent-vault/internal/crypto"
-	"github.com/Infisical/agent-vault/internal/envcompat"
-	"github.com/Infisical/agent-vault/internal/keywrap"
-	"github.com/Infisical/agent-vault/internal/store"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/auth"
+	"github.com/trmlabs/trm-gatehouse/internal/crypto"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/keywrap"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // kmsTimeout bounds each KMS step so an unreachable key service fails startup instead of hanging it.
@@ -139,7 +139,7 @@ func unlockKMSWrap(ctx context.Context, w keywrap.Wrapper, record *store.MasterK
 	return auth.UnlockWithKMS(ctx, w, record.KMSWrappedDEK, buildVerificationRecord(record))
 }
 
-// unlockKMSRecord unlocks with KMS and refuses on any KMS failure; only GATEHOUSE_KMS_BREAK_GLASS=true with a password and a remaining password wrap falls back, loudly.
+// unlockKMSRecord unlocks with KMS and refuses on any KMS failure; only GATEHOUSE_KMS_BREAK_GLASS=true with a password wrap falls back, loudly.
 func unlockKMSRecord(ctx context.Context, db store.Store, w keywrap.Wrapper, record *store.MasterKeyRecord, password []byte) (*auth.MasterKey, error) {
 	mk, kmsErr := unlockKMSWrap(ctx, w, record)
 	if kmsErr == nil {
@@ -176,7 +176,7 @@ func unlockKMSRecord(ctx context.Context, db store.Store, w keywrap.Wrapper, rec
 	return mk, nil
 }
 
-// clearStalePlaintext removes a plaintext key an old image's 'master-password remove' left beside the KMS wrap, once KMS has unwrapped the key and it matches; a lost race or failure only logs.
+// clearStalePlaintext removes a plaintext key an old image left beside the KMS wrap once KMS has unwrapped a matching key; a lost race or failure only logs.
 func clearStalePlaintext(ctx context.Context, db store.Store, mk *auth.MasterKey, record *store.MasterKeyRecord) {
 	if record.DEKPlaintext == nil {
 		return
@@ -193,7 +193,8 @@ func clearStalePlaintext(ctx context.Context, db store.Store, mk *auth.MasterKey
 	}
 }
 
-// switchToKMS leaves the password wrap byte for byte as it was, so an older image can still start after a rollback; it wraps the DEK of a password-only vault with KMS, verifies it reads back, and only then saves it beside the password wrap.
+// switchToKMS wraps the DEK of a password-only vault with KMS, verifies it reads back, then
+// saves it beside the password wrap, which stays byte for byte for rollback.
 func switchToKMS(ctx context.Context, db store.Store, w keywrap.Wrapper, record *store.MasterKeyRecord, password []byte, prompt func() ([]byte, error)) (*auth.MasterKey, error) {
 	if len(password) == 0 && prompt != nil {
 		var err error
@@ -235,7 +236,8 @@ func switchToKMS(ctx context.Context, db store.Store, w keywrap.Wrapper, record 
 	return mk, nil
 }
 
-// kmsGateWithoutKMS refuses to unlock a KMS-wrapped vault when GATEHOUSE_MASTER_KEY_KMS is unset unless break-glass is on; it reports whether this start is a break-glass one.
+// kmsGateWithoutKMS refuses to unlock a KMS-wrapped vault when GATEHOUSE_MASTER_KEY_KMS is unset
+// unless break-glass is on, and reports whether this start is break-glass.
 func kmsGateWithoutKMS(record *store.MasterKeyRecord) (bool, error) {
 	if record.KMSWrappedDEK == nil {
 		return false, nil

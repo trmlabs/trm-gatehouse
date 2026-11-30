@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // Defaults for the built-in SQLite sink; whichever limit is hit first trims rows.

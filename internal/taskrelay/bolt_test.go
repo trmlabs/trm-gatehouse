@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/bolt"
+	"github.com/trmlabs/trm-gatehouse/internal/bolt"
 )
 
 const (

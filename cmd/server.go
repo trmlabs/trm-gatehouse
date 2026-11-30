@@ -26,33 +26,32 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/agenttoken"
-	"github.com/Infisical/agent-vault/internal/auth"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/ca"
-	"github.com/Infisical/agent-vault/internal/crypto"
-	"github.com/Infisical/agent-vault/internal/envcompat"
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/imagerule"
-	"github.com/Infisical/agent-vault/internal/infisical"
-	"github.com/Infisical/agent-vault/internal/metrics"
-	"github.com/Infisical/agent-vault/internal/mitm"
-	"github.com/Infisical/agent-vault/internal/netguard"
-	"github.com/Infisical/agent-vault/internal/notify"
-	"github.com/Infisical/agent-vault/internal/pgproxy"
-	"github.com/Infisical/agent-vault/internal/pidfile"
-	"github.com/Infisical/agent-vault/internal/proxyactivity"
-	"github.com/Infisical/agent-vault/internal/proxycert"
-	"github.com/Infisical/agent-vault/internal/requestlog"
-	"github.com/Infisical/agent-vault/internal/runnerid"
-	"github.com/Infisical/agent-vault/internal/runtimestatus"
-	"github.com/Infisical/agent-vault/internal/server"
-	"github.com/Infisical/agent-vault/internal/session"
-	"github.com/Infisical/agent-vault/internal/store"
-	"github.com/Infisical/agent-vault/internal/telemetry"
-	"github.com/Infisical/agent-vault/internal/workloadidentity"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/agenttoken"
+	"github.com/trmlabs/trm-gatehouse/internal/auth"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/ca"
+	"github.com/trmlabs/trm-gatehouse/internal/crypto"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/imagerule"
+	"github.com/trmlabs/trm-gatehouse/internal/metrics"
+	"github.com/trmlabs/trm-gatehouse/internal/mitm"
+	"github.com/trmlabs/trm-gatehouse/internal/netguard"
+	"github.com/trmlabs/trm-gatehouse/internal/notify"
+	"github.com/trmlabs/trm-gatehouse/internal/pgproxy"
+	"github.com/trmlabs/trm-gatehouse/internal/pidfile"
+	"github.com/trmlabs/trm-gatehouse/internal/proxyactivity"
+	"github.com/trmlabs/trm-gatehouse/internal/proxycert"
+	"github.com/trmlabs/trm-gatehouse/internal/requestlog"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/runtimestatus"
+	"github.com/trmlabs/trm-gatehouse/internal/server"
+	"github.com/trmlabs/trm-gatehouse/internal/session"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/telemetry"
+	"github.com/trmlabs/trm-gatehouse/internal/workloadidentity"
 )
 
 const maxPasswordAttempts = 3
@@ -385,7 +384,7 @@ func logInterceptionCA(logger *slog.Logger, rootPEM []byte) {
 	logger.Info("interception CA", "event", "mitm-ca", "sha256", hex.EncodeToString(sum[:]), "pem", string(rootPEM))
 }
 
-// attachProxyCertificates lets shared proxies in another cluster request serving certificates on the cross-cluster listener, signed by a Vault PKI role limited to their names.
+// attachProxyCertificates lets shared proxies in another cluster request serving certificates, from a Vault PKI role limited to their names.
 // Set all of GATEHOUSE_PROXY_PKI_MOUNT, _PKI_ROLE and _CERT_NAMES, or none; _CERT_TTL defaults to 24h.
 func attachProxyCertificates(srv *server.Server, resolver *workloadidentity.Resolver, logger *slog.Logger, getenv func(string) string) error {
 	mount, role, names := getenv("GATEHOUSE_PROXY_PKI_MOUNT"), getenv("GATEHOUSE_PROXY_PKI_ROLE"), getenv("GATEHOUSE_PROXY_CERT_NAMES")
@@ -475,7 +474,7 @@ func (p proxyIdentifier) IdentifyProxy(ctx context.Context, token string, peer n
 	return proxyactivity.Identity{Scope: id.Scope, Namespaces: id.Namespaces}, err
 }
 
-// attachServerExtensions wires optional subsystems (MITM, Infisical) onto srv.
+// attachServerExtensions wires optional subsystems (MITM, HashiCorp Vault) onto srv.
 // Both bootstrap paths (foreground and detached child) call this.
 func attachServerExtensions(srv *server.Server, host string, mitmPort, postgresPort int, masterKey []byte, db store.Store, logger *slog.Logger, maxRespBytes, maxReqBytes int64) (err error) {
 	if err := attachPersonSignIn(srv, envcompat.Getenv); err != nil {
@@ -601,7 +600,6 @@ func attachServerExtensions(srv *server.Server, host string, mitmPort, postgresP
 			wait.Handoff(srv)
 		}()
 	}
-	attachInfisicalIfConfigured(srv, logger)
 	attachHashicorpIfConfigured(srv, logger)
 	if srv.CredentialProxyEnabled() && srv.HashicorpClient() == nil {
 		return fmt.Errorf("credential proxy requires a working HashiCorp Vault client")
@@ -747,7 +745,7 @@ func attachPostgresBrokerIfEnabled(srv *server.Server, host string, postgresPort
 		// Per-Pod caps hold across every replica sharing this store.
 		opts.Sessions = server.NewSessionLedger(srv.CleanupStore(), minter)
 	}
-	// Each database's ceiling is its catalog entry's maxConns (default GATEHOUSE_DB_DEFAULT_DATABASE_CONNS, 50); MaxConns only bounds the broker across all of them.
+	// Each database's ceiling is its catalog entry's maxConns (default GATEHOUSE_DB_DEFAULT_DATABASE_CONNS, 50); MaxConns bounds the broker across all.
 	if v := intEnvValue("GATEHOUSE_DB_MAX_CONNS"); v > 0 {
 		opts.MaxConns = v
 	}
@@ -760,7 +758,8 @@ func attachPostgresBrokerIfEnabled(srv *server.Server, host string, postgresPort
 	if v := intEnvValue("GATEHOUSE_DB_MAX_LEASES_PER_AGENT"); v > 0 {
 		opts.MaxLeasesPerAgent = v
 	}
-	// MaxPendingConns bounds accepted-but-not-serving connections; at the bound, further connections wait in the listen backlog until stalled sockets are reclaimed at StartupTimeout.
+	// MaxPendingConns bounds accepted-but-not-serving connections; further ones wait in the
+	// listen backlog until stalled sockets are reclaimed at StartupTimeout.
 	if v := intEnvValue("GATEHOUSE_DB_MAX_PENDING_CONNS"); v > 0 {
 		opts.MaxPendingConns = v
 	}
@@ -862,7 +861,7 @@ func boolEnvValue(key string) bool {
 	return false
 }
 
-// maxShutdownSeconds keeps a drain, the 5 s database cleanup and the 5 s Vault revoke inside a 75 s grace; a preStop pause spends the same grace, so set a shorter drain.
+// maxShutdownSeconds keeps a drain, the 5 s database cleanup and the 5 s Vault revoke inside a 75 s grace; a preStop pause spends the same grace.
 const maxShutdownSeconds = 65
 
 // checkShutdownSeconds refuses a drain the Pod's grace cannot hold, or the kubelet kills the broker before the Vault logins are revoked.
@@ -903,33 +902,6 @@ func intEnvValue(key string) int {
 		}
 	}
 	return 0
-}
-
-// attachInfisicalIfConfigured wires the Infisical client; the SDK login ignores ctx, so the 10s deadline uses time.After.
-func attachInfisicalIfConfigured(srv *server.Server, logger *slog.Logger) {
-	if envcompat.Getenv("INFISICAL_URL") == "" {
-		return
-	}
-	type result struct {
-		c   *infisical.Client
-		err error
-	}
-	done := make(chan result, 1)
-	go func() {
-		c, err := infisical.NewClient(context.Background(), logger)
-		done <- result{c, err}
-	}()
-	select {
-	case r := <-done:
-		if r.err != nil {
-			logger.Warn("infisical client unavailable; external-store vaults will not refresh",
-				slog.String("err", r.err.Error()))
-			return
-		}
-		srv.AttachInfisical(r.c)
-	case <-time.After(10 * time.Second):
-		logger.Warn("infisical client login exceeded 10s deadline; continuing without external store")
-	}
 }
 
 // attachHashicorpIfConfigured logs in to Vault when VAULT_ADDR is set, retrying a failed login at startup.
@@ -1241,7 +1213,8 @@ func setupMasterKey(db store.Store, password []byte) (*auth.MasterKey, error) {
 	return nil, fmt.Errorf("master key in database is password-protected but GATEHOUSE_MASTER_PASSWORD is not set; all pods must use the same master password")
 }
 
-// rewrapLegacyMasterKey re-wraps a DEK that is Argon2id or PBKDF2 at another iteration count under the configured PBKDF2 count after an unlock when the upgrade is on; a lost race or failure only logs.
+// rewrapLegacyMasterKey re-wraps a DEK that is Argon2id or PBKDF2 at another count under the
+// configured PBKDF2 count after an unlock; a lost race or failure only logs.
 func rewrapLegacyMasterKey(db store.Store, mk *auth.MasterKey, password []byte, record *store.MasterKeyRecord) {
 	if record.KDFTime == nil || !buildVerificationRecord(record).Params.NeedsUpgrade() {
 		return

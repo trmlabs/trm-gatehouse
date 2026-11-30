@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/githubapp"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/server"
+	"github.com/trmlabs/trm-gatehouse/internal/githubapp"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/server"
 )
 
 func TestHTTPHeaderAdapterStartupRefusals(t *testing.T) {

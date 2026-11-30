@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/runtimestatus"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/runtimestatus"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // A slow Vault read for one database must not hold up a session to another.

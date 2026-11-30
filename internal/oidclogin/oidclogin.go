@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/oauth"
-	"github.com/Infisical/agent-vault/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/oauth"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
 // Roles a group may map to, highest first.

@@ -10,11 +10,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/keywrap"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/keywrap"
 )
 
-// secretsManagerSources serves the vendor-key mounts listed in GATEHOUSE_SECRETS_MANAGER_MOUNTS from AWS Secrets Manager, and returns nil (Vault only) when it is unset.
+// secretsManagerSources serves the vendor-key mounts in GATEHOUSE_SECRETS_MANAGER_MOUNTS from AWS Secrets Manager, and returns nil (Vault only) when unset.
 func secretsManagerSources(ctx context.Context, getenv func(string) string, newClient func(context.Context, string) (httpcatalog.SecretsManagerAPI, error)) (map[string]httpcatalog.KeySource, error) {
 	list := strings.TrimSpace(getenv("GATEHOUSE_SECRETS_MANAGER_MOUNTS"))
 	if list == "" {
@@ -52,7 +52,8 @@ func secretsManagerSources(ctx context.Context, getenv func(string) string, newC
 	return sources, nil
 }
 
-// vaultOnlyMounts are the mounts set in the environment for the default key store, the audit key and the catalog; mounts a catalog entry names for client certificates or graph logins are not checked.
+// vaultOnlyMounts are the mounts set in the environment for the key store, audit key and catalog;
+// catalog-named client certificate or graph login mounts are not checked.
 func vaultOnlyMounts(getenv func(string) string) (map[string]bool, error) {
 	kv, err := kvMount(getenv)
 	if err != nil {

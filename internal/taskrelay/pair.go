@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/workloadidentity"
+	"github.com/trmlabs/trm-gatehouse/internal/workloadidentity"
 )
 
 var errDenied = errors.New("task relay denied")

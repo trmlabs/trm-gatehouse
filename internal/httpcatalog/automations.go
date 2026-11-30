@@ -47,6 +47,12 @@ type Automation struct {
 	// GoogleServiceAccount makes the block an agent proving itself with a Google ID token; it excludes tokenSHA256, gumloop and signedToken.
 	GoogleServiceAccount *GoogleIdentity `json:"googleServiceAccount,omitempty"`
 
+	// ClaudeOwner is the work email of the person whose Claude sessions on the pool's ccpool_ run as this block; no run token reaches it by id.
+	ClaudeOwner string `json:"claudeOwner,omitempty"`
+
+	// CursorServiceAccount is the id of the Cursor service account whose API-started runs on the pool run as this block; no run token reaches it by id.
+	CursorServiceAccount string `json:"cursorServiceAccount,omitempty"`
+
 	expires time.Time
 	hashes  [][32]byte // TokenSHA256 decoded once, at validation
 }
@@ -136,6 +142,12 @@ func (a *Automation) validate() error {
 	if err := a.validateGoogle(); err != nil {
 		return err
 	}
+	if err := a.validateClaudeOwner(); err != nil {
+		return err
+	}
+	if err := a.validateCursorServiceAccount(); err != nil {
+		return err
+	}
 	slices.Sort(a.Write.Names)
 	for i, name := range a.Write.Names {
 		if !idPattern.MatchString(name) || (i > 0 && a.Write.Names[i-1] == name) {
@@ -198,6 +210,38 @@ func (a *Automation) validateGoogle() error {
 	}
 	if !idPattern.MatchString(a.Owner) {
 		return errors.New("owner of a block with googleServiceAccount must name a team, not an email address")
+	}
+	return nil
+}
+
+func (a *Automation) validateClaudeOwner() error {
+	if a.ClaudeOwner == "" {
+		return nil
+	}
+	if a.HasOwnIdentity() {
+		return errors.New("claudeOwner is for a block reached by its owner's Claude sessions, not one with tokenSHA256, gumloop, googleServiceAccount or signedToken")
+	}
+	if a.Subagents > 0 {
+		return errors.New("subagents is for a block reached by a Cursor run token, not one with claudeOwner")
+	}
+	if len(a.ClaudeOwner) > 254 || !automationContact.MatchString(a.ClaudeOwner) {
+		return errors.New("claudeOwner must be one person's lower-case work email")
+	}
+	return nil
+}
+
+func (a *Automation) validateCursorServiceAccount() error {
+	if a.CursorServiceAccount == "" {
+		return nil
+	}
+	if a.HasOwnIdentity() || a.ClaudeOwner != "" {
+		return errors.New("cursorServiceAccount is for a block reached by that account's Cursor runs, not one with tokenSHA256, gumloop, googleServiceAccount, signedToken or claudeOwner")
+	}
+	if a.Subagents > 0 {
+		return errors.New("subagents is for a block reached by a Cursor Automation's run token, not one with cursorServiceAccount")
+	}
+	if !idPattern.MatchString(a.CursorServiceAccount) {
+		return errors.New("cursorServiceAccount must be the service account's id, without the service_account: prefix")
 	}
 	return nil
 }
@@ -267,6 +311,11 @@ func (a Automation) HasToken() bool { return len(a.TokenSHA256) > 0 }
 // HasOwnIdentity is true for a static token, Gumloop, Google or signed-token block, so no Cursor run token may name its id.
 func (a Automation) HasOwnIdentity() bool {
 	return a.HasToken() || a.Gumloop != nil || a.GoogleServiceAccount != nil || a.SignedToken != nil
+}
+
+// RunTokenNames reports whether a Cursor run token naming the block's id reaches it: not a block with its own identity, a Claude owner or a service account.
+func (a Automation) RunTokenNames() bool {
+	return !a.HasOwnIdentity() && a.ClaudeOwner == "" && a.CursorServiceAccount == ""
 }
 
 // TokenExpires is when the block's token stops being accepted, or the zero
@@ -387,6 +436,36 @@ func indexSignedAgents(automations map[string]Automation, harnesses []Harness) (
 	return out, nil
 }
 
+// indexClaudeOwners maps each claudeOwner to the id of the one block that names it.
+func indexClaudeOwners(automations map[string]Automation) (map[string]string, error) {
+	out := map[string]string{}
+	for id, a := range automations {
+		if a.ClaudeOwner == "" {
+			continue
+		}
+		if other, ok := out[a.ClaudeOwner]; ok {
+			return nil, fmt.Errorf("automations %q and %q name the same claudeOwner", min(id, other), max(id, other))
+		}
+		out[a.ClaudeOwner] = id
+	}
+	return out, nil
+}
+
+// indexCursorServiceAccounts maps each cursorServiceAccount to the id of the one block that names it.
+func indexCursorServiceAccounts(automations map[string]Automation) (map[string]string, error) {
+	out := map[string]string{}
+	for id, a := range automations {
+		if a.CursorServiceAccount == "" {
+			continue
+		}
+		if other, ok := out[a.CursorServiceAccount]; ok {
+			return nil, fmt.Errorf("automations %q and %q name the same cursorServiceAccount", min(id, other), max(id, other))
+		}
+		out[a.CursorServiceAccount] = id
+	}
+	return out, nil
+}
+
 func automationName(id string, i int) string {
 	if idPattern.MatchString(id) {
 		return id
@@ -408,6 +487,30 @@ func (p Pool) Automation(id string) (Automation, bool) {
 	}
 	a, ok := p.automations[id]
 	return a, ok
+}
+
+// ClaudeOwnerAutomation returns the block whose claudeOwner is this person, on a pool deciding per Automation that takes Claude sessions.
+func (p Pool) ClaudeOwnerAutomation(person string) (Automation, bool) {
+	if p.Identity != IdentityCursorAutomation || p.CCPoolID == "" || !p.TakesClaudeSessions() || person == "" {
+		return Automation{}, false
+	}
+	a, ok := p.automations[p.claudeOwners[person]]
+	if !ok || a.ClaudeOwner != person || a.HasOwnIdentity() {
+		return Automation{}, false
+	}
+	return a, true
+}
+
+// CursorServiceAccountAutomation returns the block naming this Cursor service account id, on a pool deciding per Automation.
+func (p Pool) CursorServiceAccountAutomation(id string) (Automation, bool) {
+	if p.Identity != IdentityCursorAutomation || id == "" {
+		return Automation{}, false
+	}
+	a, ok := p.automations[p.cursorServiceAccounts[id]]
+	if !ok || a.CursorServiceAccount != id {
+		return Automation{}, false
+	}
+	return a, true
 }
 
 // GrantsSubagents reports whether any Automation the pool lists sets subagents.

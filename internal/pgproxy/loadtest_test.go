@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/loadstat"
 	"github.com/jackc/pgx/v5/pgproto3"
+	"github.com/trmlabs/trm-gatehouse/internal/loadstat"
 )
 
 // The load harness runs the PostgreSQL proxy against a fake backend at N concurrent sessions; build with -tags loadtest.

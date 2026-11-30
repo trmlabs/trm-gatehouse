@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/decoy"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/decoy"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 // Synthetic decoys; never real credentials.

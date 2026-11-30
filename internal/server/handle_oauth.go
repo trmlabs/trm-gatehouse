@@ -13,10 +13,10 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/broker"
-	"github.com/Infisical/agent-vault/internal/crypto"
-	"github.com/Infisical/agent-vault/internal/oauth"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/crypto"
+	"github.com/trmlabs/trm-gatehouse/internal/oauth"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 const oauthStateTTL = 10 * time.Minute
@@ -90,7 +90,8 @@ func (s *Server) handleOAuthConnect(w http.ResponseWriter, r *http.Request) {
 	// Lazily expire old states.
 	_, _ = s.store.ExpireCredentialOAuthStates(ctx, time.Now())
 
-	// client_secret: sentinel keeps current, empty clears; reuse the stored secret only if the provider config is unchanged (prevents exfiltration via a new token_url).
+	// client_secret: sentinel keeps current, empty clears; reuse the stored secret only if the
+	// provider config is unchanged (prevents exfiltration via a new token_url).
 	var clientSecretCT, clientSecretNonce []byte
 	if req.ClientSecret == oauthSecretSentinel {
 		existing, _ := s.store.GetCredentialOAuth(ctx, ns.ID, req.Key)

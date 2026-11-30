@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // Runtime identity and transport isolation are separate acceptance checks.

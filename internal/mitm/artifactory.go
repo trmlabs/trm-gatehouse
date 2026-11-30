@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 // forwardArtifactory serves a read-only artifactory entry: the worker holds at most the placeholder, and the broker adds a JFrog token on GET and HEAD under the entry's prefixes.

@@ -21,7 +21,7 @@ const GraphEndpoint = "https://graph.microsoft.com/v1.0"
 // EntraLogin is the Microsoft identity platform host; it is fixed because the assertion it receives is the broker's own identity.
 const EntraLogin = "https://login.microsoftonline.com"
 
-// FederatedToken gets a Graph application token by workload identity federation: the projected Kubernetes service-account token (audience api://AzureADTokenExchange) is the client assertion, so the app holds no secret.
+// FederatedToken gets a Graph application token by workload identity federation: the projected service-account token is the client assertion.
 // The file is read on every exchange because the kubelet rotates it; neither assertion nor token is ever logged or returned in an error.
 type FederatedToken struct {
 	TenantID      string

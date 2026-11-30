@@ -1,11 +1,13 @@
 package mitm
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"strings"
 	"syscall"
 )
@@ -17,8 +19,13 @@ func splitOutcome(outcome string) (string, string) {
 	return outcome, cause
 }
 
-// upstreamFailed is the outcome of a failed upstream call, naming why.
-func upstreamFailed(err error) string { return "upstream_error/" + upstreamCause(err) }
+// upstreamFailed is the outcome of a failed upstream call, naming why; a worker that hung up first cancelled the call, so the cause is client_gone.
+func upstreamFailed(req *http.Request, err error) string {
+	if req != nil && errors.Is(req.Context().Err(), context.Canceled) {
+		return "upstream_error/client_gone"
+	}
+	return "upstream_error/" + upstreamCause(err)
+}
 
 // upstreamCause names a failed upstream call from the fixed list in
 // auditchain.Causes, never from the error's text.

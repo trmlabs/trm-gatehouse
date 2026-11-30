@@ -16,10 +16,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auth"
-	"github.com/Infisical/agent-vault/internal/crypto"
-	"github.com/Infisical/agent-vault/internal/ratelimit"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/auth"
+	"github.com/trmlabs/trm-gatehouse/internal/crypto"
+	"github.com/trmlabs/trm-gatehouse/internal/ratelimit"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 const emailVerificationTTL = 15 * time.Minute
@@ -547,7 +547,8 @@ func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// upgradeLegacyPasswordHash rehashes an Argon2id or off-count PBKDF2 password at the configured PBKDF2 count after a login when the upgrade is on; a lost race or failure only logs.
+// upgradeLegacyPasswordHash rehashes an Argon2id or off-count PBKDF2 password at the configured
+// count after a login when the upgrade is on; a lost race or failure only logs.
 func (s *Server) upgradeLegacyPasswordHash(ctx context.Context, user *store.User, password []byte) {
 	if !userKDFParams(user).NeedsUpgrade() {
 		return
@@ -593,7 +594,8 @@ func configuredIterations() uint32 {
 	return crypto.DefaultPBKDF2Iterations
 }
 
-// failLoginKDF tops a failed login up to one Argon2id and one PBKDF2 derive at the configured count; derived is the record the check really ran, nil when none did.
+// failLoginKDF tops a failed login up to one Argon2id and one PBKDF2 derive at the configured
+// count; derived is the record the check really ran, nil when none did.
 func failLoginKDF(derived *crypto.KDFParams) {
 	algo := ""
 	if derived != nil {

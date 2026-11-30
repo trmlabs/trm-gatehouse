@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
-	"github.com/Infisical/agent-vault/internal/netguard"
-	"github.com/Infisical/agent-vault/internal/oidclogin"
-	"github.com/Infisical/agent-vault/internal/server"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/netguard"
+	"github.com/trmlabs/trm-gatehouse/internal/oidclogin"
+	"github.com/trmlabs/trm-gatehouse/internal/server"
 )
 
 // oidcEnv lists every person sign-in variable, so a partial configuration is refused rather than ignored.

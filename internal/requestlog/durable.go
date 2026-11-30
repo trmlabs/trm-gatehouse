@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
-// Attempt contains only approved identifiers: callers must source actor, vault, service, mapping and destination from verified identity and configuration, never from request headers, URLs, bodies or workload tokens.
+// Attempt contains only approved identifiers: callers take actor, vault, service, mapping and destination from verified identity, never request data.
 // A request path is deliberately absent: even a path can contain a credential.
 type Attempt struct {
 	VaultID     string
@@ -32,7 +32,8 @@ type Outcome struct {
 	Status int
 }
 
-// Durable acknowledges storage before the caller opens an outbound connection. A Finish failure leaves the attempt unknown; callers must never replay an outbound request to repair an audit record.
+// Durable acknowledges storage before the caller opens an outbound connection. A Finish failure leaves
+// the attempt unknown; callers must never replay a request to repair a record.
 type Durable interface {
 	Begin(context.Context, Attempt) (string, error)
 	Finish(context.Context, string, Outcome) error

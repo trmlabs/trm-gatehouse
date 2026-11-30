@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 // An admitted Pod counts as live only while it is the same Running Pod with its worker container running and its run annotation intact.

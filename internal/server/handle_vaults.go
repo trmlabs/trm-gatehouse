@@ -11,12 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auth"
-	"github.com/Infisical/agent-vault/internal/broker"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/infisical"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/auth"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // resolveVaultForAdminOrOwner loads the vault and checks the caller is vault admin or instance owner; on failure it responds and returns nil.
@@ -139,34 +138,6 @@ func (s *Server) handleVaultSyncNow(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch cs.Kind {
-	case store.CredentialStoreInfisical:
-		if s.infisicalSyncer == nil {
-			jsonCodedError(w, http.StatusServiceUnavailable, "infisical_not_configured",
-				"Infisical is not configured on this server. Set INFISICAL_URL to enable external-store vaults.")
-			return
-		}
-		if err := s.infisicalSyncer.RefreshOnce(ctx, *cs); err != nil {
-			switch {
-			case errors.Is(err, infisical.ErrSyncerDisabled):
-				jsonCodedError(w, http.StatusServiceUnavailable, "infisical_not_configured",
-					"Infisical is not configured on this server.")
-			case errors.Is(err, infisical.ErrNotExternal):
-				jsonError(w, http.StatusBadRequest, "Vault has no external credential store")
-			case errors.Is(err, infisical.ErrSyncInFlight):
-				jsonError(w, http.StatusConflict, "Sync already in flight for this vault")
-			case errors.Is(err, infisical.ErrInvalidKey):
-				s.writeInvalidUpstreamKey(w, ctx, actor, vault.ID, err)
-			case errors.Is(err, context.Canceled):
-				return // caller went away
-			default:
-				s.logger.Warn("manual infisical sync failed",
-					slog.String("vault_id", vault.ID),
-					slog.String("err", err.Error()))
-				jsonCodedError(w, http.StatusBadGateway, "infisical_fetch_failed",
-					"Infisical sync failed. See server logs for details.")
-			}
-			return
-		}
 	case store.CredentialStoreHashicorp:
 		if s.credentialProxy {
 			jsonError(w, http.StatusConflict, "Request-time Vault reads are enabled; synchronization is disabled")
@@ -202,12 +173,6 @@ func (s *Server) handleVaultSyncNow(w http.ResponseWriter, r *http.Request) {
 	default:
 		jsonError(w, http.StatusBadRequest, "Vault has no external credential store")
 		return
-	}
-
-	// Manual sync forces fresh dynamic-secret leases (the periodic poll does not):
-	// drop the cached ones so the next list/use mints new values.
-	if s.infisicalDynamic != nil {
-		s.infisicalDynamic.RevokeVault(ctx, vault.ID)
 	}
 
 	// Re-read the row so the response reflects the freshly-written health.
@@ -282,16 +247,13 @@ func credentialStoreDetailSummary(cs *store.VaultCredentialStore) *credentialSto
 	return out
 }
 
-// handleInstanceCredentialStores lists store kinds the caller may create: builtin, plus infisical for owners when configured.
+// handleInstanceCredentialStores lists store kinds the caller may create: builtin, plus hashicorp for owners when configured.
 func (s *Server) handleInstanceCredentialStores(w http.ResponseWriter, r *http.Request) {
 	actor, err := s.requireActor(w, r)
 	if err != nil {
 		return
 	}
 	available := []string{store.CredentialStoreBuiltin}
-	if actor.IsOwner() && s.infisicalClient != nil {
-		available = append(available, store.CredentialStoreInfisical)
-	}
 	if actor.IsOwner() && s.hashicorpClient != nil {
 		available = append(available, store.CredentialStoreHashicorp)
 	}
@@ -576,78 +538,9 @@ func (s *Server) handleVaultCreate(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// infisicalSnapshot is the validated, probed, and encrypted state needed to
-// back a vault with Infisical — shared by the create and switch paths.
-type infisicalSnapshot struct {
-	ConfigJSON          string
-	PollIntervalSeconds int
-	Credentials         []store.EncryptedKV
-}
-
-// prepareInfisicalSnapshot validates config, probes Infisical and encrypts the secrets; on failure it writes the error and returns ok=false.
-func (s *Server) prepareInfisicalSnapshot(w http.ResponseWriter, ctx context.Context, logName string, cs *vaultCreateCredentialStoreRequest) (infisicalSnapshot, bool) {
-	if s.infisicalClient == nil {
-		jsonCodedError(w, http.StatusServiceUnavailable, "infisical_not_configured",
-			"Infisical is not configured on this Gatehouse instance. Set INFISICAL_URL and a supported auth method's env vars.")
-		return infisicalSnapshot{}, false
-	}
-	if cs.Kind != store.CredentialStoreInfisical {
-		jsonError(w, http.StatusBadRequest, fmt.Sprintf("Unknown credential store kind %q", cs.Kind))
-		return infisicalSnapshot{}, false
-	}
-
-	cfg, err := infisical.ParseConfigJSON(string(cs.Config))
-	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Invalid credential_store.config JSON")
-		return infisicalSnapshot{}, false
-	}
-	if err := cfg.Validate(); err != nil {
-		jsonError(w, http.StatusBadRequest, err.Error())
-		return infisicalSnapshot{}, false
-	}
-
-	pollInterval := cs.PollIntervalSeconds
-	if pollInterval == 0 {
-		pollInterval = infisical.DefaultPollIntervalSeconds
-	} else if pollInterval < infisical.MinPollIntervalSeconds {
-		jsonError(w, http.StatusBadRequest, fmt.Sprintf("poll_interval_seconds must be at least %d", infisical.MinPollIntervalSeconds))
-		return infisicalSnapshot{}, false
-	}
-
-	secs, err := s.infisicalClient.FetchSecrets(ctx, cfg)
-	if err != nil {
-		// SDK error embeds INFISICAL_URL + upstream rejection body; scrub it.
-		s.logger.Warn("infisical fetch failed",
-			slog.String("vault", logName),
-			slog.String("err", err.Error()))
-		jsonCodedError(w, http.StatusBadGateway, "infisical_fetch_failed",
-			"Failed to fetch secrets from Infisical. See server logs for details.")
-		return infisicalSnapshot{}, false
-	}
-
-	items, err := infisical.EncryptSecrets(secs, s.encKey)
-	if err != nil {
-		if errors.Is(err, infisical.ErrInvalidKey) {
-			jsonCodedError(w, http.StatusBadRequest, "external_store_invalid_key", err.Error())
-			return infisicalSnapshot{}, false
-		}
-		jsonError(w, http.StatusInternalServerError, "Failed to encrypt fetched secrets")
-		return infisicalSnapshot{}, false
-	}
-
-	configJSON, err := infisical.MarshalConfigJSON(cfg)
-	if err != nil {
-		jsonError(w, http.StatusInternalServerError, "Failed to marshal credential store config")
-		return infisicalSnapshot{}, false
-	}
-	return infisicalSnapshot{ConfigJSON: configJSON, PollIntervalSeconds: pollInterval, Credentials: items}, true
-}
-
 // createExternalVault dispatches to the per-kind create flow; each commits atomically.
 func (s *Server) createExternalVault(w http.ResponseWriter, ctx context.Context, actor *Actor, req vaultCreateRequest) {
 	switch req.CredentialStore.Kind {
-	case store.CredentialStoreInfisical:
-		s.createInfisicalVault(w, ctx, actor, req)
 	case store.CredentialStoreHashicorp:
 		s.createHashicorpVault(w, ctx, actor, req)
 	default:
@@ -655,47 +548,7 @@ func (s *Server) createExternalVault(w http.ResponseWriter, ctx context.Context,
 	}
 }
 
-// createInfisicalVault commits the vault, credential-store row, snapshot and admin grant in one transaction.
-func (s *Server) createInfisicalVault(w http.ResponseWriter, ctx context.Context, actor *Actor, req vaultCreateRequest) {
-	snap, ok := s.prepareInfisicalSnapshot(w, ctx, req.Name, req.CredentialStore)
-	if !ok {
-		return
-	}
-
-	vault, err := s.store.CreateExternalVault(ctx, store.CreateExternalVaultParams{
-		Name:                req.Name,
-		Kind:                store.CredentialStoreInfisical,
-		ConfigJSON:          snap.ConfigJSON,
-		PollIntervalSeconds: snap.PollIntervalSeconds,
-		Credentials:         snap.Credentials,
-		CreatorActorID:      actor.ID,
-		CreatorActorType:    actor.Type,
-	})
-	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE constraint") {
-			jsonError(w, http.StatusConflict, fmt.Sprintf("Vault %q already exists", req.Name))
-			return
-		}
-		jsonError(w, http.StatusInternalServerError, "Failed to create vault")
-		return
-	}
-
-	now := vault.CreatedAt
-	jsonCreated(w, map[string]interface{}{
-		"id":         vault.ID,
-		"name":       vault.Name,
-		"created_at": now.Format(time.RFC3339),
-		"credential_store": &credentialStoreSummary{
-			Kind:                store.CredentialStoreInfisical,
-			Config:              json.RawMessage(snap.ConfigJSON),
-			PollIntervalSeconds: snap.PollIntervalSeconds,
-			LastSyncStatus:      store.SyncStatusOK,
-			LastSyncedAt:        now.Format(time.RFC3339),
-		},
-	})
-}
-
-// handleVaultCredentialStorePatch switches a vault's store; infisical is owner-only and OVERWRITES built-in credentials, builtin keeps the last synced ones.
+// handleVaultCredentialStorePatch switches a vault's store; builtin keeps the last synced credentials.
 func (s *Server) handleVaultCredentialStorePatch(w http.ResponseWriter, r *http.Request) {
 	ns := s.resolveVaultForAdminOrOwner(w, r, r.PathValue("name"))
 	if ns == nil {
@@ -718,42 +571,11 @@ func (s *Server) handleVaultCredentialStorePatch(w http.ResponseWriter, r *http.
 			jsonError(w, http.StatusInternalServerError, "Failed to switch credential store")
 			return
 		}
-		s.revokeDynamicLeases(ns.ID)
 		jsonOK(w, map[string]interface{}{
 			"credential_store": &credentialStoreSummary{Kind: store.CredentialStoreBuiltin},
 		})
-	case store.CredentialStoreInfisical:
-		// Owner-only, mirroring handleVaultCreate: a vault admin could otherwise use the broker's identity to pull upstream secrets.
-		actor, err := s.requireActor(w, r)
-		if err != nil {
-			return
-		}
-		if !actor.IsOwner() {
-			jsonError(w, http.StatusForbidden, "Owner role required to connect a vault to an external store")
-			return
-		}
-		snap, ok := s.prepareInfisicalSnapshot(w, ctx, ns.Name, &req)
-		if !ok {
-			return
-		}
-		cs, err := s.store.SetVaultExternalStore(ctx, store.SetVaultExternalStoreParams{
-			VaultID:             ns.ID,
-			Kind:                store.CredentialStoreInfisical,
-			ConfigJSON:          snap.ConfigJSON,
-			PollIntervalSeconds: snap.PollIntervalSeconds,
-			Credentials:         snap.Credentials,
-		})
-		if err != nil {
-			jsonError(w, http.StatusInternalServerError, "Failed to switch credential store")
-			return
-		}
-		// Config may have changed (new project/env/path); drop leases minted
-		// against the old config so they don't linger.
-		s.revokeDynamicLeases(ns.ID)
-		// Caller is admin/owner (gated above), so full detail is permitted.
-		jsonOK(w, map[string]interface{}{"credential_store": credentialStoreDetailSummary(cs)})
 	default:
-		jsonError(w, http.StatusBadRequest, fmt.Sprintf("Unknown credential store kind %q (expected %q or %q)", req.Kind, store.CredentialStoreBuiltin, store.CredentialStoreInfisical))
+		jsonError(w, http.StatusBadRequest, fmt.Sprintf("Unknown credential store kind %q (expected %q)", req.Kind, store.CredentialStoreBuiltin))
 	}
 }
 
@@ -984,8 +806,6 @@ func (s *Server) handleVaultDelete(w http.ResponseWriter, r *http.Request) {
 	if v == nil {
 		return
 	}
-	// Capture leases to revoke before deleting: DeleteVault's FK cascade drops the lease rows.
-	s.revokeDynamicLeases(v.ID)
 	if err := s.store.DeleteVault(r.Context(), name); err != nil {
 		jsonError(w, http.StatusInternalServerError, "Failed to delete vault")
 		return
@@ -1049,8 +869,7 @@ func (s *Server) handleVaultSettingsGet(w http.ResponseWriter, r *http.Request) 
 		jsonError(w, http.StatusNotFound, "Vault not found")
 		return
 	}
-	actor, err := s.requireVaultAccess(w, r, ns.ID)
-	if err != nil {
+	if _, err := s.requireVaultAccess(w, r, ns.ID); err != nil {
 		return
 	}
 	policy, err := readUnmatchedHostPolicy(ctx, s.store, ns.ID)
@@ -1058,10 +877,8 @@ func (s *Server) handleVaultSettingsGet(w http.ResponseWriter, r *http.Request) 
 		jsonError(w, http.StatusInternalServerError, "Failed to read vault settings")
 		return
 	}
-	// infisical_available is owner-gated since only owners can connect Infisical; admins would otherwise see an option that 403s.
 	jsonOK(w, map[string]interface{}{
 		"unmatched_host_policy": string(policy),
-		"infisical_available":   s.infisicalClient != nil && actor != nil && actor.IsOwner(),
 	})
 }
 

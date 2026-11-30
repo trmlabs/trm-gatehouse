@@ -607,7 +607,8 @@ func TestDatabaseCleanupSettledUnknownIssuance(t *testing.T) {
 	checkSettledUnknownIssuance(t, openTestDB(t))
 }
 
-// checkSettledUnknownIssuance: an issuance qualifies for the automatic check only after its token has been dead for the settle time and it names its credential path.
+// checkSettledUnknownIssuance: an issuance qualifies for the automatic check only after its
+// token has been dead for the settle time and it names its credential path.
 func checkSettledUnknownIssuance(t *testing.T, s *SQLStore) {
 	t.Helper()
 	resetFleetTables(t, s)

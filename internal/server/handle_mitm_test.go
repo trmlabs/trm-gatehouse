@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/ca"
-	"github.com/Infisical/agent-vault/internal/mitm"
+	"github.com/trmlabs/trm-gatehouse/internal/ca"
+	"github.com/trmlabs/trm-gatehouse/internal/mitm"
 )
 
 func TestHandleMITMCA(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 func (r *relay) connect(w http.ResponseWriter, req *http.Request) {

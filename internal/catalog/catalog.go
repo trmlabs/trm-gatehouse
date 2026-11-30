@@ -1,6 +1,6 @@
 package catalog
 
-import "github.com/Infisical/agent-vault/internal/broker"
+import "github.com/trmlabs/trm-gatehouse/internal/broker"
 
 // Template is a preconfigured service template in the catalog.
 type Template struct {

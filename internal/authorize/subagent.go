@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
 // A subagent run is served as its parent's Automation only while the parent's live Pod, owner, team, pool and registration still match.
@@ -156,7 +156,7 @@ func (s *Subagents) resolve(ctx context.Context, pool httpcatalog.Pool, run runn
 		return who, "subagent_mismatch"
 	}
 	a, ok := pool.Automation(r.Automation)
-	if !ok || a.HasOwnIdentity() {
+	if !ok || !a.RunTokenNames() {
 		return who, "automation_unlisted"
 	}
 	if a.Subagents == 0 {
@@ -176,6 +176,15 @@ func (s *Subagents) resolve(ctx context.Context, pool httpcatalog.Pool, run runn
 		who.RunPerson = run.Subject
 	}
 	return who, ""
+}
+
+// pin reads the value pinned under key without setting one; a Binder that cannot read pins is an error.
+func (s *Subagents) pin(ctx context.Context, key string) (string, bool, error) {
+	r, ok := s.Binder.(PinReader)
+	if !ok {
+		return "", false, errors.New("the session store cannot read pins")
+	}
+	return r.RunnerSessionPin(ctx, key)
 }
 
 // lookup waits for a registration only while the Pod is within its first-request wait, since a clone can precede its parent's registration.

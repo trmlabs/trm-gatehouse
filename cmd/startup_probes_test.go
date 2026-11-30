@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/pidfile"
-	"github.com/Infisical/agent-vault/internal/server"
 	vaultapi "github.com/hashicorp/vault/api"
+	"github.com/trmlabs/trm-gatehouse/internal/pidfile"
+	"github.com/trmlabs/trm-gatehouse/internal/server"
 )
 
 // vaultFixture is a Vault that answers 503 until up is set; it counts login attempts.

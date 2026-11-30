@@ -10,10 +10,7 @@ import { ErrorBanner } from "./shared";
 export type VaultFormValues = {
   name: string;
   policy: "passthrough" | "deny";
-  kind: "builtin" | "infisical" | "hashicorp";
-  projectID: string;
-  environment: string;
-  secretPath: string;
+  kind: "builtin" | "hashicorp";
   hcMount: string;
   hcPath: string;
   hcKvVersion: string;
@@ -23,33 +20,10 @@ export const emptyVaultForm: VaultFormValues = {
   name: "",
   policy: "passthrough",
   kind: "builtin",
-  projectID: "",
-  environment: "",
-  secretPath: "/",
   hcMount: "secret",
   hcPath: "",
   hcKvVersion: "2",
 };
-
-// Infisical needs a project + environment; everything else may be blank.
-export function infisicalFieldsValid(v: VaultFormValues): boolean {
-  return (
-    v.kind !== "infisical" || (!!v.projectID.trim() && !!v.environment.trim())
-  );
-}
-
-// Trimmed, validated Infisical config block. Throws on a bad secret path.
-export function buildInfisicalConfig(v: VaultFormValues) {
-  const secretPath = v.secretPath.trim() || "/";
-  if (!secretPath.startsWith("/")) {
-    throw new Error('Secret path must start with "/".');
-  }
-  return {
-    project_id: v.projectID.trim(),
-    environment: v.environment.trim(),
-    secret_path: secretPath,
-  };
-}
 
 export function hashicorpFieldsValid(v: VaultFormValues): boolean {
   return v.kind !== "hashicorp" || (!!v.hcMount.trim() && !!v.hcPath.trim());
@@ -66,7 +40,6 @@ export function buildHashicorpConfig(v: VaultFormValues) {
 export default function VaultForm({
   values,
   onChange,
-  infisicalOptionDisabled,
   hashicorpOptionDisabled = true,
   hideHashicorpFields = false,
   storeTooltip,
@@ -81,7 +54,6 @@ export default function VaultForm({
 }: {
   values: VaultFormValues;
   onChange: (patch: Partial<VaultFormValues>) => void;
-  infisicalOptionDisabled: boolean;
   hashicorpOptionDisabled?: boolean;
   // HashiCorp stores are create-only: edit/switch hides the mount/path/version inputs.
   hideHashicorpFields?: boolean;
@@ -95,7 +67,6 @@ export default function VaultForm({
   error?: string;
   header?: ReactNode;
 }) {
-  const isInfisical = values.kind === "infisical";
   const isHashicorp = values.kind === "hashicorp" && !hideHashicorpFields;
 
   return (
@@ -137,40 +108,11 @@ export default function VaultForm({
           }
         >
           <option value="builtin">Built In</option>
-          <option value="infisical" disabled={infisicalOptionDisabled}>
-            Infisical
-          </option>
           <option value="hashicorp" disabled={hashicorpOptionDisabled}>
             HashiCorp Vault
           </option>
         </Select>
       </FormField>
-
-      {isInfisical && (
-        <div className="space-y-3">
-          <FormField label="Project ID" required>
-            <Input
-              placeholder="abcdef..."
-              value={values.projectID}
-              onChange={(e) => onChange({ projectID: e.target.value })}
-            />
-          </FormField>
-          <FormField label="Environment Slug" required>
-            <Input
-              placeholder="dev"
-              value={values.environment}
-              onChange={(e) => onChange({ environment: e.target.value })}
-            />
-          </FormField>
-          <FormField label="Secret path">
-            <Input
-              placeholder="/"
-              value={values.secretPath}
-              onChange={(e) => onChange({ secretPath: e.target.value })}
-            />
-          </FormField>
-        </div>
-      )}
 
       {isHashicorp && (
         <div className="space-y-3">

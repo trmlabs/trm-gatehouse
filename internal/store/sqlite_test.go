@@ -2249,7 +2249,7 @@ func TestCreateExternalVault(t *testing.T) {
 
 	params := CreateExternalVaultParams{
 		Name:                "ext-vault",
-		Kind:                "infisical",
+		Kind:                "hashicorp",
 		ConfigJSON:          `{"project_id":"p","environment":"dev","secret_path":"/"}`,
 		PollIntervalSeconds: 60,
 		Credentials: []EncryptedKV{
@@ -2272,7 +2272,7 @@ func TestCreateExternalVault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetVaultCredentialStore: %v", err)
 	}
-	if cs.Kind != "infisical" || cs.PollIntervalSeconds != 60 || cs.LastSyncStatus != "ok" {
+	if cs.Kind != "hashicorp" || cs.PollIntervalSeconds != 60 || cs.LastSyncStatus != "ok" {
 		t.Fatalf("bad credential store: %+v", cs)
 	}
 	if cs.LastSyncedAt == nil {
@@ -2312,7 +2312,7 @@ func TestCreateExternalVaultRollbackOnDuplicateName(t *testing.T) {
 
 	params := CreateExternalVaultParams{
 		Name:                "dup-vault",
-		Kind:                "infisical",
+		Kind:                "hashicorp",
 		ConfigJSON:          `{"project_id":"p","environment":"dev","secret_path":"/"}`,
 		PollIntervalSeconds: 60,
 		Credentials:         []EncryptedKV{{Key: "K", Ciphertext: []byte("c"), Nonce: []byte("n")}},
@@ -2347,7 +2347,7 @@ func TestCreateExternalVaultRejectsBelowMinPollInterval(t *testing.T) {
 	u, _ := s.CreateUser(ctx, "min-poll@test.com", []byte("h"), []byte("s"), "owner", 600000, 0, 0, "pbkdf2-sha256")
 	_, err := s.CreateExternalVault(ctx, CreateExternalVaultParams{
 		Name:                "spin-vault",
-		Kind:                "infisical",
+		Kind:                "hashicorp",
 		ConfigJSON:          `{}`,
 		PollIntervalSeconds: 5,
 		CreatorActorID:      u.ID,
@@ -2364,7 +2364,7 @@ func TestCascadeDeleteVaultRemovesCredentialStore(t *testing.T) {
 	u, _ := s.CreateUser(ctx, "cascade-cs@test.com", []byte("h"), []byte("s"), "owner", 600000, 0, 0, "pbkdf2-sha256")
 	v, err := s.CreateExternalVault(ctx, CreateExternalVaultParams{
 		Name:                "cascade-cs-vault",
-		Kind:                "infisical",
+		Kind:                "hashicorp",
 		ConfigJSON:          `{}`,
 		PollIntervalSeconds: 60,
 		CreatorActorID:      u.ID,
@@ -2388,7 +2388,7 @@ func TestReplaceVaultCredentialsForSyncRotates(t *testing.T) {
 	u, _ := s.CreateUser(ctx, "replace@test.com", []byte("h"), []byte("s"), "owner", 600000, 0, 0, "pbkdf2-sha256")
 	v, err := s.CreateExternalVault(ctx, CreateExternalVaultParams{
 		Name:                "replace-vault",
-		Kind:                "infisical",
+		Kind:                "hashicorp",
 		ConfigJSON:          `{}`,
 		PollIntervalSeconds: 60,
 		Credentials: []EncryptedKV{
@@ -2437,7 +2437,7 @@ func TestReplaceVaultCredentialsForSyncEmptyWipes(t *testing.T) {
 	u, _ := s.CreateUser(ctx, "wipe@test.com", []byte("h"), []byte("s"), "owner", 600000, 0, 0, "pbkdf2-sha256")
 	v, _ := s.CreateExternalVault(ctx, CreateExternalVaultParams{
 		Name:                "wipe-vault",
-		Kind:                "infisical",
+		Kind:                "hashicorp",
 		ConfigJSON:          `{}`,
 		PollIntervalSeconds: 60,
 		Credentials:         []EncryptedKV{{Key: "ONLY", Ciphertext: []byte("c"), Nonce: []byte("n")}},
@@ -2461,7 +2461,7 @@ func TestUpdateVaultCredentialStoreHealth(t *testing.T) {
 	u, _ := s.CreateUser(ctx, "health@test.com", []byte("h"), []byte("s"), "owner", 600000, 0, 0, "pbkdf2-sha256")
 	v, _ := s.CreateExternalVault(ctx, CreateExternalVaultParams{
 		Name:                "health-vault",
-		Kind:                "infisical",
+		Kind:                "hashicorp",
 		ConfigJSON:          `{}`,
 		PollIntervalSeconds: 60,
 		Credentials:         []EncryptedKV{{Key: "K", Ciphertext: []byte("c"), Nonce: []byte("n")}},
@@ -2500,7 +2500,7 @@ func TestListVaultCredentialStoresFiltersBuiltin(t *testing.T) {
 	// Two external vaults.
 	for _, name := range []string{"ext-a", "ext-b"} {
 		if _, err := s.CreateExternalVault(ctx, CreateExternalVaultParams{
-			Name: name, Kind: "infisical", ConfigJSON: `{}`, PollIntervalSeconds: 60,
+			Name: name, Kind: "hashicorp", ConfigJSON: `{}`, PollIntervalSeconds: 60,
 			Credentials:      []EncryptedKV{{Key: "K", Ciphertext: []byte("c"), Nonce: []byte("n")}},
 			CreatorActorID:   u.ID,
 			CreatorActorType: "user",
@@ -2533,7 +2533,7 @@ func TestSetVaultExternalStoreOverwritesBuiltin(t *testing.T) {
 
 	cs, err := s.SetVaultExternalStore(ctx, SetVaultExternalStoreParams{
 		VaultID:             v.ID,
-		Kind:                CredentialStoreInfisical,
+		Kind:                CredentialStoreHashicorp,
 		ConfigJSON:          `{"project_id":"p","environment":"dev","secret_path":"/"}`,
 		PollIntervalSeconds: 30,
 		Credentials: []EncryptedKV{
@@ -2544,7 +2544,7 @@ func TestSetVaultExternalStoreOverwritesBuiltin(t *testing.T) {
 		t.Fatalf("SetVaultExternalStore: %v", err)
 	}
 	// The returned row reflects the write without a follow-up read.
-	if cs == nil || cs.Kind != CredentialStoreInfisical || cs.PollIntervalSeconds != 30 || cs.LastSyncStatus != SyncStatusOK {
+	if cs == nil || cs.Kind != CredentialStoreHashicorp || cs.PollIntervalSeconds != 30 || cs.LastSyncStatus != SyncStatusOK {
 		t.Fatalf("unexpected returned row: %+v", cs)
 	}
 
@@ -2552,7 +2552,7 @@ func TestSetVaultExternalStoreOverwritesBuiltin(t *testing.T) {
 	if err != nil || cs == nil {
 		t.Fatalf("GetVaultCredentialStore: %v cs=%+v", err, cs)
 	}
-	if cs.Kind != CredentialStoreInfisical || cs.PollIntervalSeconds != 30 || cs.LastSyncStatus != SyncStatusOK {
+	if cs.Kind != CredentialStoreHashicorp || cs.PollIntervalSeconds != 30 || cs.LastSyncStatus != SyncStatusOK {
 		t.Fatalf("unexpected store row: %+v", cs)
 	}
 
@@ -2564,7 +2564,7 @@ func TestSetVaultExternalStoreOverwritesBuiltin(t *testing.T) {
 	// Calling again upserts the row (reconfigure) without duplicating.
 	if _, err = s.SetVaultExternalStore(ctx, SetVaultExternalStoreParams{
 		VaultID:             v.ID,
-		Kind:                CredentialStoreInfisical,
+		Kind:                CredentialStoreHashicorp,
 		ConfigJSON:          `{"project_id":"p2","environment":"prod","secret_path":"/x"}`,
 		PollIntervalSeconds: 60,
 		Credentials:         []EncryptedKV{{Key: "K2", Ciphertext: []byte("c"), Nonce: []byte("n")}},
@@ -2588,7 +2588,7 @@ func TestDeleteVaultCredentialStoreKeepsCredentials(t *testing.T) {
 	u, _ := s.CreateUser(ctx, "disconnect@test.com", []byte("h"), []byte("s"), "owner", 600000, 0, 0, "pbkdf2-sha256")
 	v, err := s.CreateExternalVault(ctx, CreateExternalVaultParams{
 		Name:                "switch-down",
-		Kind:                CredentialStoreInfisical,
+		Kind:                CredentialStoreHashicorp,
 		ConfigJSON:          `{}`,
 		PollIntervalSeconds: 60,
 		Credentials: []EncryptedKV{
@@ -2635,7 +2635,7 @@ func TestReplaceVaultCredentialsForSyncGatedOnStoreRow(t *testing.T) {
 	u, _ := s.CreateUser(ctx, "sync@test.com", []byte("h"), []byte("s"), "owner", 600000, 0, 0, "pbkdf2-sha256")
 	v, err := s.CreateExternalVault(ctx, CreateExternalVaultParams{
 		Name:                "sync-race",
-		Kind:                CredentialStoreInfisical,
+		Kind:                CredentialStoreHashicorp,
 		ConfigJSON:          cfgA,
 		PollIntervalSeconds: 60,
 		Credentials:         []EncryptedKV{{Key: "KEPT", Ciphertext: []byte("c"), Nonce: []byte("n")}},
@@ -2662,7 +2662,7 @@ func TestReplaceVaultCredentialsForSyncGatedOnStoreRow(t *testing.T) {
 	// OLD config: it must be a no-op so the switched-in credentials survive.
 	if _, err := s.SetVaultExternalStore(ctx, SetVaultExternalStoreParams{
 		VaultID:             v.ID,
-		Kind:                CredentialStoreInfisical,
+		Kind:                CredentialStoreHashicorp,
 		ConfigJSON:          `{"project_id":"b","environment":"prod","secret_path":"/x"}`,
 		PollIntervalSeconds: 60,
 		Credentials:         []EncryptedKV{{Key: "SWITCHED", Ciphertext: []byte("c4"), Nonce: []byte("n4")}},

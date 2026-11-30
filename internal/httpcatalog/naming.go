@@ -12,6 +12,8 @@ const (
 	// KeyPrefixEnv names the KV path every HTTP key lies under (validate --key-prefix): lower-case segments. Empty means DefaultKeyPrefix.
 	KeyPrefixEnv     = "GATEHOUSE_CATALOG_KEY_PREFIX"
 	DefaultKeyPrefix = "vendors"
+	// PoolKeysEnv lists exact KV documents an HTTP key may also name outside the key prefix (validate --pool-keys): mount:path#field, comma-separated.
+	PoolKeysEnv = "GATEHOUSE_CATALOG_POOL_KEYS"
 	// RolePatternEnv names the database role naming rule (validate --role-pattern): a regular expression for the role name before its suffix, with {environment}. Empty means DefaultRolePattern.
 	RolePatternEnv = "GATEHOUSE_CATALOG_ROLE_PATTERN"
 	// DefaultRolePattern is <env>.<region>.<cluster>.<name>, or the same prefixed with "gatehouse-".
@@ -27,6 +29,7 @@ type keyRule struct {
 
 var (
 	keyRules    atomic.Pointer[keyRule]
+	poolKeys    atomic.Pointer[map[KeyRef]bool]
 	rolePattern atomic.Value // string; "" is DefaultRolePattern
 	roleRules   atomic.Pointer[roleRule]
 )
@@ -41,6 +44,32 @@ func SetKeyPrefix(prefix string) error {
 	}
 	keyRules.Store(&keyRule{prefix: prefix, path: regexp.MustCompile(`^` + regexp.QuoteMeta(prefix) + `(/[a-z0-9][a-z0-9_-]*)+$`)})
 	return nil
+}
+
+// SetPoolKeys names the exact documents, each mount:path#field, a key may use outside the key prefix. Empty allows none.
+func SetPoolKeys(list string) error {
+	if strings.TrimSpace(list) == "" {
+		poolKeys.Store(nil)
+		return nil
+	}
+	keys := map[KeyRef]bool{}
+	for _, item := range strings.Split(list, ",") {
+		document, field, hasField := strings.Cut(strings.TrimSpace(item), "#")
+		mount, path, hasPath := strings.Cut(document, ":")
+		if !hasField || !hasPath || !ValidMount(mount) || !ValidMount(path) || len(path) > 127 || !poolKeyField.MatchString(field) {
+			return fmt.Errorf("pool keys (--pool-keys or %s) are mount:path#field documents joined by commas, such as gatehouse:stage/pool#api-key", PoolKeysEnv)
+		}
+		keys[KeyRef{Mount: mount, Path: path, Field: field}] = true
+	}
+	poolKeys.Store(&keys)
+	return nil
+}
+
+var poolKeyField = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+func poolKey(r KeyRef) bool {
+	keys := poolKeys.Load()
+	return keys != nil && (*keys)[r]
 }
 
 func keyPath() (string, *regexp.Regexp) {

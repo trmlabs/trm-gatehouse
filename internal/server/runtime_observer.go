@@ -7,11 +7,12 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/pgproxy"
-	"github.com/Infisical/agent-vault/internal/runtimestatus"
+	"github.com/trmlabs/trm-gatehouse/internal/pgproxy"
+	"github.com/trmlabs/trm-gatehouse/internal/runtimestatus"
 )
 
-// EnableCleanupObserver is startup-only and opt-in: a loopback-only listener with no management routes, requiring verified restricted TLS; no owner session or proxy permission is observer authority.
+// EnableCleanupObserver is startup-only and opt-in: a loopback-only listener with no management
+// routes, requiring verified restricted TLS; no owner session is observer authority.
 func (s *Server) EnableCleanupObserver(authorize runtimestatus.Authorize, port int, grants ...runtimestatus.Grants) error {
 	if !s.credentialProxy || s.pgBroker == nil {
 		return fmt.Errorf("cleanup observer requires strict database broker")

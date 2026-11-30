@@ -13,7 +13,7 @@ import (
 
 	vaultapi "github.com/hashicorp/vault/api"
 
-	"github.com/Infisical/agent-vault/internal/httpcatalog/clientcerttest"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog/clientcerttest"
 )
 
 type certVault struct {

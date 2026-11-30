@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/crypto"
+	"github.com/trmlabs/trm-gatehouse/internal/crypto"
 )
 
 const (

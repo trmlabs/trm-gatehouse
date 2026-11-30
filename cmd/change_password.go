@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Infisical/agent-vault/internal/session"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/session"
 	"golang.org/x/term"
 )
 

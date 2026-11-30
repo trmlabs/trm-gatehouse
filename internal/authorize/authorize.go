@@ -1,15 +1,17 @@
-// Package authorize decides who stands behind a request and whether it may use a catalog entry: the lesser of the pool's tier ceiling and the person's entitlements.
+// Package authorize decides who stands behind a request and whether it may use a catalog entry:
+// the lesser of the pool's tier ceiling and the person's entitlements.
 package authorize
 
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/entitlement"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
-	"github.com/Infisical/agent-vault/internal/runnerid"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/entitlement"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
 // Verifier checks a Claude runner session token.
@@ -60,6 +62,12 @@ const SourceSignedToken = "SIGNED_TOKEN"
 // SourceGoogleOIDC is the audit row's Source for an Automation admitted by a Google ID token.
 const SourceGoogleOIDC = "GOOGLE_OIDC"
 
+// SourceClaudeOwner is the audit row's Source for a Claude session served as the block its owner is named in.
+const SourceClaudeOwner = "CLAUDE_OWNER"
+
+// SourceCursorServiceAccount is the audit row's Source for a Cursor run its service account started through the API, served as the block naming it.
+const SourceCursorServiceAccount = "CURSOR_SERVICE_ACCOUNT"
+
 // podOwnerPin is how long a Pod stays pinned to the first run owner it presents.
 // Pod UIDs never repeat, so a day is far past any worker's lifetime.
 const podOwnerPin = 24 * time.Hour
@@ -69,12 +77,17 @@ type Binder interface {
 	BindRunnerSession(ctx context.Context, tokenSHA256, pod string, expires time.Time) (string, error)
 }
 
+// PinReader is the optional read a Binder offers: the value pinned under a key, without setting one.
+type PinReader interface {
+	RunnerSessionPin(ctx context.Context, key string) (string, bool, error)
+}
+
 // PodSessions is the optional read a Binder offers: whether a Pod holds a live pin from a verified run token.
 type PodSessions interface {
 	PodHasSession(ctx context.Context, pod string) (bool, error)
 }
 
-// Decisions an audit row carries for a session_missing refusal, so the Pod's first connection racing its session is apart from a session that went missing mid-run.
+// Decisions an audit row carries for a session_missing refusal, so the Pod's first connection racing its session is apart from a session lost mid-run.
 const (
 	// SessionStartup is no live run token on record for the Pod, usually its first connection racing its session; an expired pin reads the same.
 	SessionStartup = "session_startup"
@@ -256,6 +269,9 @@ func Resolve(ctx context.Context, pool httpcatalog.Pool, session string, claims 
 		if !cursor && !s.InPool(pool.CCPoolID) {
 			return who, "session_pool"
 		}
+		if !cursor {
+			claimLogger.report(s, pool.Name)
+		}
 		if cursor && (claimedRun == "" || s.Run != claimedRun) {
 			return who, "session_run"
 		}
@@ -295,20 +311,34 @@ func Resolve(ctx context.Context, pool httpcatalog.Pool, session string, claims 
 		if spawned && !automationPool && (!automationRun || pool.AutomationRunsAsPerson) {
 			drift := personDrift(platform, pool, s)
 			driftReporter.report(s.TokenSHA256, drift...)
-			who.remedy = noPersonRemedy(drift)
+			// On an automation pool a session the person starts gets their block, so no person remedy applies.
+			if pool.Identity != httpcatalog.IdentityCursorAutomation {
+				who.remedy = noPersonRemedy(drift)
+			}
+		}
+		if !cursor && pool.Identity == httpcatalog.IdentityCursorAutomation {
+			return claudeOwnerAutomation(pool, s, who)
 		}
 		if cursor {
 			if automationPool {
 				if s.Source != runnerid.SourceAutomations || s.Automation == "" {
-					if sub, ok := b.(*Subagents); ok {
+					a, ok, refusal := serviceAccountBlock(ctx, pool, s, b, pod, true)
+					if refusal != "" {
+						return who, refusal
+					}
+					if ok {
+						return serviceAccountAutomation(a, s, who), ""
+					}
+					sub, _ := b.(*Subagents)
+					if sub != nil {
 						return sub.resolve(ctx, pool, s, pod, who)
 					}
 					return who, "not_automation"
 				}
 				a, ok := pool.Automation(s.Automation)
-				// A block with a token hash is an agent that proves itself by that token alone;
-				// a run token naming its id is refused, so vendor ids and catalog agent ids never alias.
-				if !ok || a.HasOwnIdentity() {
+				// A block with its own identity or a Claude owner is never reached by a run token naming its id,
+				// so vendor ids and catalog ids never alias.
+				if !ok || !a.RunTokenNames() {
 					return who, "automation_unlisted"
 				}
 				who.Kind, who.Subject, who.AutomationName, who.AutomationOwner = "automation", a.ID, a.Name, a.Owner
@@ -354,6 +384,77 @@ func Resolve(ctx context.Context, pool httpcatalog.Pool, session string, claims 
 	return who, ""
 }
 
+// claudeOwnerAutomation serves a verified Claude session as the block naming its person as claudeOwner; anyone else is refused.
+func claudeOwnerAutomation(pool httpcatalog.Pool, s runnerid.Session, who Requester) (Requester, string) {
+	if s.Kind != runnerid.KindPerson || s.Subject == "" {
+		return who, "no_person"
+	}
+	a, ok := pool.ClaudeOwnerAutomation(s.Subject)
+	if !ok {
+		return who, "claude_owner_unlisted"
+	}
+	who.Kind, who.Subject, who.AutomationName, who.AutomationOwner = "automation", a.ID, a.Name, a.Owner
+	who.Source, who.Automation, who.RunPerson, who.grant, who.owner = SourceClaudeOwner, a.ID, s.Subject, &a, s.Owner
+	return who, ""
+}
+
+// apiServiceAccount is the id of the Cursor service account whose key started this run through the API, or "".
+func apiServiceAccount(s runnerid.Session) string {
+	id, ok := strings.CutPrefix(s.Subject, "service_account:")
+	if !ok || s.Kind != runnerid.KindAgent || s.Source != runnerid.SourceAPI || s.Automation != "" {
+		return ""
+	}
+	return id
+}
+
+// serviceAccountBlock is the block that serves a service account's API run, unless a parent registered the run as a subagent.
+// On a pool granting subagents the choice waits out the first-request race, then is pinned per Pod (bind) or read from that pin.
+func serviceAccountBlock(ctx context.Context, pool httpcatalog.Pool, s runnerid.Session, b Binder, pod string, bind bool) (httpcatalog.Automation, bool, string) {
+	a, ok := pool.CursorServiceAccountAutomation(apiServiceAccount(s))
+	if !ok || !pool.GrantsSubagents() {
+		return a, ok, ""
+	}
+	sub, _ := b.(*Subagents)
+	if sub == nil || sub.Registry == nil {
+		return a, false, "subagent_unavailable"
+	}
+	key := "cursor-sa-block:" + pod
+	if pod != "" {
+		pinned, found, err := sub.pin(ctx, key)
+		if err != nil {
+			return a, false, bindRefusal(err)
+		}
+		if found {
+			return a, pinned == "block", ""
+		}
+	}
+	parent, _, err := sub.lookup(ctx, s.Run, pod, bind)
+	// A cancelled wait reads as no parent; only a wait that ran out may choose the block.
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		return a, false, "subagent_unavailable"
+	}
+	choice := "block"
+	if parent != "" {
+		choice = "subagent"
+	}
+	if bind && pod != "" {
+		if choice, err = sub.BindRunnerSession(ctx, key, choice, time.Now().Add(podOwnerPin)); err != nil {
+			return a, false, bindRefusal(err)
+		}
+	}
+	return a, choice == "block", ""
+}
+
+// serviceAccountAutomation serves a run its service account started through the API as the block naming that account.
+func serviceAccountAutomation(a httpcatalog.Automation, s runnerid.Session, who Requester) Requester {
+	who.Kind, who.Subject, who.AutomationName, who.AutomationOwner = "automation", a.ID, a.Name, a.Owner
+	who.Source, who.Automation, who.RunPerson, who.grant, who.owner, who.team = SourceCursorServiceAccount, a.ID, s.Subject, &a, s.Owner, s.Team
+	return who
+}
+
 // resolveTokenAgent decides for an Automation admitted by its static token, with no person. The pool needs a
 // static-token harness and the block a token hash (else automation_unlisted); a run session is refused (session_unexpected).
 func resolveTokenAgent(pool httpcatalog.Pool, session string, claims Claims) (Requester, string) {
@@ -383,10 +484,14 @@ func resolveTokenAgent(pool httpcatalog.Pool, session string, claims Claims) (Re
 }
 
 // Attribute names the run behind a refusal made before any entry is authorized, as an authorized row would.
-func Attribute(ctx context.Context, pool httpcatalog.Pool, session string, claims Claims, v Verifier) Requester {
+// b is the session store Resolve uses, so a service account's run is named by the choice pinned for its Pod.
+func Attribute(ctx context.Context, pool httpcatalog.Pool, session string, claims Claims, v Verifier, b Binder) Requester {
 	if claims.TokenAgent != "" {
 		who, _ := resolveTokenAgent(pool, "", Claims{TokenAgent: claims.TokenAgent, TokenSource: claims.TokenSource, TokenRun: claims.TokenRun, TokenActor: claims.TokenActor, TokenOwner: claims.TokenOwner})
 		return Requester{Source: who.Source, Automation: who.Automation, AutomationName: who.AutomationName, AutomationOwner: who.AutomationOwner, Run: who.Run, RunPerson: who.RunPerson}
+	}
+	if claims.ClaimedAccount != "" && pool.Identity == httpcatalog.IdentityCursorAutomation && pool.TakesClaudeSessions() {
+		return attributeClaudeOwner(ctx, pool, session, claims.ClaimedAccount, v)
 	}
 	cv, ok := v.(CursorVerifier)
 	if !ok || session == "" || pool.Profile().RequesterKind() != httpcatalog.RequesterCursorOIDC {
@@ -396,8 +501,11 @@ func Attribute(ctx context.Context, pool httpcatalog.Pool, session string, claim
 	if err != nil {
 		return Requester{}
 	}
+	if a, ok, refusal := serviceAccountBlock(ctx, pool, s, b, claims.Pod, false); ok && refusal == "" {
+		return Requester{Source: SourceCursorServiceAccount, Automation: a.ID, AutomationName: a.Name, AutomationOwner: a.Owner, Run: s.Run, RunPerson: s.Subject}
+	}
 	who := Requester{Source: s.Source, Automation: s.Automation}
-	if a, ok := pool.Automation(s.Automation); ok && !a.HasOwnIdentity() && s.Source == runnerid.SourceAutomations {
+	if a, ok := pool.Automation(s.Automation); ok && a.RunTokenNames() && s.Source == runnerid.SourceAutomations {
 		who.AutomationName, who.AutomationOwner = a.Name, a.Owner
 		if s.Kind == runnerid.KindPerson {
 			who.RunPerson = s.Subject
@@ -406,11 +514,31 @@ func Attribute(ctx context.Context, pool httpcatalog.Pool, session string, claim
 	return who
 }
 
-// Decide applies the entitlement decision for one entry; on a cursor-automation pool only entries listed for the Automation are granted (automation_not_granted).
+// attributeClaudeOwner names the block and owner of a verified Claude session in this pool's environment, for a refusal before any entry is authorized.
+func attributeClaudeOwner(ctx context.Context, pool httpcatalog.Pool, session, account string, v Verifier) Requester {
+	if v == nil || session == "" {
+		return Requester{}
+	}
+	s, err := v.Verify(ctx, session)
+	if err != nil || s.Kind != runnerid.KindPerson || !s.InPool(pool.CCPoolID) || (account != s.Account && account != s.Owner) {
+		return Requester{}
+	}
+	a, ok := pool.ClaudeOwnerAutomation(s.Subject)
+	if !ok {
+		return Requester{}
+	}
+	return Requester{Source: SourceClaudeOwner, Automation: a.ID, AutomationName: a.Name, AutomationOwner: a.Owner, Run: s.Run, RunPerson: s.Subject}
+}
+
+// Decide applies the entitlement decision for one entry; on a cursor-automation pool only
+// entries listed for the Automation are granted (automation_not_granted).
 func Decide(ctx context.Context, cache *entitlement.Cache, pool httpcatalog.Pool, entry httpcatalog.Entry, who Requester) entitlement.Decision {
 	requester := entitlement.Requester{Kind: who.Kind, Subject: who.Subject}
 	if a, ok := pool.Automation(who.Subject); ok && who.Kind == "automation" {
 		requester.Granted = a.Uses(entry.Name)
+	}
+	if who.Kind == "automation" && who.Source == SourceClaudeOwner {
+		requester.Owner = who.RunPerson
 	}
 	return entitlement.Decide(ctx, cache, entitlement.Pool{Identity: pool.Identity, Ceiling: pool.Ceiling, Entitlements: pool.Entitlements},
 		entitlement.Entry{Tier: entry.Tier, Requires: entry.Requires}, requester)

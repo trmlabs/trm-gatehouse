@@ -3,7 +3,7 @@ package workloadidentity
 import (
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 type fakeNamespaces map[string]string // namespace to pool, in remoteIssuer

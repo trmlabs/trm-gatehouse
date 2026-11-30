@@ -3,7 +3,7 @@ package cmd
 import (
 	"strconv"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
 )
 
 const (

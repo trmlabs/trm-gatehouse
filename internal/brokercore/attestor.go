@@ -24,7 +24,8 @@ type PodRef struct {
 // IsZero reports a ref that names no Pod.
 func (p PodRef) IsZero() bool { return p.UID == "" || p.Name == "" || p.Namespace == "" }
 
-// LivePods reports a Pod live only if UID, Running, not deleting, worker container running and run annotation all match; a read that fails other than not-found returns an error, not false.
+// LivePods reports a Pod live only if UID, Running, not deleting, worker container running and
+// run annotation all match; a failed read other than not-found is an error.
 type LivePods interface {
 	PodRunning(ctx context.Context, pod PodRef, run string) (bool, error)
 }

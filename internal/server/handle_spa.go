@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/envcompat"
+	"github.com/trmlabs/trm-gatehouse/internal/envcompat"
 )
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

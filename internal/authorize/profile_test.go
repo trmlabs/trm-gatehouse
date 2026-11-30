@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/authorize/authorizetest"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/authorize/authorizetest"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 const digest = "sha256:1111111111111111111111111111111111111111111111111111111111111111"

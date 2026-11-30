@@ -3,8 +3,8 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/Infisical/agent-vault/internal/session"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/session"
 )
 
 var accountCmd = &cobra.Command{

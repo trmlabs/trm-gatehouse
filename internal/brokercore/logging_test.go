@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/broker"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
 )
 
 // randomSentinel returns a lowercase hyphen-prefixed token that cannot collide with UPPER_SNAKE_CASE key names.

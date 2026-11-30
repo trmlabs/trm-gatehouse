@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // RequestResolver has no cache or persistence writer: values live only in the calling request and never come from the local secret store.

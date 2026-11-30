@@ -8,8 +8,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Infisical/agent-vault/internal/broker"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/broker"
 	"gopkg.in/yaml.v3"
 )
 

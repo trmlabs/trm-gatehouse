@@ -258,7 +258,6 @@ type EncryptedKV struct {
 // API sentinel for "no external store" and is never persisted.
 const (
 	CredentialStoreBuiltin   = "builtin"
-	CredentialStoreInfisical = "infisical"
 	CredentialStoreHashicorp = "hashicorp"
 )
 
@@ -271,7 +270,7 @@ const (
 // VaultCredentialStore is the per-vault external-source row; absence means built-in.
 type VaultCredentialStore struct {
 	VaultID             string
-	Kind                string // CredentialStoreInfisical | CredentialStoreHashicorp
+	Kind                string // CredentialStoreHashicorp
 	ConfigJSON          string // per-kind config blob
 	PollIntervalSeconds int
 	LastSyncedAt        *time.Time
@@ -279,18 +278,6 @@ type VaultCredentialStore struct {
 	LastSyncError       string
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
-}
-
-// DynamicSecretLease tracks an Infisical lease for revoke and restart sweep; holds no secret material.
-type DynamicSecretLease struct {
-	LeaseID           string
-	VaultID           string
-	DynamicSecretName string
-	ProjectID         string
-	Environment       string
-	SecretPath        string
-	ExpireAt          *time.Time
-	CreatedAt         time.Time
 }
 
 // CreateExternalVaultParams carries inputs to CreateExternalVault. The
@@ -535,11 +522,14 @@ type Store interface {
 	UpgradeMasterKeyRecord(ctx context.Context, expected, record *MasterKeyRecord) (bool, error)
 	// SetMasterKeyWrapKind records how a KMS vault last unlocked (WrapKindKMS or WrapKindKMSFallback); it never touches a password-kind record.
 	SetMasterKeyWrapKind(ctx context.Context, kind string) error
-	// ClearMasterKeyPlaintext removes the plaintext key from a KMS-wrapped record, only while the record still holds the KMS wrap and plaintext of expected as read; false means another writer won.
+	// ClearMasterKeyPlaintext removes the plaintext key from a KMS-wrapped record, only while it still holds
+	// the KMS wrap and plaintext of expected as read; false means another writer won.
 	ClearMasterKeyPlaintext(ctx context.Context, expected *MasterKeyRecord) (bool, error)
-	// SetMasterKeyKMSWrap adds a KMS wrap beside an unchanged password wrap, only while the record still has the salt, wrapped key and KDF params of expected as read and no KMS wrap yet; false means another writer won.
+	// SetMasterKeyKMSWrap adds a KMS wrap beside an unchanged password wrap, only while the record still
+	// matches expected as read and has no KMS wrap; false means another writer won.
 	SetMasterKeyKMSWrap(ctx context.Context, expected *MasterKeyRecord, wrapped []byte, keyName string) (bool, error)
-	// RemoveMasterKeyPasswordWrap drops the password wrap and any plaintext key, only while the record still has the KMS wrap and wrap kind of expected as read; false means another writer won.
+	// RemoveMasterKeyPasswordWrap drops the password wrap and any plaintext key, only while the record
+	// still has the KMS wrap and wrap kind of expected; false means another writer won.
 	RemoveMasterKeyPasswordWrap(ctx context.Context, expected *MasterKeyRecord) (bool, error)
 
 	// Proposals
@@ -620,12 +610,6 @@ type Store interface {
 	SetVaultExternalStore(ctx context.Context, p SetVaultExternalStoreParams) (*VaultCredentialStore, error)
 	// DeleteVaultCredentialStore removes the store row; synced credentials stay as built-in.
 	DeleteVaultCredentialStore(ctx context.Context, vaultID string) error
-
-	// Dynamic-secret lease tracking (Infisical). Lease metadata only — never
-	// the leased credential values.
-	InsertDynamicSecretLease(ctx context.Context, lease DynamicSecretLease) error
-	DeleteDynamicSecretLease(ctx context.Context, leaseID string) error
-	ListDynamicSecretLeases(ctx context.Context) ([]DynamicSecretLease, error)
 
 	// Request logs
 	InsertRequestLogs(ctx context.Context, rows []RequestLog) error

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/acceptance"
-	"github.com/Infisical/agent-vault/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/acceptance"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
 )
 
 // acceptanceFixture is the git fixture plus a read-only Langfuse-style entry and a real audit chain writing to a file.

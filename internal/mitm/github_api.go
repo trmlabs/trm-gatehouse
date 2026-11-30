@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/brokercore"
-	"github.com/Infisical/agent-vault/internal/githubapp"
-	"github.com/Infisical/agent-vault/internal/httpcatalog"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/githubapp"
+	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 // githubTokenPlaceholder is what a worker's GitHub client may hold; the broker replaces it.
@@ -271,7 +271,7 @@ func targetOutcome(route string) string {
 func (p *Proxy) relayDownload(w http.ResponseWriter, out *http.Request, needles [][]byte, limit int64, finish func(int, string), rejected func(*http.Response)) {
 	resp, err := p.upstream.RoundTrip(out)
 	if err != nil {
-		finish(http.StatusBadGateway, upstreamFailed(err))
+		finish(http.StatusBadGateway, upstreamFailed(out, err))
 		http.Error(w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
 		return
 	}
@@ -295,7 +295,7 @@ func (p *Proxy) relayDownload(w http.ResponseWriter, out *http.Request, needles 
 	next.Header.Set("Accept-Encoding", "identity")
 	resp, err = p.upstream.RoundTrip(next)
 	if err != nil {
-		finish(http.StatusBadGateway, upstreamFailed(err))
+		finish(http.StatusBadGateway, upstreamFailed(next, err))
 		http.Error(w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
 		return
 	}

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 // fakeSessionStore satisfies SessionStore for tests without a real DB.

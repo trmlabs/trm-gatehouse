@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/auditchain"
-	"github.com/Infisical/agent-vault/internal/bolt"
-	"github.com/Infisical/agent-vault/internal/brokercore"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
+	"github.com/trmlabs/trm-gatehouse/internal/bolt"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 var testPlans = map[string][]string{

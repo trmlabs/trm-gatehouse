@@ -26,7 +26,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 // poolFixture serves the cluster's signing keys and one live Pod, with really signed tokens.
@@ -37,6 +37,8 @@ type poolFixture struct {
 	c          claims
 	pod        map[string]any
 	podStatus  int
+	account    map[string]any
+	accountSt  int
 	jwksCalls  atomic.Int64
 	jwksFail   atomic.Bool
 	jwksGate   atomic.Pointer[chan struct{}] // when set, a key fetch waits for it
@@ -68,6 +70,9 @@ func setupPool(t *testing.T) *poolFixture {
 			"containerStatuses":     []any{map[string]any{"name": "agent", "imageID": "registry.example/worker@" + workerDigest, "restartCount": 0, "state": map[string]any{"running": map[string]any{}}}},
 			"initContainerStatuses": []any{map[string]any{"name": "gatehouse-sidecar", "imageID": "registry.example/broker@" + sidecarDigest, "restartCount": 0, "state": map[string]any{"running": map[string]any{}}}}},
 	}
+	f.accountSt = 200
+	f.account = map[string]any{"metadata": map[string]any{"name": "worker", "namespace": "pool", "uid": "account-uid",
+		"annotations": map[string]any{"argocd.argoproj.io/tracking-id": "example-app:/ServiceAccount:pool/worker"}}}
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer reviewer" {
 			w.WriteHeader(401)
@@ -89,6 +94,9 @@ func setupPool(t *testing.T) *poolFixture {
 		case "/api/v1/namespaces/pool/pods/worker-abc":
 			w.WriteHeader(f.podStatus)
 			json.NewEncoder(w).Encode(f.pod)
+		case "/api/v1/namespaces/pool/serviceaccounts/worker":
+			w.WriteHeader(f.accountSt)
+			json.NewEncoder(w).Encode(f.account)
 		case "/apis/authentication.k8s.io/v1/tokenreviews":
 			f.reviewSeen.Store(true)
 			w.WriteHeader(500)

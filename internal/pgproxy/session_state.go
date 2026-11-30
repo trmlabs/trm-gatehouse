@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Infisical/agent-vault/internal/brokercore"
+	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 )
 
 // needsSession reports whether SQL text might leave session state on a server connection.

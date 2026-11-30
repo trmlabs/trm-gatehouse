@@ -6,8 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Infisical/agent-vault/internal/session"
 	"github.com/spf13/cobra"
+	"github.com/trmlabs/trm-gatehouse/internal/session"
 )
 
 func TestDoAdminRequestWithBody_401WrapsErrSessionExpired(t *testing.T) {

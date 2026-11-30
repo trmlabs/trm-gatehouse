@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Infisical/agent-vault/internal/hashicorp"
-	"github.com/Infisical/agent-vault/internal/runtimestatus"
-	"github.com/Infisical/agent-vault/internal/store"
+	"github.com/trmlabs/trm-gatehouse/internal/hashicorp"
+	"github.com/trmlabs/trm-gatehouse/internal/runtimestatus"
+	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
 type actorRecordingMint struct {

@@ -6,21 +6,10 @@ import Button from "../../components/Button";
 import ConfirmDeleteModal from "../../components/ConfirmDeleteModal";
 import InfoTooltip from "../../components/InfoTooltip";
 import Sheet from "../../components/Sheet";
-import VaultForm, {
-  infisicalFieldsValid,
-  buildInfisicalConfig,
-  type VaultFormValues,
-} from "../../components/VaultForm";
+import VaultForm, { type VaultFormValues } from "../../components/VaultForm";
 import { apiFetch } from "../../lib/api";
 
 type UnmatchedHostPolicy = "passthrough" | "deny";
-
-// Shape of an Infisical credential store's config (server stores it untyped).
-type InfisicalConfig = {
-  project_id?: string;
-  environment?: string;
-  secret_path?: string;
-};
 
 type HashicorpConfig = {
   mount?: string;
@@ -44,9 +33,6 @@ export default function SettingsTab() {
   // first paint and gates the drawer toggle.
   const [policy, setPolicy] = useState<UnmatchedHostPolicy | null>(null);
 
-  // Whether the server can back vaults with Infisical (controls the switcher).
-  const [infisicalAvailable, setInfisicalAvailable] = useState(false);
-
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -61,13 +47,11 @@ export default function SettingsTab() {
         }
         const data = (await resp.json()) as {
           unmatched_host_policy?: UnmatchedHostPolicy;
-          infisical_available?: boolean;
         };
         if (cancelled) return;
         setPolicy(
           data.unmatched_host_policy === "deny" ? "deny" : "passthrough"
         );
-        setInfisicalAvailable(!!data.infisical_available);
       } catch {
         if (!cancelled) setPolicy("passthrough");
       }
@@ -176,25 +160,20 @@ export default function SettingsTab() {
         policy={policy}
         onPolicySaved={setPolicy}
         store={credentialStore}
-        infisicalAvailable={infisicalAvailable}
       />
     </div>
   );
 }
 
 function CredentialStoreDisplay({ store }: { store?: CredentialStoreInfo }) {
-  const isInfisical = store?.kind === "infisical";
   const isHashicorp = store?.kind === "hashicorp";
-  const isExternal = isInfisical || isHashicorp;
-  const infisicalConfig = (store?.config ?? {}) as InfisicalConfig;
+  const isExternal = isHashicorp;
   const hashicorpConfig = (store?.config ?? {}) as HashicorpConfig;
   const kindLabel = !store
     ? "Built-in"
-    : isInfisical
-      ? "Infisical"
-      : isHashicorp
-        ? "HashiCorp Vault"
-        : store.kind;
+    : isHashicorp
+      ? "HashiCorp Vault"
+      : store.kind;
 
   return (
     <>
@@ -203,19 +182,12 @@ function CredentialStoreDisplay({ store }: { store?: CredentialStoreInfo }) {
         <div className="col-span-2">
           <StoreField
             label="Credential store"
-            tooltip="Built-in keeps credentials in Gatehouse. Infisical and HashiCorp Vault sync read-only from your external instance, overwriting the built-in credentials."
+            tooltip="Built-in keeps credentials in Gatehouse. HashiCorp Vault syncs read-only from your external instance."
             value={kindLabel}
           />
         </div>
         {/* Config is redacted server-side for non-admin viewers; sync status
             stays populated for everyone. */}
-        {isInfisical && store?.config && (
-          <>
-            <StoreField label="Project" value={infisicalConfig.project_id ?? "—"} />
-            <StoreField label="Environment" value={infisicalConfig.environment ?? "—"} />
-            <StoreField label="Secret path" value={infisicalConfig.secret_path || "/"} />
-          </>
-        )}
         {isHashicorp && store?.config && (
           <>
             <StoreField label="Mount" value={hashicorpConfig.mount ?? "—"} />
@@ -251,7 +223,6 @@ function EditSettingsSheet({
   policy,
   onPolicySaved,
   store,
-  infisicalAvailable,
 }: {
   open: boolean;
   onClose: () => void;
@@ -260,26 +231,17 @@ function EditSettingsSheet({
   policy: UnmatchedHostPolicy | null;
   onPolicySaved: (p: UnmatchedHostPolicy) => void;
   store?: CredentialStoreInfo;
-  infisicalAvailable: boolean;
 }) {
   const navigate = useNavigate();
   const router = useRouter();
 
-  const config = (store?.config ?? {}) as InfisicalConfig;
-  const currentKind: "builtin" | "infisical" | "hashicorp" =
-    store?.kind === "infisical"
-      ? "infisical"
-      : store?.kind === "hashicorp"
-        ? "hashicorp"
-        : "builtin";
+  const currentKind: "builtin" | "hashicorp" =
+    store?.kind === "hashicorp" ? "hashicorp" : "builtin";
 
   const initialValues: VaultFormValues = {
     name: vaultName,
     policy: policy ?? "passthrough",
     kind: currentKind,
-    projectID: config.project_id ?? "",
-    environment: config.environment ?? "",
-    secretPath: config.secret_path || "/",
     hcMount: "secret",
     hcPath: "",
     hcKvVersion: "2",
@@ -299,22 +261,14 @@ function EditSettingsSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const switchToInfisical = values.kind === "infisical";
   const trimmedName = values.name.trim();
 
   const nameChanged = !isDefault && !!trimmedName && trimmedName !== vaultName;
   const policyChanged = policy !== null && values.policy !== policy;
-  const configChanged =
-    switchToInfisical &&
-    (values.projectID.trim() !== (config.project_id ?? "") ||
-      values.environment.trim() !== (config.environment ?? "") ||
-      (values.secretPath.trim() || "/") !== (config.secret_path || "/"));
-  const storeChanged = values.kind !== currentKind || configChanged;
+  const storeChanged = values.kind !== currentKind;
 
   // nameChanged already implies a non-empty trimmed name, so no extra guard.
-  const canSave =
-    (nameChanged || policyChanged || storeChanged) &&
-    infisicalFieldsValid(values);
+  const canSave = nameChanged || policyChanged || storeChanged;
 
   // Runs every pending change in a safe order: non-destructive first, then the
   // credential-store overwrite, then rename last (it changes the vault URL).
@@ -339,9 +293,6 @@ function EditSettingsSheet({
 
       if (storeChanged) {
         const body: Record<string, unknown> = { kind: values.kind };
-        if (switchToInfisical) {
-          body.config = buildInfisicalConfig(values);
-        }
         const resp = await apiFetch(
           `/v1/vaults/${encodeURIComponent(vaultName)}/credential-store`,
           { method: "PATCH", body: JSON.stringify(body) }
@@ -377,7 +328,7 @@ function EditSettingsSheet({
     }
   }
 
-  // The credential-store change is destructive (it overwrites credentials), so
+  // The credential-store change disconnects the external source, so
   // gate it behind the type-the-vault-name confirmation. Other edits save directly.
   function handleSave() {
     if (storeChanged) {
@@ -416,11 +367,10 @@ function EditSettingsSheet({
           showPolicy
           policyDisabled={policy === null}
           nameDisabled={isDefault}
-          infisicalOptionDisabled={!infisicalAvailable && currentKind !== "infisical"}
           hashicorpOptionDisabled={currentKind !== "hashicorp"}
           hideHashicorpFields
           error={error}
-          storeTooltip="Built-in keeps credentials in Gatehouse. Infisical and HashiCorp Vault sync read-only from your external instance, overwriting the built-in credentials."
+          storeTooltip="Built-in keeps credentials in Gatehouse. HashiCorp Vault syncs read-only from your external instance."
         />
       </Sheet>
 
@@ -432,11 +382,7 @@ function EditSettingsSheet({
           setShowConfirm(false);
         }}
         title="Switch credential store"
-        description={
-          switchToInfisical
-            ? `Switching to Infisical will OVERWRITE all current built-in credentials in "${vaultName}" with the secrets from the connected Infisical source. Type the vault name to confirm.`
-            : `Switching to the built-in store disconnects ${currentKind === "hashicorp" ? "HashiCorp Vault" : "Infisical"} from "${vaultName}". The secrets currently synced are kept as built-in credentials and stop updating. Type the vault name to confirm.`
-        }
+        description={`Switching to the built-in store disconnects HashiCorp Vault from "${vaultName}". The secrets currently synced are kept as built-in credentials and stop updating. Type the vault name to confirm.`}
         confirmLabel="Save changes"
         confirmValue={vaultName}
         inputLabel="Vault name"
