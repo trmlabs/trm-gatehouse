@@ -90,10 +90,20 @@ func (p *Proxy) attribute(ctx context.Context, scope *brokercore.ProxyScope, eve
 	event.User, event.AgentIdentity = who.RunPerson, who.Automation
 }
 
-// withWriteGrant returns err, or ErrAutomationReadOnly when the request needs a write grant the requester lacks.
-func withWriteGrant(who authorize.Requester, g httpcatalog.GitRequest, err error) error {
+// withWriteGrant checks the Automation's GitHub limit and write grant after entry authorization.
+func withWriteGrant(catalog httpcatalog.Catalog, who authorize.Requester, g httpcatalog.GitRequest, err error) error {
 	if err != nil {
 		return err
+	}
+	op := g.Operation
+	if g.Entry != nil && g.Entry.Kind == "git" {
+		op = "git.fetch"
+		if g.Write {
+			op = "git.push"
+		}
+	}
+	if catalog.GitHubRequest(g) && !who.MayUseGitHub(g.Repo.Repo, op) {
+		return httpcatalog.ErrAutomationGitHubScope
 	}
 	for _, entry := range g.WriteEntries() {
 		if !who.MayWrite(entry) {

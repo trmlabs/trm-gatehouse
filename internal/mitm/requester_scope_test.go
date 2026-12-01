@@ -40,7 +40,7 @@ var requesterRunner = fakeRunner{
 
 const requesterPool = `"pools":[{"name":"pool-agent","namespace":"n","serviceAccount":"agent","identity":"claude-session","ccpoolID":"ccpool_abc"}],`
 
-// sessionShim stands in for the in-Pod sidecar: a proxy that adds a runner session to each CONNECT so stock git, which cannot set CONNECT headers, runs as that person.
+// sessionShim stands in for the in-Pod sidecar: a proxy that adds a runner session to each CONNECT so stock git runs as that person.
 func sessionShim(t *testing.T, broker, session string) string {
 	t.Helper()
 	upstream, err := url.Parse(broker)
@@ -115,7 +115,8 @@ func newRequesterGitFixture(t *testing.T, prefixes string) *gitFixture {
 	})
 }
 
-// Two people share one pool whose push prefix is cursor/pool-agent/{requester}/; each pushes only under their own segment, and a run that names no person may clone but never push.
+// Two people share one pool whose push prefix is cursor/pool-agent/{requester}/; each pushes only
+// under their own segment, and a run naming no person may clone but never push.
 func TestGitPushesStayOnTheRequestersOwnBranches(t *testing.T) {
 	f := newRequesterGitFixture(t, `"poolRefPrefixes":{"pool-agent":["refs/heads/cursor/pool-agent/{requester}/"]}`)
 	const alices, bobs = "refs/heads/cursor/pool-agent/alice@example.com/", "refs/heads/cursor/pool-agent/bob@example.com/"
@@ -347,7 +348,7 @@ func TestRunnerHarness(t *testing.T) {
 	}
 }
 
-// requesterAPI fronts a fake GitHub on one pool two people share. Pull requests: 12 from alice's branch, 13 from bob's, 14 from the shared prefix; workflow run 21 is a push to alice's branch.
+// requesterAPI fronts a fake GitHub on one pool two people share; pull requests 12 and 13 are on each person's branch, 14 on the shared prefix.
 type requesterAPI struct {
 	audit    *adapterAudit
 	port     int

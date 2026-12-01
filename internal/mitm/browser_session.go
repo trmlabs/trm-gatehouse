@@ -199,7 +199,7 @@ func (w noCookieWriter) Flush() {
 // errSeedDeadline means the worker ends too soon for a browser session; the refusal is lasting.
 var errSeedDeadline = errors.New("worker deadline too close for a browser session")
 
-// browserSeed is a Playwright storage state for the app's origin with the placeholder as access token; nothing in it authenticates, the broker adds the real token.
+// browserSeed is a Playwright storage state for the app's origin with the placeholder as access token; nothing in it authenticates.
 func browserSeed(entry *httpcatalog.Entry, token httpcatalog.BrowserToken, scope *brokercore.ProxyScope, now time.Time) ([]byte, error) {
 	b := entry.BrowserSession
 	expires := now.Add(maxSeedLife)

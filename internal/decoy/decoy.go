@@ -58,7 +58,8 @@ type Set struct {
 	size    int
 }
 
-// NewSet hashes each value under its label. A value outside the decoy alphabet or length, holding a placeholder marker, or repeated is left out and reported by label.
+// NewSet hashes each value under its label. A value outside the decoy alphabet or length,
+// holding a placeholder marker, or repeated is left out and reported by label.
 func NewSet(values map[string]string) (*Set, []Rejected) {
 	s := &Set{index: make(map[uint64][]entry, len(values))}
 	labels := make([]string, 0, len(values))

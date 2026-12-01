@@ -22,11 +22,11 @@ import (
 	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
-// graphqlPermissions is every GraphQL token's base scope: pull requests and no contents, since below a mapped field GraphQL can reach files and history that only a git entry grants.
-// Ready and create carry contents and read back only id, URL, number and draft state; a check status read does too, only for a pool that may clone the repository.
+// graphqlPermissions is every GraphQL token's base scope: pull requests and no contents, since GraphQL can reach files and history that only git grants.
+// Ready and create carry contents and read back only fixed fields; a check status read does too, only for a pool that may clone the repository.
 var graphqlPermissions = githubapp.Permissions{PullRequests: "write"}
 
-// forwardGitHubGraphQL serves POST /graphql on a github-api host: the request is parsed into repository operations so one catalog decides REST and GraphQL alike.
+// forwardGitHubGraphQL serves POST /graphql on a github-api host, parsed into repository operations so one catalog decides REST and GraphQL alike.
 // Node IDs are resolved to their repository by the broker's own lookup before anything is sent, and any failed lookup refuses.
 func (p *Proxy) forwardGitHubGraphQL(w http.ResponseWriter, r *http.Request, target, host string, port int, scope *brokercore.ProxyScope, event auditchain.Event,
 	catalog httpcatalog.Catalog, granted []httpcatalog.GitRequest) {
@@ -60,15 +60,22 @@ func (p *Proxy) forwardGitHubGraphQL(w http.ResponseWriter, r *http.Request, tar
 		return
 	}
 	granted = optedIn
-	// Only entries the request passes authorization for are considered, before any token is minted or GitHub asked; the first authorizes into the logged event, so even a refused row names the requester.
+	// Only entries the request passes authorization for are considered, before any token is minted; the
+	// first authorizes into the logged event, so a refused row names the requester.
 	var authorized []httpcatalog.GitRequest
+	scopedOut := false
 	for _, g := range granted {
 		probe := event
-		if _, outcome := p.authorize(r.Context(), scope, g.Entry, &probe); outcome == "" {
+		if requester, outcome := p.authorize(r.Context(), scope, g.Entry, &probe); outcome == "" {
+			if !requester.MayUseGitHub(g.Repo.Repo, "graphql") {
+				scopedOut = true
+				continue
+			}
 			authorized = append(authorized, g)
 		}
 	}
-	// authorizeInto runs the authorization model into the logged event and reports false when the entry does not authorize; who is the requester it last authorized (ForRequester).
+	// authorizeInto runs the authorization model into the logged event and reports false when the
+	// entry does not authorize; who is the requester it last authorized.
 	var who authorize.Requester
 	authorizeInto := func(entry *httpcatalog.Entry) bool {
 		requester, outcome := p.authorize(r.Context(), scope, entry, &event)
@@ -82,6 +89,10 @@ func (p *Proxy) forwardGitHubGraphQL(w http.ResponseWriter, r *http.Request, tar
 	}
 	if len(authorized) == 0 {
 		if authorizeInto(granted[0].Entry) {
+			if scopedOut {
+				deny(http.StatusForbidden, "automation_github_scope")
+				return
+			}
 			// Authorization changed since the filter ran: refuse anyway, with a row.
 			deny(http.StatusForbidden, "refused")
 		}
@@ -134,11 +145,19 @@ func (p *Proxy) forwardGitHubGraphQL(w http.ResponseWriter, r *http.Request, tar
 	}
 	event.Operation = req.AuditOperation()
 	event.Route = "graphql"
+	authorized = slices.DeleteFunc(authorized, func(g httpcatalog.GitRequest) bool {
+		return !who.MayUseGitHub(g.Repo.Repo, req.Operations...)
+	})
+	if len(authorized) == 0 {
+		deny(http.StatusForbidden, "automation_github_scope")
+		return
+	}
 	if req.Answer != nil {
 		p.answerGitHubGraphQL(w, event, authorized[0].Entry, req.Answer)
 		return
 	}
-	// An Automation holds a write grant per entry (Requester.MayWrite). A write is refused before any lookup or token when no candidate entry grants it; when some do, the entry finally chosen is checked again below.
+	// An Automation holds a write grant per entry. A write is refused before any lookup or token
+	// when no candidate grants it; the chosen entry is checked again below.
 	if slices.ContainsFunc(req.Operations, httpcatalog.GitHubOperationWrites) &&
 		!slices.ContainsFunc(authorized, func(g httpcatalog.GitRequest) bool { return who.MayWrite(g.Entry.Name) }) {
 		deny(http.StatusForbidden, "automation_read_only")
@@ -217,6 +236,10 @@ func (p *Proxy) forwardGitHubGraphQL(w http.ResponseWriter, r *http.Request, tar
 	// The binding has exactly the REST form (<entry>/<owner>/<repo>), so alerts matching on it see GraphQL traffic too.
 	event.Binding = entry.Name + "/" + api.Repo.Repo
 	for _, op := range append([]string{"graphql"}, req.Operations...) {
+		if !who.MayUseGitHub(api.Repo.Repo, op) {
+			deny(http.StatusForbidden, "automation_github_scope")
+			return
+		}
 		if !api.Repo.Allows(op) {
 			deny(http.StatusForbidden, "unlisted")
 			return
@@ -265,7 +288,8 @@ func (p *Proxy) forwardGitHubGraphQL(w http.ResponseWriter, r *http.Request, tar
 		return
 	}
 	app := githubapp.App{AppID: entry.Git.AppID, InstallationID: entry.Git.InstallationID}
-	// Check status needs checks and statuses read, and a check suite's workflow run needs actions read (actions.read); a request that reads none gets the pull request scope alone.
+	// Check status needs checks and statuses read, and a check suite's workflow run needs actions
+	// read; a request that reads none gets the pull request scope alone.
 	permissions := graphqlPermissions
 	if req.Checks && api.Repo.GrantsScope("checks") && api.Repo.GrantsScope("statuses") {
 		permissions.Checks, permissions.Statuses = "read", "read"
@@ -404,7 +428,7 @@ func targetOutcomeFor(req httpcatalog.GitHubGraphQL) string {
 	return "pull_request_target"
 }
 
-// nodesRepository finds the one repository a request's node IDs belong to among the pool's repositories granting every operation. The ID's repository database ID is only a hint for which token to check with; checkGraphQLTargets confirms every ID.
+// nodesRepository finds the one repository a request's node IDs belong to; the ID's repository is only a hint, and checkGraphQLTargets confirms every ID.
 // An ID naming no such repository, or IDs naming more than one, refuse.
 func (p *Proxy) nodesRepository(r *http.Request, target, host string, granted []httpcatalog.GitRequest, req httpcatalog.GitHubGraphQL, limit func(string) bool) (string, string) {
 	refusal := targetOutcomeFor(req)
@@ -451,7 +475,8 @@ func (p *Proxy) nodesRepository(r *http.Request, target, host string, granted []
 	return "", refusal
 }
 
-// nodeRepositoryID reads the repository database ID from a current-format "PR_" or "LA_" node ID (base64url MessagePack [0, repository ID, object ID]); older IDs carry no repository and are refused.
+// nodeRepositoryID reads the repository database ID from a current-format "PR_" or "LA_" node ID
+// (base64url MessagePack); older IDs carry no repository and are refused.
 func nodeRepositoryID(id string) (int64, bool) {
 	prefix, payload, ok := strings.Cut(id, "_")
 	if !ok || prefix != "PR" && prefix != "LA" && prefix != "R" || len(payload) > 64 {
@@ -539,7 +564,8 @@ const nodesLookup = `query($ids: [ID!]!) { nodes(ids: $ids) { __typename ` +
 	`... on Label { name repository { nameWithOwner } } ` +
 	`... on Repository { nameWithOwner } } }`
 
-// checkGraphQLTargets confirms every node ID with GitHub (a pull request in the repository, with its head in reach for a write, or a listed label) and returns the refusal outcome or "", plus the first written pull request's head branch.
+// checkGraphQLTargets confirms every node ID with GitHub (a pull request in the repository, a head
+// in reach for a write, or a listed label) and returns the refusal or "".
 func (p *Proxy) checkGraphQLTargets(r *http.Request, target, host string, app githubapp.App, api httpcatalog.GitRequest, token string, req httpcatalog.GitHubGraphQL, facts map[string]nodeFact, missing []string, budget *BudgetTicket) (string, string) {
 	if len(req.Targets) == 0 {
 		return "", ""

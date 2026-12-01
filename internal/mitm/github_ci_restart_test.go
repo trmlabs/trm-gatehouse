@@ -47,7 +47,7 @@ func newRestartFixtureFor(t *testing.T, operations, pools, prefixFields string) 
 	t.Helper()
 	f := &restartFixture{apiFixture: &apiFixture{audit: &adapterAudit{}, minted: map[string]string{}}}
 	// Pull requests: 12 the pool's own, 13 a person's branch, 14 a fork, 15 unreadable, 16 another pool's.
-	// Runs: 21 push, 22 pull request, 23 push to the default branch, 24 dispatch, 25 fork pull request, 26 unreadable, 27 pull_request_target, 28 workflow_run, 29 schedule, 30 another pool's branch.
+	// Runs: 21 push, 22 PR, 23 default push, 24 dispatch, 25 fork PR, 26 unreadable, 27 pull_request_target, 28 workflow_run, 29 schedule, 30 other.
 	same, fork := `{"full_name":"example-org/example-repo"}`, `{"full_name":"someone/example-repo"}`
 	run := func(event, branch, head string) string {
 		return fmt.Sprintf(`{"event":%q,"head_branch":%q,"repository":%s,"head_repository":%s}`, event, branch, same, head)

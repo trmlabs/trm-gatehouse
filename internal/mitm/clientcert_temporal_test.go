@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// Opt-in: real Temporal clients through the broker against a dev server behind an mTLS front. Set GATEHOUSE_TEMPORAL_DEV_ADDR, GATEHOUSE_TEMPORAL_PYTHON and GATEHOUSE_TEMPORAL_CLI to run.
+// Opt-in: real Temporal clients through the broker against a dev server behind an mTLS front; set GATEHOUSE_TEMPORAL_DEV_ADDR, _PYTHON and _CLI to run.
 
 const temporalProbe = `
 import asyncio, json, sys

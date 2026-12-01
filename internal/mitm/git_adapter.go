@@ -20,7 +20,7 @@ import (
 	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
-// forwardGit serves git smart-HTTP for a catalog git entry: the worker sends no credential and the broker adds a token for this one repository, write only for a push to a write binding.
+// forwardGit serves git smart-HTTP for a catalog git entry: the worker sends no credential; the broker adds a token for this repository.
 // Every ref a push names is checked against the pool's prefixes, so a force push or branch delete is held to the same limits.
 func (p *Proxy) forwardGit(w http.ResponseWriter, r *http.Request, target string, scope *brokercore.ProxyScope, event auditchain.Event, git httpcatalog.GitRequest, matchErr error) {
 	a := p.adapter
@@ -40,6 +40,9 @@ func (p *Proxy) forwardGit(w http.ResponseWriter, r *http.Request, target string
 		return
 	case errors.Is(matchErr, httpcatalog.ErrAutomationReadOnly):
 		deny(http.StatusForbidden, "automation_read_only")
+		return
+	case errors.Is(matchErr, httpcatalog.ErrAutomationGitHubScope):
+		deny(http.StatusForbidden, "automation_github_scope")
 		return
 	case matchErr != nil:
 		deny(http.StatusForbidden, "pool")
@@ -178,7 +181,8 @@ func (b *limitedBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// readReceivePackCommands reads a push's command list (up to limit bytes) and returns the bytes read, the refs it would change and the capabilities requested; push certificates are refused, since their refs cannot be checked.
+// readReceivePackCommands reads a push's command list (up to limit bytes) and returns the bytes, the
+// refs it would change and the capabilities; push certificates are refused.
 func readReceivePackCommands(r io.Reader, limit int64) ([]byte, []string, []string, error) {
 	var consumed []byte
 	var refs, capabilities []string
@@ -272,7 +276,7 @@ func refsField(refs []string) string {
 // maxBranchField is auditchain's limit on a branch field.
 const maxBranchField = 255
 
-// refusePush refuses a push that would change a ref outside the run's branches, with git's own report: GitHub never sees the push, and each ref is rejected with the reason and the allowed branches.
+// refusePush refuses a push changing a ref outside the run's branches, with git's own report; GitHub never sees it.
 // The rest of the push is read and dropped first, so git reads the report and not a broken connection.
 func (p *Proxy) refusePush(w http.ResponseWriter, event auditchain.Event, target string, body *limitedBody, capabilities, refs, prefixes []string, own int, harness string) {
 	reporting := containsString(capabilities, "report-status") || containsString(capabilities, "report-status-v2")

@@ -183,7 +183,8 @@ func PrivateHostsFromEnv() PrivateHosts {
 	return ParsePrivateHosts(envcompat.Getenv("GATEHOUSE_PRIVATE_HOSTS"), "GATEHOUSE_PRIVATE_HOSTS")
 }
 
-// ParsePrivateHosts parses a comma-separated host list; entries that are not host names or allowed wildcards are logged and skipped, so a bad entry never widens access.
+// ParsePrivateHosts parses a comma-separated host list; entries that are not host names or
+// allowed wildcards are logged and skipped, so a bad entry never widens access.
 func ParsePrivateHosts(raw, envName string) PrivateHosts {
 	h := PrivateHosts{exact: map[string]bool{}}
 	for _, entry := range strings.Split(raw, ",") {

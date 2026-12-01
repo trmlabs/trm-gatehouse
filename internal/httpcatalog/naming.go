@@ -14,7 +14,7 @@ const (
 	DefaultKeyPrefix = "vendors"
 	// PoolKeysEnv lists exact KV documents an HTTP key may also name outside the key prefix (validate --pool-keys): mount:path#field, comma-separated.
 	PoolKeysEnv = "GATEHOUSE_CATALOG_POOL_KEYS"
-	// RolePatternEnv names the database role naming rule (validate --role-pattern): a regular expression for the role name before its suffix, with {environment}. Empty means DefaultRolePattern.
+	// RolePatternEnv names the database role naming rule: a regular expression for the role name before its suffix, with {environment}. Empty means DefaultRolePattern.
 	RolePatternEnv = "GATEHOUSE_CATALOG_ROLE_PATTERN"
 	// DefaultRolePattern is <env>.<region>.<cluster>.<name>, or the same prefixed with "gatehouse-".
 	DefaultRolePattern = `(gatehouse-)?{environment}\.[a-z]+\.[a-z0-9]+\.[a-z0-9-]+`
@@ -79,7 +79,7 @@ func keyPath() (string, *regexp.Regexp) {
 	return DefaultKeyPrefix, vendorKeyPath
 }
 
-// SetRolePattern sets the database role naming rule; it must name {environment} so a catalog never reaches another environment's roles. Empty restores DefaultRolePattern.
+// SetRolePattern sets the database role naming rule; it must name {environment} so a catalog never reaches another environment's roles.
 func SetRolePattern(pattern string) error {
 	if pattern != "" {
 		if !strings.Contains(pattern, environmentSlot) {

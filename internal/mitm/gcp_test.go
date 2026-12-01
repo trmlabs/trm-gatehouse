@@ -38,7 +38,7 @@ func (gcpRoot) Token() (*oauth2.Token, error) {
 	return &oauth2.Token{AccessToken: "synthetic-broker-root", Expiry: time.Now().Add(time.Hour)}, nil
 }
 
-// gcpFake plays STS, IAM Credentials, Cloud Storage, BigQuery and a service that verifies Google ID tokens; Storage refuses objects outside a downscoped token's prefix.
+// gcpFake plays STS, IAM Credentials, Cloud Storage, BigQuery and an ID-token-verifying service; Storage refuses objects outside a downscoped token's prefix.
 type gcpFake struct {
 	mu         sync.Mutex
 	boundary   map[string]string // downscoped token -> allowed object prefix
@@ -278,7 +278,8 @@ func TestGCPImpersonationUsesOnlyTheEntrysAccount(t *testing.T) {
 	}
 }
 
-// An identity entry turns the placeholder into an ID token for the service's audience; the token is reused, screened out of echoes, dropped on refusal, and never sent beyond the entry's paths.
+// An identity entry turns the placeholder into an ID token for the service's audience; the token is reused,
+// screened from echoes, dropped on refusal, and never sent beyond the entry's paths.
 func TestGCPIdentityTokenIsBoundToTheAudience(t *testing.T) {
 	f := newGCPFixture(t)
 	whoami := "https://svc.example.com/api/whoami"

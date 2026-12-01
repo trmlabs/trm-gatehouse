@@ -1,4 +1,4 @@
-// Package proxycert issues the serving certificate a shared proxy in another cluster presents to its sandboxes. The proxy keeps its key in memory and sends only a CSR;
+// Package proxycert issues the serving certificate a shared proxy in another cluster presents to its sandboxes; the proxy sends a CSR and keeps its key;
 // the broker checks the caller is a proxy identity and the request names only its own service names, then a Vault PKI role restricted to those names signs it.
 package proxycert
 
@@ -51,7 +51,8 @@ type Issuer struct {
 	Verifier    ProxyVerifier
 	Audit       Audit
 	Logger      *slog.Logger
-	// PerHour and Burst bound issuance per proxy binding (token bucket) so a looping proxy cannot flood Vault PKI or the audit trail; defaults 1,000 an hour, burst 1,000.
+	// PerHour and Burst bound issuance per proxy binding (token bucket) so a looping proxy cannot
+	// flood Vault PKI or the audit trail; defaults 1,000 an hour, burst 1,000.
 	PerHour, Burst int
 
 	limitMu sync.Mutex
@@ -135,8 +136,8 @@ var (
 	oidServerAuth     = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 3, 1}
 )
 
-// CheckRequest parses a PEM certificate request and refuses anything but an ECDSA P-256 key, a valid self-signature and DNS names all in allowed (no IP, URI or email names).
-// Only subject alternative names, server authentication as sole extended key usage, and key usage limited to digital signature and key agreement may be asked for, so it cannot ask to be a CA.
+// CheckRequest parses a PEM certificate request and refuses anything but an ECDSA P-256 key, a valid self-signature and DNS names all in allowed.
+// Only subject alternative names, server authentication and key usage of digital signature and key agreement may be asked for, so it cannot ask for a CA.
 func CheckRequest(csrPEM string, allowed []string) ([]string, error) {
 	if len(csrPEM) > maxCSRBytes {
 		return nil, errCSR
@@ -210,7 +211,8 @@ func requestedExtensionsAllowed(csr *x509.CertificateRequest) bool {
 	return true
 }
 
-// checkIssued confirms what Vault signed is the leaf asked for: the request's key, exactly names, server authentication only, not a CA. It returns the serial in lower-case hex and notAfter in RFC 3339 UTC.
+// checkIssued confirms what Vault signed is the leaf asked for: the request's key, exactly names,
+// server authentication only, not a CA; returns the serial and notAfter.
 func checkIssued(certificatePEM string, csrPEM string, names []string) (string, string, error) {
 	block, _ := pem.Decode([]byte(certificatePEM))
 	if block == nil || block.Type != "CERTIFICATE" {
@@ -246,7 +248,7 @@ type response struct {
 	Chain       string `json:"chain"`
 }
 
-// Handler serves POST /v1/proxy/certificate. The proxy authenticates with its own token as a bearer credential; every refusal is generic to the caller and named in the log.
+// Handler serves POST /v1/proxy/certificate. The proxy authenticates with its own bearer token; every refusal is generic to the caller and named in the log.
 func (i *Issuer) Handler() http.Handler {
 	mux := http.NewServeMux()
 	i.Register(mux)

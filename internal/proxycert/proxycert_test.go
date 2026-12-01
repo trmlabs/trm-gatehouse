@@ -338,7 +338,8 @@ func TestIssuerValidate(t *testing.T) {
 	}
 }
 
-// Vault serials start with a zero nibble about one time in sixteen; the audit row takes lower-case hex with no leading zeros, so those certificates issue like any other.
+// Vault serials start with a zero nibble one time in sixteen; the audit row takes lower-case
+// hex with no leading zeros, so those certificates issue like any other.
 func TestIssuedSerialsRecordWithoutLeadingZeros(t *testing.T) {
 	csr := csrPEM(t, p256(t), x509.CertificateRequest{DNSNames: proxyNames})
 	for want, serial := range map[string]*big.Int{"abc": big.NewInt(0x0abc), "0": big.NewInt(0), "7f00aa01": big.NewInt(0x7f00aa01)} {

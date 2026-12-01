@@ -37,7 +37,8 @@ func (*ingressLeases) Renew(context.Context, string, time.Duration) (time.Time, 
 }
 func (*ingressLeases) Revoke(context.Context, string) error { return nil }
 
-// Both real ingress implementations use the same real resolver; Kubernetes, Vault and PostgreSQL are synthetic, so this establishes wiring, not deployed acceptance.
+// Both real ingress implementations use the same real resolver; Kubernetes, Vault and
+// PostgreSQL are synthetic, so this establishes wiring, not deployed acceptance.
 type ingressDenial struct {
 	name   string
 	change func()

@@ -6,7 +6,7 @@ import (
 	"net/http"
 )
 
-// RequestHeader limits one request header of a header entry to listed values: exactly once on every request, and one the entry forwards. A groundcover MCP entry should limit X-Backend-Id, since the key alone may reach every backend; the broker still serves one without the limit, and the catalog's own checks require it.
+// RequestHeader limits one request header of a header entry to listed values, exactly once per request. A groundcover MCP entry should limit X-Backend-Id.
 type RequestHeader struct {
 	Name   string   `json:"name"`
 	Values []string `json:"values"`

@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// ClientCertificateRef locates the client certificate an entry presents upstream (mutual TLS): a KV version 2 secret with "cert" (PEM, then intermediates) and "key" fields, read together so a new version rotates both.
+// ClientCertificateRef locates the client certificate an entry presents upstream (mutual TLS): a KV v2 secret with "cert" and "key", read together.
 type ClientCertificateRef struct {
 	Mount string `json:"mount"`
 	Path  string `json:"path"`
@@ -69,7 +69,7 @@ const (
 	maxClientKeyBytes         = 16 << 10
 )
 
-// ClientCertificates caches certificates as Keys caches keys: TTL (default and maximum 1 minute); a deleted or invalid one is refused at the first read that sees it; only an unreachable Vault keeps a cached one, for MaxStale (default 5 minutes).
+// ClientCertificates caches certificates as Keys caches keys: TTL (default and maximum 1 minute), MaxStale (default 5 minutes) only when Vault is unreachable.
 type ClientCertificates struct {
 	Vault    Logical
 	TTL      time.Duration
@@ -193,7 +193,7 @@ func (c *ClientCertificates) read(ctx context.Context, ref ClientCertificateRef)
 	return cert, nil
 }
 
-// ParseClientCertificate checks that the key matches the first certificate and that it is an end-entity one, not a CA, whose key could sign new certificates. Errors never quote either value.
+// ParseClientCertificate checks that the key matches the first certificate and that it is an end-entity one, not a CA. Errors never quote either value.
 func ParseClientCertificate(certPEM, keyPEM string) (*ClientCertificate, error) {
 	if len(certPEM) > maxClientCertificateBytes || len(keyPEM) > maxClientKeyBytes {
 		return nil, ErrClientCertificateInvalid

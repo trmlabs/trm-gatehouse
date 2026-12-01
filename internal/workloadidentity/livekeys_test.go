@@ -347,7 +347,8 @@ func TestRemoteKeysSurviveIssuerOutage(t *testing.T) {
 	})
 }
 
-// A token cannot choose where its keys come from: an issuer outside the allowlist refuses without a fetch, jku and x5u are never followed, and a near-miss issuer string is a different issuer.
+// A token cannot choose where its keys come from: an issuer outside the allowlist refuses without a
+// fetch, jku and x5u are never followed, and a near-miss issuer is a different issuer.
 func TestSpoofedIssuerRefused(t *testing.T) {
 	li := newLiveIssuer(t)
 	real := newSigner(t, "real-key")

@@ -16,7 +16,8 @@ import (
 	vaultapi "github.com/hashicorp/vault/api"
 )
 
-// Source is the decoy set in force. A failed load keeps the last good set, and a broker that never loaded one recognizes no decoy: decoys never hold up traffic.
+// Source is the decoy set in force. A failed load keeps the last good set, and a broker that
+// never loaded one recognizes no decoy: decoys never hold up traffic.
 type Source struct {
 	current atomic.Pointer[Set]
 	version atomic.Int64
@@ -102,7 +103,7 @@ var (
 )
 
 // VaultLoader reads decoys from a KV v2 mount under prefix. The head's "names" field lists owners (a JSON array or a string holding one); its KV version is the set's version.
-// Each pools/<name> string field is a decoy labelled "<name>/<field>"; a bad field name or non-string value is skipped and reported by label. A deleted owner secret has no decoys; any other read failure fails the load.
+// Each pools/<name> string field is a decoy labelled "<name>/<field>"; a bad field or non-string value is skipped and reported; a deleted owner has no decoys; any other read failure fails the load.
 func VaultLoader(vault Logical, mount, prefix string) Loader {
 	return func(ctx context.Context, known int) (map[string]string, []Rejected, int, error) {
 		if vault == nil || !validPath(mount) || !validPath(prefix) {

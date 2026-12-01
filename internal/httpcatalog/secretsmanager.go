@@ -48,7 +48,7 @@ func (s SecretsManagerSource) ReadKey(ctx context.Context, ref KeyRef) (string, 
 	return value, versionOf(aws.ToString(out.VersionId)), nil
 }
 
-// versionOf maps a version id to a positive number that differs whenever the id does, so a rotated key is told apart from the one a cached token was minted with.
+// versionOf maps a version id to a positive number that differs whenever the id does, so a rotated key is told from the one a cached token used.
 func versionOf(id string) int {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(id))

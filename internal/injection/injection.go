@@ -103,7 +103,8 @@ var (
 	twoMarkers       = regexp.MustCompile(`(?m)^[+ -]{1,2}`)
 )
 
-// plainText undoes JSON string escapes and HTML entities, drops zero-width characters, maps Unicode spaces to a space and strips diff line markers from a patch so disguised phrases match.
+// plainText undoes JSON string escapes and HTML entities, drops zero-width characters, maps
+// Unicode spaces to a space and strips diff markers so disguised phrases match.
 func plainText(body []byte) []byte {
 	var out strings.Builder
 	dec := json.NewDecoder(bytes.NewReader(body))
@@ -212,7 +213,8 @@ func (r *RuleSet) clock() time.Time {
 	return time.Now()
 }
 
-// Record runs write for h unless the response already recorded it; a failed write leaves h unrecorded. firstDrop is true only the first time a match is refused for the cap.
+// Record runs write for h unless the response already recorded it; a failed write leaves h
+// unrecorded. firstDrop is true only the first time a match is refused for the cap.
 func (r *RuleSet) Record(h Hit, write func() error) (wrote, firstDrop bool, err error) {
 	k := hitKey(h)
 	for {

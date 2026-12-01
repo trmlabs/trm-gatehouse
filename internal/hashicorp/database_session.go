@@ -210,7 +210,8 @@ func (c *Client) RevokeDatabaseLeaseConfirmed(ctx context.Context, leaseID strin
 	return fmt.Errorf("database lease still present after revoke: %w", ErrLeaseRevokeRefused)
 }
 
-// ErrLeaseRevokeRefused marks a revocation Vault refused or still lists, which a retry will meet again; timeouts, transport errors and 429/502/503/504 do not carry it.
+// ErrLeaseRevokeRefused marks a revocation Vault refused or still lists, which a retry will meet
+// again; timeouts, transport errors and 429/502/503/504 do not carry it.
 var ErrLeaseRevokeRefused = errors.New("vault refused the database lease revocation")
 
 func revokeFailure(message string, err error) error {
@@ -235,8 +236,8 @@ func DatabaseLeasePrefix(mount, role string) (string, error) {
 	return mount + "/creds/" + role + "/", nil
 }
 
-// ListDatabaseLeases returns every lease ID under a credential path, including pending, failing and irrevocable ones; a missing ID was revoked or never registered.
-// Only Vault's empty-list answer (a 404 with {"errors":[]}) counts as none.
+// ListDatabaseLeases returns every lease ID under a credential path, including pending, failing and irrevocable ones;
+// a missing ID was revoked or never registered. Only Vault's empty-list answer (a 404 with {"errors":[]}) counts as none.
 func (c *Client) ListDatabaseLeases(ctx context.Context, mount, role string) ([]string, error) {
 	prefix, err := DatabaseLeasePrefix(mount, role)
 	if err != nil {

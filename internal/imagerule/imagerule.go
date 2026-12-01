@@ -26,7 +26,8 @@ const RegistryEnv = "GATEHOUSE_IMAGE_REGISTRY"
 
 var registry atomic.Value // string
 
-// SetRegistry sets the registry every image prefix must lie under, such as "us-docker.pkg.dev/example-project/". Empty clears it: only exact digests are then admitted.
+// SetRegistry sets the registry every image prefix must lie under, such as
+// "us-docker.pkg.dev/example-project/". Empty clears it: only exact digests are admitted.
 func SetRegistry(r string) error {
 	if r != "" && !registryShape.MatchString(r) {
 		return fmt.Errorf("image registry (--image-registry or %s) must be a registry host with no port and a path ending in /, such as us-docker.pkg.dev/example-project/", RegistryEnv)

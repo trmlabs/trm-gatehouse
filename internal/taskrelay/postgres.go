@@ -65,7 +65,8 @@ func (r *relay) postgres(conn net.Conn, binding PostgresConfig, route func(datab
 		}
 		return
 	}
-	// With a broker-issued certificate GSS is declined, an SSLRequest gets 'S' and plaintext (cancellation included) is refused; the next packet inside TLS must be startup or cancellation.
+	// With a broker-issued certificate GSS is declined, an SSLRequest gets 'S' and plaintext (cancellation
+	// included) is refused; the next packet inside TLS must be startup or cancellation.
 	if r.pgTLS != nil {
 		if len(packet) == 8 && binary.BigEndian.Uint32(packet[4:8]) == gssRequestCode {
 			if _, e = conn.Write([]byte{'N'}); e != nil {
@@ -569,7 +570,7 @@ func brokerRefusal(severity string, body []byte) []byte {
 
 func refusalFrame(body []byte) []byte { return brokerRefusal("FATAL", body) }
 
-// copyPostgres relays frames whole, so when the broker ends the session at a frame boundary the worker gets one relay-authored FATAL instead of a silent close.
+// copyPostgres relays frames whole, so when the broker ends the session at a frame boundary the worker gets one relay-authored FATAL, not a silent close.
 func copyPostgres(ctx context.Context, client, up net.Conn, deadline time.Time, end *ending) {
 	_ = client.SetDeadline(deadline)
 	_ = up.SetDeadline(deadline)

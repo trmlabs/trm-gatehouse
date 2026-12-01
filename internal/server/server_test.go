@@ -7544,3 +7544,20 @@ func TestCacheStaticUsesShorterLifetimeForUnhashedFiles(t *testing.T) {
 		t.Fatal("unhashed files must not share the immutable lifetime")
 	}
 }
+
+func TestRegisterRefusesFirstOwnerOnHeadlessStart(t *testing.T) {
+	ms := newMockStore()
+	srv := newTestServer(withStore(ms))
+	srv.SetHeadlessStart()
+
+	body := `{"email":"someone@test.com","password":"test-password-123"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/auth/register", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	srv.httpServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("headless first-owner register: got %d %s, want 403", rec.Code, rec.Body.String())
+	}
+	if n, _ := ms.CountUsers(req.Context()); n != 0 {
+		t.Fatalf("headless first-owner register created %d users", n)
+	}
+}

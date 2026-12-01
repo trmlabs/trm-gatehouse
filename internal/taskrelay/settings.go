@@ -17,7 +17,8 @@ import (
 	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
-// AutomationSettingsConfig, in self mode only, has a Cursor worker's or Claude runner's sidecar write the broker's plain settings for the run's Automation to File as shell exports.
+// AutomationSettingsConfig, self mode only, has a Cursor worker's or Claude runner's sidecar write
+// the broker's plain settings for the run's Automation to File as shell exports.
 type AutomationSettingsConfig struct {
 	File string `json:"file"`
 	// WaitSeconds bounds how long the file may be missing after the sidecar starts (default 180, 1 to 3600).

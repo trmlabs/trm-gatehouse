@@ -23,7 +23,8 @@ import (
 	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
-// apiFixture fronts a fake api.github.com that accepts a pull request or comment only with a token minted for that repository with contents read and pull_requests write.
+// apiFixture fronts a fake api.github.com that accepts a pull request or comment only with a
+// token minted for that repository with contents read and pull_requests write.
 type apiFixture struct {
 	client  *http.Client
 	host    string // the API host; example.com when unset
@@ -262,7 +263,7 @@ func TestGitHubAPIRefusesEverythingElse(t *testing.T) {
 	for _, tc := range []struct {
 		name, method, path, auth, body, outcome string
 	}{
-		{"approve a review", "POST", "/repos/example-org/example-app/pulls/12/reviews", "", `{"event":"APPROVE"}`, "unlisted"},
+		{"approve a review", "POST", "/repos/example-org/example-app/pulls/12/reviews", "", `{"event":"APPROVE"}`, "method"},
 		{"merge", "PUT", "/repos/example-org/example-app/pulls/12/merge", "", `{}`, "unlisted"},
 		{"another repository", "POST", "/repos/example-org/other/pulls", "", `{}`, "unlisted"},
 		// The default operations: no list, edit, label, ready, dispatch, Actions or deployments.
@@ -326,7 +327,8 @@ func TestGitHubAPIRefusesEverythingElse(t *testing.T) {
 	}
 }
 
-// A GraphQL request no route admits is refused before GitHub sees it, and the refusal names "graphql.unparsed", since a body never read is neither a proven read nor a write attempt.
+// A GraphQL request no route admits is refused before GitHub sees it as "graphql.unparsed",
+// since a body never read is neither a proven read nor a write attempt.
 func TestGitHubAPIGraphQLRefusalNamesItsOperation(t *testing.T) {
 	f := newAPIFixture(t)
 	if code, _ := f.post(t, "POST", "/graphql", "", `{"query":"{ viewer { login } }"}`); code < 400 {

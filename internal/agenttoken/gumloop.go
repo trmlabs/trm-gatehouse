@@ -37,7 +37,8 @@ func (g GumloopOIDC) Verify(ctx context.Context, token string) (Session, error) 
 	return Session{Automation: a.ID, Pool: pool, Expires: id.Expires, Source: authorize.SourceGumloopOIDC, Owner: id.OwnerID}, nil
 }
 
-// Either sends a token with a static token's shape to Static and any other to OIDC, whose signatures are never 43 characters; a nil OIDC leaves every token to Static.
+// Either sends a token with a static token's shape to Static and any other to OIDC, whose
+// signatures are never 43 characters; a nil OIDC leaves every token to Static.
 type Either struct {
 	Static, OIDC Verifier
 }

@@ -23,7 +23,8 @@ const (
 	minRSABits     = 2048
 )
 
-// jwks caches one issuer's signing keys by kid for an hour, refreshing in the background after half of it. An unknown kid or stale keys refetch at most every 30 seconds, one fetch at a time; the last good set serves within its hour when a fetch fails.
+// jwks caches one issuer's signing keys by kid for an hour, refreshing in the background after
+// half of it; an unknown kid or stale keys refetch at most every 30 seconds.
 type jwks struct {
 	mu        sync.Mutex
 	keys      map[string]crypto.PublicKey

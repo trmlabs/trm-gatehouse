@@ -184,7 +184,8 @@ var serverCmd = &cobra.Command{
 		}
 
 		passwordStdin, _ := cmd.Flags().GetBool("password-stdin")
-		interactive := !passwordStdin && envcompat.Getenv("GATEHOUSE_MASTER_PASSWORD") == ""
+		passwordEnv := envcompat.Getenv("GATEHOUSE_MASTER_PASSWORD") != ""
+		interactive := ownerPromptAllowed(passwordStdin, passwordEnv, isInteractive())
 
 		masterKey, err := unlockOrSetup(cmd, db, passwordStdin)
 		if err != nil {
@@ -207,6 +208,11 @@ var serverCmd = &cobra.Command{
 			}
 			initialized = true
 		}
+		headless := !initialized && !passwordStdin && !passwordEnv
+		if headless && detach {
+			masterKey.Wipe()
+			return errors.New("an instance with no owner and no terminal cannot detach; start it in the foreground")
+		}
 
 		if detach {
 			var explicitLogLevel *string
@@ -223,6 +229,9 @@ var serverCmd = &cobra.Command{
 		_ = envcompat.Unsetenv("GATEHOUSE_SMTP_PASSWORD")
 		notifier := notify.New(smtpCfg)
 		srv := server.New(addr, db, masterKey.Key(), notifier, initialized, baseURL, logger)
+		if headless {
+			srv.SetHeadlessStart()
+		}
 		srv.SetSkillCLI(skillCLI)
 		srv.AttachTelemetry(tel)
 		shutdownLogs := attachLogSink(srv, db, logger)
@@ -272,6 +281,9 @@ func attachMITMIfEnabled(srv *server.Server, host string, mitmPort int, masterKe
 	if boolEnvValue("GATEHOUSE_MITM_PROXY_PROTOCOL") {
 		attestor, _ = sessions.(brokercore.Attestor)
 		peerReader = func(c net.Conn) (netip.Addr, error) { return brokercore.ReadProxyV1(c, c.RemoteAddr()) }
+	}
+	if err := transcriptsAttestable(adapter, attestor); err != nil {
+		return err
 	}
 	// Agent tokens are checked against the live catalog; without one the static-token listener would refuse everyone.
 	var agentTokens agenttoken.Verifier
@@ -339,6 +351,8 @@ func attachMITMIfEnabled(srv *server.Server, host string, mitmPort int, masterKe
 			HTTP2MaxStreams: intEnvValue("GATEHOUSE_MITM_HTTP2_MAX_STREAMS"),
 			// Retry-After when an identity check could not complete.
 			IdentityRetrySeconds: intEnvValue("GATEHOUSE_MITM_IDENTITY_RETRY_SECONDS"),
+			// Identical catalog refusals fold into one row and a counted denied_repeats row.
+			RefusalFoldWindow: mitm.DefaultRefusalFoldWindow,
 		},
 	))
 	return nil
@@ -961,6 +975,11 @@ func attachLogSink(srv *server.Server, db store.Store, logger *slog.Logger) func
 			fmt.Fprintf(os.Stderr, "warning: request_log sink flush: %v\n", err)
 		}
 	}
+}
+
+// ownerPromptAllowed is false without a terminal, so a headless server waits for the first owner to sign in.
+func ownerPromptAllowed(passwordStdin, passwordEnv, tty bool) bool {
+	return !passwordStdin && !passwordEnv && tty
 }
 
 // promptOwnerSetup interactively creates the owner account.

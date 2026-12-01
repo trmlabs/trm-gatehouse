@@ -177,6 +177,9 @@ func httpHeaderAdapter(ctx context.Context, srv *server.Server, getenv func(stri
 		adapter.Injection = injection.New(injection.NewHeuristic(), chain, queue, workers, int64(budget))
 		srv.AttachShutdown(adapter.Injection.Close)
 	}
+	if err := attachTranscripts(ctx, adapter, getenv, srv.Logger()); err != nil {
+		return nil, err
+	}
 	if adapter.GitHubBudget, err = githubGraphQLBudget(getenv); err != nil {
 		return nil, err
 	}

@@ -24,7 +24,8 @@ type failingAudit struct{}
 func (failingAudit) Admit() error                  { return nil }
 func (failingAudit) Record(auditchain.Event) error { return auditchain.ErrCheckpointOverdue }
 
-// Every refusal names its reason in a header and the body; a passing one answers 503 or 429 with Retry-After, a lasting one keeps its 4xx or answers 503 without it, and the audit row records the status sent.
+// Every refusal names its reason in a header and the body; a passing one answers 503 or 429 with Retry-
+// After, a lasting one keeps its 4xx, and the audit row records the status sent.
 func TestRefusalNamesItsReason(t *testing.T) {
 	cases := []struct {
 		name, outcome, as string // as: the code given apart from the outcome
@@ -103,8 +104,12 @@ func TestUnknownOutcomeStaysInTheAuditRow(t *testing.T) {
 	refuseWith(written["refuseWith"], http.StatusForbidden, outcome)
 	for path, rec := range written {
 		body := rec.Body.String()
+		want := "refused: " + refusals["refused"].next
+		if ref := rec.Header().Get(RefusalRefHeader); ref != "" {
+			want += " Reference: " + ref + "."
+		}
 		if rec.Code != http.StatusForbidden || rec.Header().Get(RefusalHeader) != "refused" || rec.Header().Get("Retry-After") != "" ||
-			body != "refused: "+refusals["refused"].next+"\n" || strings.Contains(body, "lookup") || strings.Contains(body, "alice") {
+			body != want+"\n" || strings.Contains(body, "lookup") || strings.Contains(body, "alice") {
 			t.Errorf("%s: got %d %q %q", path, rec.Code, rec.Header().Get(RefusalHeader), body)
 		}
 	}
@@ -179,7 +184,7 @@ func TestSignInLimitSendsTheLimitersWait(t *testing.T) {
 	}
 }
 
-// Every next step is one plain line, every passing refusal answers 503 or 429, and every fixed outcome the adapters refuse with has its own entry; a new outcome without one fails this test.
+// Every next step is one plain line, every passing refusal answers 503 or 429, and every fixed outcome the adapters refuse with has its own entry.
 func TestRefusalTableIsComplete(t *testing.T) {
 	for code, kind := range refusals {
 		if kind.next == "" || strings.ContainsAny(kind.next, "\r\n") || strings.ContainsFunc(kind.next, func(r rune) bool { return r > 0x7e }) {
@@ -195,7 +200,7 @@ func TestRefusalTableIsComplete(t *testing.T) {
 			t.Errorf("%s refuses with %q, which has no next step", file, outcome)
 		}
 	}
-	// In this package: every quoted code on a line that refuses, every code assigned to an outcome, and every code returned by refusal.go's or any ...Outcome helper.
+	// In this package: every quoted code on a line that refuses, every code assigned to an outcome, and every code returned by an ...Outcome helper.
 	refusing := regexp.MustCompile(`(?m)^.*\b(?:deny|refuse|refuseWith|adapterDeny|adapterDenyAs)\(.*$`)
 	quoted := regexp.MustCompile(`"([a-z_]+)"`)
 	returned := regexp.MustCompile(`return "([a-z_]+)"`)
@@ -237,7 +242,7 @@ func TestRefusalTableIsComplete(t *testing.T) {
 			}
 		}
 	}
-	// The refusing outcomes authorize.Resolve and entitlement.Decide return, plus those the GraphQL parser and target checks refuse with, which reach a deny as variables.
+	// The refusing outcomes authorize.Resolve and entitlement.Decide return, plus those the GraphQL parser and target checks refuse with.
 	allows := map[string]bool{"t0": true, "entitled": true, "workload_entitled": true, "automation_granted": true}
 	for file, pattern := range map[string]*regexp.Regexp{
 		"../authorize/authorize.go":     regexp.MustCompile(`(?:return who, |\.Outcome(?:, [\w.]+)* = )"([a-z_]+)"`),

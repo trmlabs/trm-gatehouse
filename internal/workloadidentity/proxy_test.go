@@ -607,7 +607,8 @@ func TestAttestationRequester(t *testing.T) {
 	}
 }
 
-// The session ceiling is one policy setting, a day by default: a proxy binding without its own cap takes it, and a pool Pod lifetime or proxy cap may reach it but not pass it.
+// The session ceiling is one policy setting, a day by default: a proxy binding without its own cap
+// takes it, and a pool Pod lifetime or proxy cap may reach it but not pass it.
 func TestSessionCeiling(t *testing.T) {
 	p := setupProxy(t)
 	if got := p.r.config.Bindings[1].Proxy.MaxSessionSeconds; got == 0 {

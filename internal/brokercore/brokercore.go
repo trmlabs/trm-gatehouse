@@ -115,9 +115,9 @@ func ForbiddenHintBody(targetHost, vaultName, baseURL string) map[string]interfa
 	return body
 }
 
-// ShouldStripResponseHeader reports whether an upstream header must not reach the agent (hop-by-hop, Set-Cookie, RefusalHeader).
+// ShouldStripResponseHeader reports whether an upstream header must not reach the agent (hop-by-hop, Set-Cookie, the refusal headers).
 func ShouldStripResponseHeader(name string) bool {
-	return IsHopByHop(name) || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, RefusalHeader)
+	return IsHopByHop(name) || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, RefusalHeader) || strings.EqualFold(name, RefusalRefHeader)
 }
 
 // WriteProxyError writes a JSON {error, message} response with the ProxyErrorHeader set.

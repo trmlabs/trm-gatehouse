@@ -91,6 +91,10 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 
 	// Check domain and invite-only restrictions (skip for first user — owner can set any email).
 	userCount, _ := s.store.CountUsers(ctx)
+	if userCount == 0 && s.headlessStart {
+		jsonError(w, http.StatusForbidden, "The first owner signs in through the identity provider on this instance")
+		return
+	}
 	if userCount > 0 {
 		if msg := s.checkEmailDomain(ctx, req.Email); msg != "" {
 			jsonError(w, http.StatusForbidden, msg)

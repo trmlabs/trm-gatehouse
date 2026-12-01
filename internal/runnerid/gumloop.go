@@ -18,7 +18,7 @@ const GumloopIssuer = "https://api.gumloop.com"
 // gumloopMaxLifetime caps how far ahead a Gumloop token may expire; Gumloop issues 5-minute tokens and there is no jti, so lifetime is the replay window.
 const gumloopMaxLifetime = time.Hour
 
-// ReasonKeysUnavailable is a refusal made because the issuer's signing keys could not be fetched, so the token's key may exist; the same token can succeed later.
+// ReasonKeysUnavailable is a refusal because the issuer's signing keys could not be fetched, so the token's key may exist; the same token can succeed later.
 const ReasonKeysUnavailable = "oidc_keys_unavailable"
 
 // Refusal is an ID token refusal (Gumloop or Google): a fixed reason code, and the token's kid once it has been read.
@@ -63,7 +63,8 @@ func (v *GumloopVerifier) now() time.Time {
 
 func refuse(reason, kid string) error { return &Refusal{Reason: reason, Kid: kid} }
 
-// Verify checks signature, issuer, audience and lifetime, and returns the org and owner the token names; an owner that is not a user (a workspace, or no type) is refused. Which org may act as which Automation is the caller's decision.
+// Verify checks signature, issuer, audience and lifetime, and returns the org and owner the token names; an owner
+// that is not a user is refused. Which org acts as which Automation is the caller's call.
 func (v *GumloopVerifier) Verify(ctx context.Context, token string) (GumloopIdentity, error) {
 	if v.Audience == "" || v.Issuer == "" {
 		return GumloopIdentity{}, refuse("oidc_malformed", "")

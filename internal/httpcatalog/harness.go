@@ -12,7 +12,7 @@ import (
 	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
-// Harness is one agent runtime's profile: how its agents prove who they are, how they reach the broker, and whether access is decided per pool or per person. Every field is required unless marked optional; an incomplete or contradictory entry refuses the whole catalog.
+// Harness is one agent runtime's profile: how agents prove who they are, how they reach the broker, and whether access is per pool or per person.
 type Harness struct {
 	Name          string               `json:"name"`
 	TrustDomain   HarnessTrustDomain   `json:"trustDomain"`
@@ -30,7 +30,7 @@ type HarnessClient struct {
 	CASpkiEnv string `json:"caSpkiEnv,omitempty"`
 }
 
-// HarnessTrustDomain is the cluster whose service-account tokens the broker accepts. Keys "in-cluster" reads signing keys from the broker's cluster API, "remote" fetches the issuer's published keys, "pinned" holds them in configuration.
+// HarnessTrustDomain is the cluster whose service-account tokens the broker accepts; keys come from "in-cluster", "remote" or "pinned" configuration.
 type HarnessTrustDomain struct {
 	Issuer   string `json:"issuer"`
 	Keys     string `json:"keys"`
@@ -51,8 +51,8 @@ type HarnessIdentity struct {
 	Token *HarnessSignedToken `json:"token,omitempty"`
 }
 
-// HarnessSignedToken is how the broker checks a platform's signed ID tokens (an OIDC-style JWT), so a new platform is a catalog entry and no new code. Every field is required unless marked optional.
-// Issuer, one of JWKSURL or Discovery, Audiences and Algorithms say whose tokens are accepted and how; MaxLifetimeSeconds bounds exp minus iat; SubjectClaim names the agent (it is matched to an Automation's signedToken.subject) and GroupsClaim, optional, the groups.
+// HarnessSignedToken is how the broker checks a platform's signed ID tokens (an OIDC-style JWT), so a new platform is a catalog entry, not code.
+// Issuer, JWKSURL or Discovery, Audiences and Algorithms say whose tokens are accepted; SubjectClaim names the agent and GroupsClaim (optional) its groups.
 type HarnessSignedToken struct {
 	Issuer     string   `json:"issuer"`
 	JWKSURL    string   `json:"jwksURL,omitempty"`
@@ -77,18 +77,18 @@ type HarnessSignedToken struct {
 	RefreshBackoffSeconds int `json:"refreshBackoffSeconds,omitempty"`
 }
 
-// HarnessRequester is where the person behind a session comes from: "session-jwt", "cursor-oidc", "pod-annotation" (the login a shared proxy attests from the Pod's requester annotation) or "signed-assertion".
+// HarnessRequester is where the person behind a session comes from: "session-jwt", "cursor-oidc", "pod-annotation" or "signed-assertion".
 type HarnessRequester struct {
 	Kind string `json:"kind"`
 }
 
-// HarnessPath is how the agent reaches the broker: a "sidecar", a "shared-proxy", or "direct" (static-token); CrossCluster means the agents run in another cluster.
+// HarnessPath is how the agent reaches the broker: "sidecar", "shared-proxy" or "direct" (static-token); CrossCluster means another cluster.
 type HarnessPath struct {
 	Kind         string `json:"kind"`
 	CrossCluster bool   `json:"crossCluster"`
 }
 
-// HarnessAuthorization decides access for the "pool", the "person" behind each session, or the "automation" that started each run; PoolName is the pool the agents are admitted into.
+// HarnessAuthorization decides access per "pool", per "person" or per "automation"; PoolName is the pool the agents are admitted into.
 type HarnessAuthorization struct {
 	Mode     string `json:"mode"`
 	PoolName string `json:"poolName"`
@@ -249,7 +249,7 @@ func (h Harness) validate() error {
 			return errors.New("a proxy-attested harness names exactly one namespace")
 		}
 	}
-	// An agent in another cluster is verified by that cluster's keys: a shared proxy attests it, or a sidecar is admitted only where a trust domain's pods are readable.
+	// An agent in another cluster is verified by that cluster's keys: a shared proxy attests it, or a sidecar is admitted where the trust domain's pods are readable.
 	if h.Path.CrossCluster != (td.Keys != KeysInCluster) {
 		return errors.New("a cross-cluster path uses another cluster's keys (remote or pinned), and only it does")
 	}
@@ -266,7 +266,7 @@ func (c HarnessClient) validate() error {
 	return nil
 }
 
-// validateStaticToken refuses every Kubernetes field rather than ignoring it, since a trust domain, namespace or image would promise a check the broker never makes.
+// validateStaticToken refuses every Kubernetes field, since a trust domain, namespace or image would promise a check the broker never makes.
 func (h Harness) validateStaticToken() error {
 	id := h.Identity
 	if h.TrustDomain != (HarnessTrustDomain{}) {
@@ -287,7 +287,7 @@ func (h Harness) validateStaticToken() error {
 	return h.Client.validate()
 }
 
-// validateSignedToken refuses every Kubernetes field, as validateStaticToken does, and checks the token rules: an unproven token is refused at admission, so a rule left open here would be one the broker never makes.
+// validateSignedToken refuses every Kubernetes field like validateStaticToken, and checks the token rules the broker enforces at admission.
 func (h Harness) validateSignedToken() error {
 	id := h.Identity
 	if h.TrustDomain != (HarnessTrustDomain{}) {
@@ -417,7 +417,7 @@ func (t *HarnessSignedToken) validate() error {
 	return nil
 }
 
-// MaxSignedTokenLifetimeSeconds bounds maxLifetimeSeconds so a mistyped value cannot read as a standing credential: a signed token is replayable until it expires.
+// MaxSignedTokenLifetimeSeconds bounds maxLifetimeSeconds so a mistyped value cannot read as a standing credential.
 const MaxSignedTokenLifetimeSeconds = 24 * 60 * 60
 
 // harnessClass sorts identities by how a pool may combine them: a Kubernetes harness, the one static-token harness, or any number of signed-token ones.
@@ -446,7 +446,7 @@ func sharePool(a, b Harness) bool {
 	return ca != cb || ca == IdentitySignedToken
 }
 
-// validateHarnesses checks every profile and binds it to its pool; at most one harness uses a static-token identity, since the broker finds a token's pool through it.
+// validateHarnesses checks every profile and binds it to its pool; at most one harness uses a static-token identity.
 func validateHarnesses(harnesses []Harness, pools map[string]Pool) (map[string][]Harness, error) {
 	if len(harnesses) == 0 {
 		return nil, nil
@@ -532,7 +532,7 @@ func validateHarnesses(harnesses []Harness, pools map[string]Pool) (map[string][
 	return byPool, nil
 }
 
-// claudeOnCursorPool reports whether h is a Claude runner harness a cursor-session or cursor-automation pool may carry beside its Cursor one: the pool names its ccpool_ ID.
+// claudeOnCursorPool reports whether h is a Claude runner harness a cursor pool may carry beside its Cursor one.
 func claudeOnCursorPool(p Pool, h Harness) bool {
 	mode := map[string]string{"cursor-session": AuthorizePerson, IdentityCursorAutomation: AuthorizeAutomation}[p.Identity]
 	return mode != "" && p.CCPoolID != "" && harnessClass(h) == "kubernetes" &&
@@ -557,7 +557,7 @@ func (p Pool) TakesClaudeSessions() bool {
 	return p.claudeHarness != nil || p.Profile().RequesterKind() == RequesterSessionJWT
 }
 
-// Profile is the harness a pool's agents are admitted under; Explicit is false when no harnesses are declared and it is derived from the pool's identity alone.
+// Profile is the harness a pool's agents are admitted under; Explicit is false when none are declared and it is derived from the pool's identity.
 type Profile struct {
 	Harness
 	Explicit bool
@@ -591,7 +591,7 @@ func (p Pool) StaticToken() (Profile, bool) {
 	return Profile{Harness: *p.staticHarness, Explicit: true}, true
 }
 
-// StaticAgent finds the Automation a static token claims to be and its pool; only a block with a token hash is listed, so it is never reachable by a Cursor run's id and vice versa.
+// StaticAgent finds the Automation a static token claims to be and its pool; only a block with a token hash is listed.
 func (c Catalog) StaticAgent(id string) (Automation, string, bool) {
 	a, ok := c.automations[id]
 	if !ok || !a.HasToken() {
@@ -729,7 +729,7 @@ func (c Catalog) SignedTokenAgent(harness, subject string) (Automation, string, 
 	return Automation{}, "", false
 }
 
-// AdmitsToken reports whether the pool takes the Automation's own proof: a static-token or Gumloop block needs the pool's static-token harness, a signed-token block the harness it names.
+// AdmitsToken reports whether the pool takes the Automation's own proof: the pool's static-token harness, or the signed-token harness the block names.
 func (p Pool) AdmitsToken(a Automation) bool {
 	if a.SignedToken != nil {
 		for _, h := range p.signedHarnesses {

@@ -59,7 +59,8 @@ func TestNodeRepositoryID(t *testing.T) {
 	}
 }
 
-// graphqlFixture fronts a fake api.github.com with example-repo (1000, every pull request operation), read-repo (2000, pr.read and pr.list only) and secret-repo (3000, unlisted); each token answers only for its repository.
+// graphqlFixture fronts a fake api.github.com with example-repo (every pull request
+// operation), read-repo (pr.read and pr.list only) and secret-repo (unlisted).
 type graphqlFixture struct {
 	client       *http.Client
 	port         int
@@ -563,7 +564,7 @@ func TestGitHubGraphQLRefusesOtherTargets(t *testing.T) {
 	}
 }
 
-// gh pr create opens a pull request only as REST's pr.open does: head under the pool's push prefixes (never its pull request prefixes), base a plain branch name, token with contents read.
+// gh pr create opens a pull request only as REST's pr.open does: head under the pool's push prefixes, a plain base branch name, token with contents read.
 func TestGitHubGraphQLOpensPullRequestsAsREST(t *testing.T) {
 	f := newGraphQLFixture(t)
 	create := func(repo, head, base string) string {
@@ -818,7 +819,8 @@ func TestGitHubGraphQLMutationPayloadNeedsRead(t *testing.T) {
 	}
 }
 
-// The candidate filter runs authorization before any token or lookup: an entry this request cannot use gets neither, even when the node ID names its repository.
+// The candidate filter runs authorization before any token or lookup: an entry this request
+// cannot use gets neither, even when the node ID names its repository.
 func TestGitHubGraphQLAuthorizesBeforeLookups(t *testing.T) {
 	f := newGraphQLFixtureFor(t, true)
 	f.useRaw(t, `{"pools":[{"name":"pool-agent","namespace":"n","serviceAccount":"agent","identity":"claude-session","ccpoolID":"ccpool_abc","ceiling":"T1"}],"entries":[
@@ -973,7 +975,8 @@ func TestGitHubGraphQLFileListsNeedTheCloneGrant(t *testing.T) {
 	}
 }
 
-// Each GraphQL row names one operation: the write a mutation makes, "graphql.mutation" for a mutation no operation maps, or "graphql" for a read; a request refused after its body is read but not proven a query counts as a mutation, so a write alert never misses a refused write, and one refused before the body is read is "graphql.unparsed", neither a read nor a write.
+// Each GraphQL row names one operation: "graphql.mutation" for a write or a refused request not proven a query, "graphql" for a read,
+// and "graphql.unparsed" when refused before the body was read.
 func TestGitHubGraphQLAuditNamesOneOperation(t *testing.T) {
 	f := newGraphQLFixture(t)
 	read := `{"query":"query { repository(owner: \"example-org\", name: \"example-repo\") { pullRequest(number: 12) { title } } }"}`
@@ -1013,7 +1016,7 @@ const checkStatusCatalog = `{%s"entries":[{"name":"github-api","host":"example.c
 	{"name":"github","host":"%s","kind":"git","pools":["pool-agent"]%s,"git":{"appID":7,"installationID":42,
 	"repos":[{"repo":"example-org/example-repo","access":"write","refPrefixes":["refs/heads/cursor/pool-agent/"]}]}}]}`
 
-// Check status takes checks and statuses read, and a check suite's workflow run takes actions read, exactly when the repository grants actions.read; contents read only for a pool that may clone.
+// Check status takes checks and statuses read, and a check suite's workflow run takes actions read, exactly when the repository grants actions.read.
 func TestGitHubGraphQLCheckStatusScopes(t *testing.T) {
 	for _, grantsActions := range []bool{true, false} {
 		for _, cloneable := range []bool{true, false} {

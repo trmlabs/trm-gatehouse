@@ -109,6 +109,7 @@ type Server struct {
 	shutdownTimeout       time.Duration // 0: the default 5s
 	storeOK               atomic.Int64  // Unix ms of the last good store ping; 0 before the first
 	personSignIn          PersonSignIn  // OIDC sign-in for people, or nil
+	headlessStart         bool          // started without a terminal: the first owner must come through OIDC
 	passwordsOff          bool          // local password routes are refused
 	personRoleMu          sync.Mutex    // serializes sign-in account creation in this process; the store guards the last owner across processes
 }

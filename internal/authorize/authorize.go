@@ -162,6 +162,22 @@ func (r Requester) MayWrite(entry string) bool {
 	return r.grant != nil && r.grant.Writes(entry)
 }
 
+// MayUseGitHub applies an Automation's repository/operation restriction, in addition to its entries and write grant.
+func (r Requester) MayUseGitHub(repo string, operations ...string) bool {
+	if r.Kind != "automation" {
+		return true
+	}
+	if r.grant == nil {
+		return false
+	}
+	for _, operation := range operations {
+		if !r.grant.AllowsGitHub(repo, operation) {
+			return false
+		}
+	}
+	return true
+}
+
 // Settings are the plain settings the catalog lists for the requester's Automation, nil for anyone else.
 func (r Requester) Settings() map[string]string {
 	if r.Kind != "automation" || r.grant == nil {

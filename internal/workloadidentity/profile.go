@@ -39,7 +39,8 @@ func (r *Resolver) SetProfiles(fn ProfileSource) {
 	r.profiles.Store(&profileSource{fn: fn})
 }
 
-// profileAdmits reports whether an admission matches the pool's declared profile; a pod-token Pod may serve a pod-token or session-jwt profile, since the session is checked later.
+// profileAdmits reports whether an admission matches the pool's declared profile; a pod-token Pod may
+// serve a pod-token or session-jwt profile, since the session is checked later.
 func (r *Resolver) profileAdmits(pool string, d *domain, kind, namespace, ownerKind string, images []string, claude bool) bool {
 	src := r.profiles.Load()
 	// A service Pod is admitted only under an explicit service-token profile; other kinds keep the derived profile.
@@ -103,7 +104,8 @@ func (p Profile) admits(d *domain, kind, namespace, ownerKind string, images []s
 	return true
 }
 
-// proxyProfileAdmits requires the catalog profile the binding maps the namespace to, from the trust domain that verified the token; with none, the proxy admits nothing.
+// proxyProfileAdmits requires the catalog profile the binding maps the namespace to, from the
+// trust domain that verified the token; with none, the proxy admits nothing.
 func (r *Resolver) proxyProfileAdmits(pp ProxyProfile, d *domain, a Attestation) bool {
 	src := r.profiles.Load()
 	if src == nil || src.fn == nil {

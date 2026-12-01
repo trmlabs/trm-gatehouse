@@ -20,8 +20,8 @@ type Dropped struct {
 	Reason string
 }
 
-// ParseTolerant loads a catalog version one part at a time, so one bad part takes only itself out of force. Every dropped part fails closed: a dropped entry is unreachable, and a dropped pool or harness takes the entries granting it.
-// Parts failing their own validation are dropped; parts that conflict (duplicate name, shared route, host, test user or repository, http2 disagreement, overlapping harness images, a pull request prefix reaching another pool's push prefix) are all dropped, never picking a winner. The kept parts are re-checked by Parse; an undecodable document or one Parse still refuses returns an error, and a version with every entry dropped loads empty.
+// ParseTolerant loads a catalog version one part at a time, so one bad part drops only itself; every drop fails closed.
+// Invalid parts and conflicting parts (duplicate name, shared route or host, overlapping prefixes) are all dropped, never picking a winner; Parse re-checks the rest.
 func ParseTolerant(data []byte) (Catalog, []Dropped, error) {
 	var file struct {
 		Harnesses   []json.RawMessage `json:"harnesses,omitempty"`
@@ -375,7 +375,7 @@ func dropConflicting[T any](parts []T, conflict func(a, b T) bool, dropped func(
 	return kept
 }
 
-// claim is one key an entry occupies; entries may share a key only when every claim on it is shareable and of the same kind. A setting every entry on a host must agree on is a shareable claim whose kind is its value.
+// claim is one key an entry occupies; entries share a key only when every claim on it is shareable and of the same kind.
 type claim struct {
 	key, kind string
 	shareable bool
@@ -389,7 +389,7 @@ func (c claim) conflict() string {
 	return "shares a host, route, test user or repository with another entry"
 }
 
-// entryClaims mirrors Parse's cross-entry checks (hosts, http2 per host, app hosts, test users, git repository routes, {requester} repositories, path prefix routes).
+// entryClaims mirrors Parse's cross-entry checks (hosts, http2 per host, app hosts, test users, git repository routes, {requester} repositories, path prefix routes per pool on header entries).
 func entryClaims(e Entry) []claim {
 	hostKey := fmt.Sprintf("%s:%d", e.Host, e.Port)
 	claims := []claim{
@@ -413,7 +413,9 @@ func entryClaims(e Entry) []claim {
 		}
 	}
 	for _, prefix := range e.PathPrefixes {
-		claims = append(claims, claim{key: "route " + hostKey + prefix})
+		for _, route := range pathRoutes(e, prefix) {
+			claims = append(claims, claim{key: route})
+		}
 	}
 	return claims
 }
@@ -492,7 +494,7 @@ next:
 	return kept
 }
 
-// dropPullRequestCrossings drops each github-api entry whose pull request prefixes reach push prefixes a pool it reaches cannot push to, and each git entry it reaches into.
+// dropPullRequestCrossings drops each github-api entry whose pull request prefixes reach push prefixes its pools cannot push to, and the git entries it reaches.
 func dropPullRequestCrossings[T any](parts []T, entryOf func(T) Entry, dropped func(T, error)) []T {
 	all := make([]Entry, len(parts))
 	for i, p := range parts {

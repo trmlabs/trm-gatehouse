@@ -104,7 +104,7 @@ func (v *PersonVerifier) Verify(ctx context.Context, token, nonce string) (Perso
 	return Person{Subject: c.Subject, Email: email, Groups: groups, Expires: expires}, nil
 }
 
-// personClaimEmail reads one plain address. The standard email claim needs email_verified true; a claim the operator named instead is trusted as set by the provider.
+// personClaimEmail reads one plain address. The standard email claim needs email_verified true; an operator-named claim is trusted as set by the provider.
 func personClaimEmail(all map[string]json.RawMessage, claim, kid string) (string, error) {
 	var email string
 	if raw, ok := all[claim]; !ok || json.Unmarshal(raw, &email) != nil || email == "" {

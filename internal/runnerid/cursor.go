@@ -14,8 +14,8 @@ import (
 	"time"
 )
 
-// Cursor identity tokens: a self-hosted worker started with --identity-socket mints an RS256 JWT for the claimed run over a local socket, with claims Cursor fills from the run, so a process on the worker cannot mint one for another run or owner.
-// sub is user:<id> or service_account:<id>; owner_email is the person's lower-cased email when known; source says how the run started (WEBSITE, API, SLACK or AUTOMATIONS); automation_id names the Automation that started it.
+// Cursor identity tokens: a self-hosted worker started with --identity-socket mints an RS256 JWT for the claimed run over a local socket.
+// sub is user:<id> or service_account:<id>; owner_email is the lower-cased email; source is how the run started; automation_id names the starting Automation.
 const (
 	CursorIssuer  = "https://api.cursor.com"
 	CursorJWKSURL = "https://api.cursor.com/keys"
@@ -74,7 +74,8 @@ func (v *CursorVerifier) now() time.Time {
 	return time.Now()
 }
 
-// Verify checks signature, issuer, audience, team, runtime and lifetime and names the person behind the run; like Claude's Verify, it does not decide entitlement.
+// Verify checks signature, issuer, audience, team, runtime and lifetime and names the person
+// behind the run; like Claude's Verify, it does not decide entitlement.
 func (v *CursorVerifier) Verify(ctx context.Context, token string) (Session, error) {
 	if len(token) == 0 || len(token) > 16384 || strings.ContainsAny(token, " \t\r\n") || v.Audience == "" || len(v.TeamIDs) == 0 {
 		return Session{}, ErrInvalid
@@ -191,11 +192,13 @@ var ErrUnverifiable = errors.New("runner session verifier not configured")
 type Verifiers struct {
 	Claude *Verifier
 	Cursor *CursorVerifier
-	// SandboxDomains are the lower-case email domains whose logins, attested by a shared proxy from an agent Pod's requester annotation, name a person; nil means none.
+	// SandboxDomains are the lower-case email domains whose logins, attested by a shared proxy
+	// from a Pod's requester annotation, name a person; nil means none.
 	SandboxDomains []string
 }
 
-// AttestedPerson names the person behind an attested login: the lower-cased login as the Entra UPN when its domain is configured, or ""; without configured domains it is ErrUnverifiable.
+// AttestedPerson names the person behind an attested login: the lower-cased login as the Entra UPN
+// when its domain is configured, or ""; without domains it is ErrUnverifiable.
 func (s Verifiers) AttestedPerson(login string) (string, error) {
 	if len(s.SandboxDomains) == 0 {
 		return "", ErrUnverifiable

@@ -5,8 +5,8 @@ import (
 	"sync/atomic"
 )
 
-// GCPMinter builds the Google token minter when the catalog first holds a gcp or artifactory entry and drops it when the last goes, so neither takes a restart. With no minter a gcp request is refused (ErrGCPToken).
-// Follow is its Source.OnChange hook and is never called concurrently. Building never fails the broker: a minter whose identity is missing refuses requests until it appears.
+// GCPMinter builds the Google token minter when the catalog first holds a gcp or artifactory entry and drops it with the last, so neither needs a restart.
+// Follow is its Source.OnChange hook and is never called concurrently. A minter whose identity is missing refuses requests until it appears.
 type GCPMinter struct {
 	Build func() *GCPTokens
 

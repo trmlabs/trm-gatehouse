@@ -56,7 +56,8 @@ func parseJWK(m map[string]any) (kid string, key crypto.PublicKey, ok bool) {
 	return "", nil, false
 }
 
-// parsePinnedJWKS validates a pinned set strictly: 1 to 16 valid public RSA or EC P-256 keys with unique kids and no private or unknown members; any fault refuses the set.
+// parsePinnedJWKS validates a pinned set strictly: 1 to 16 valid public RSA or EC P-256 keys with
+// unique kids and no private or unknown members; any fault refuses the set.
 func parsePinnedJWKS(raw json.RawMessage) (map[string]crypto.PublicKey, error) {
 	var set struct {
 		Keys []map[string]any `json:"keys"`

@@ -16,6 +16,12 @@ type Reattestor interface {
 	Reattest(ctx context.Context, token string, peer netip.Addr) (*ProxyScope, error)
 }
 
+// FinishedAttestor admits a pool Pod only once its worker container has exited, Pod deletion included,
+// so its sidecar can hand over the run's records; it grants nothing else.
+type FinishedAttestor interface {
+	AttestFinished(ctx context.Context, token string, peer netip.Addr) (*ProxyScope, error)
+}
+
 // PodRef locates an admitted pool worker Pod (empty Domain is the broker's cluster, empty Container is none) for later liveness checks.
 type PodRef struct {
 	Domain, Namespace, Name, UID, Container string

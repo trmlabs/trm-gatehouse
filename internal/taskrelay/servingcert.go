@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-// ServingTLSConfig, shared mode only, encrypts the hop from each agent Pod to this proxy with a broker-issued certificate; the broker signs only names it was configured with.
+// ServingTLSConfig, shared mode only, encrypts the hop from each agent Pod to this proxy with a broker-issued certificate for configured names only.
 type ServingTLSConfig struct {
 	Mode  string   `json:"mode"`
 	Names []string `json:"names"`

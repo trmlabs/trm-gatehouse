@@ -12,7 +12,7 @@ import (
 	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
-// Client certificates: an entry's certificate and key come from Vault through a one-minute cache; the key signs the handshake in the broker and goes nowhere else.
+// Client certificates: an entry's certificate and key come from Vault via a one-minute cache; the key signs the handshake in the broker only.
 // Each certificate has its own transports, so a connection never carries a request meant for another certificate.
 
 type clientCertificateKey struct{}
@@ -67,7 +67,8 @@ type certificateTransport struct {
 	transport *http.Transport
 }
 
-// certificateUpstream is the transport for requests presenting a client certificate, one per location and protocol; a changed leaf or intermediate replaces it and the old one's idle connections close.
+// certificateUpstream is the transport for requests presenting a client certificate, one per location and
+// protocol; a changed chain (leaf or intermediate) replaces it and closes the old one's idle connections.
 func (p *Proxy) certificateUpstream(presented presentedCertificate, h2 bool) *http.Transport {
 	key := certificateTransportKey{ref: presented.ref, h2: h2}
 	p.certificatesMu.Lock()

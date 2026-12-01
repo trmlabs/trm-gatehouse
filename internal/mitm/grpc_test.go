@@ -52,7 +52,8 @@ func (rawCodec) Unmarshal(data []byte, v any) error {
 }
 func (rawCodec) Name() string { return "raw" }
 
-// grpcVendor is a grpc-go server for example.v1.Reads that checks the key and answers by request: "echo-key", "trailer-key", "missing", "stale", and the streaming "sync" and "leak".
+// grpcVendor is a grpc-go server for example.v1.Reads that checks the key and answers by
+// request: echo-key, trailer-key, missing, stale, and streaming sync and leak.
 type grpcVendor struct {
 	mu        sync.Mutex
 	auth      []string

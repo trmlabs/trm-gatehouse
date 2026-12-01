@@ -51,6 +51,7 @@ type Proxy struct {
 	h2Upstream            atomic.Pointer[http.Transport] // built from upstream on first HTTP/2 request (grpc.go)
 	certificatesMu        sync.Mutex
 	certificateTransports map[certificateTransportKey]certificateTransport // per client certificate (clientcert.go)
+	folds                 *refusalFolder                                   // nil folds nothing (refusal_fold.go)
 
 	// Tunnel drain (opt-in): Shutdown lets each tunnel finish its current request.
 	drainTunnels bool
@@ -81,6 +82,9 @@ type Options struct {
 	PeerReader PeerReader // nil: the TCP remote address
 	// AgentTokens verifies a static agent token on the listener admitting only that kind; nil means such a listener refuses every caller.
 	AgentTokens agenttoken.Verifier
+	// RefusalFoldWindow turns refusal folding on (refusal_fold.go); 0 folds nothing. RefusalFoldEntries <=0 takes DefaultRefusalFoldEntries.
+	RefusalFoldWindow  time.Duration
+	RefusalFoldEntries int
 	// DrainTunnels makes Shutdown stop taking tunnels and wait, within its context, for each open tunnel's current request; off, tunnels end with the process.
 	DrainTunnels     bool
 	CA               ca.Provider
@@ -162,6 +166,10 @@ func New(addr string, opts Options) *Proxy {
 		http2MaxStreams:       streams,
 		identityRetry:         identityRetry,
 	}
+	if opts.HeaderAdapter != nil && opts.RefusalFoldWindow > 0 {
+		p.folds = newRefusalFolder(opts.RefusalFoldWindow, opts.RefusalFoldEntries)
+		p.folds.record = p.recordRepeats
+	}
 
 	p.httpServer = &http.Server{
 		Addr:              addr,
@@ -204,9 +212,13 @@ func (p *Proxy) Serve(l net.Listener) error {
 	return p.httpServer.Serve(peerListener{Listener: l, reader: p.peerReader})
 }
 
-// Shutdown gracefully stops the listener. Hijacked CONNECT tunnels are not tracked by http.Server's shutdown, so without DrainTunnels they die with the process.
-// With DrainTunnels, Shutdown refuses new tunnels, closes idle ones, lets active requests finish with Connection: close, and force-closes the rest when ctx ends.
+// Shutdown stops the listener. http.Server does not track hijacked CONNECT tunnels, so without DrainTunnels they die with the process.
+// With DrainTunnels, Shutdown refuses new tunnels, closes idle ones, lets active requests finish, and force-closes the rest when ctx ends.
 func (p *Proxy) Shutdown(ctx context.Context) error {
+	// Counts of folded refusals, those made while draining included, are written before the replica stops.
+	if p.adapter.valid() {
+		defer func() { p.recordRepeats(p.folds.flush()) }()
+	}
 	p.upstream.CloseIdleConnections()
 	if h2 := p.h2Upstream.Load(); h2 != nil {
 		h2.CloseIdleConnections()
@@ -271,7 +283,7 @@ func (p *Proxy) trackTunnel(srv *http.Server, h2 bool) (untrack func()) {
 	}
 }
 
-// stopTunnel lets a draining tunnel finish what it is serving, then close; an HTTP/2 tunnel also sends GOAWAY, since keep-alives alone would leave it idle until the drain deadline.
+// stopTunnel lets a draining tunnel finish what it is serving, then close; an HTTP/2 tunnel also sends GOAWAY, since keep-alives alone would leave it idle.
 func stopTunnel(srv *http.Server, h2 bool) {
 	srv.SetKeepAlivesEnabled(false)
 	if h2 {
@@ -310,6 +322,10 @@ func (p *Proxy) dispatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.isSettingsRequest(r) {
 		p.handleSettings(w, r)
+		return
+	}
+	if p.isTranscriptRequest(r) {
+		p.handleTranscript(w, r)
 		return
 	}
 	if p.strictCredentialProxy {

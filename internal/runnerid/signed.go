@@ -120,7 +120,8 @@ func PeekIssuer(token string) (string, bool) {
 	return c.Issuer, true
 }
 
-// Verify checks signature, algorithm, issuer, audience, expiry, issued-at and lifetime, then reads the configured claims. Anything it cannot prove is a refusal: it never falls back to trusting the token.
+// Verify checks signature, algorithm, issuer, audience, expiry, issued-at and lifetime, then
+// reads the configured claims; anything it cannot prove is a refusal.
 func (v *SignedVerifier) Verify(ctx context.Context, token string) (SignedIdentity, error) {
 	cfg := v.Config
 	if len(token) == 0 || len(token) > MaxTokenBytes || strings.ContainsAny(token, " \t\r\n") || cfg.Issuer == "" || len(cfg.Audiences) == 0 || len(cfg.Algorithms) == 0 ||

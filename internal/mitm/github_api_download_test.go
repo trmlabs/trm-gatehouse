@@ -24,7 +24,8 @@ import (
 
 const downloadToken = "ghs_syntheticdownloadtoken"
 
-// downloadFixture fronts a fake api.github.com whose job log is served from a signed download host; when plantAt is not negative, the log carries the installation token at that byte.
+// downloadFixture fronts a fake api.github.com whose job log is served from a signed download host;
+// when plantAt is not negative, the log carries the installation token there.
 type downloadFixture struct {
 	client *http.Client
 	port   int

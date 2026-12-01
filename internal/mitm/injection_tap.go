@@ -15,7 +15,7 @@ import (
 )
 
 // injectionRoutes are the GitHub REST routes whose responses carry text outside authors wrote, including file patches and commit messages.
-var injectionRoutes = map[string]bool{"read-pull": true, "list-pulls": true, "list-comments": true, "read-comment": true, "pull-files": true, "compare": true, "pull-commits": true}
+var injectionRoutes = map[string]bool{"read-pull": true, "list-pulls": true, "list-comments": true, "list-review-comments": true, "list-reviews": true, "list-review-thread-comments": true, "read-comment": true, "pull-files": true, "compare": true, "pull-commits": true, "source-commits": true, "source-commit": true, "git-commit": true}
 
 // injectionOperation reports whether an HTTP row's operation reads Slack messages.
 func injectionOperation(op string) bool {

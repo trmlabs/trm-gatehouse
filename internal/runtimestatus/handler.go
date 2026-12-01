@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// Observation contains no credential, lease, binding or session identifiers. Actor and workload identifiers key Attributed and are serialized only to a caller authorized for the agent list. Consistent must be false if admission changed during the snapshot.
+// Observation contains no credential, lease, binding or session identifiers. Actor and workload identifiers key Attributed and go only to an authorized caller.
 // Healthy includes current cleanup ownership and provider authorization, not just a running listener; zero counts do not prove database-side absence.
 type Observation struct {
 	Initialized       bool
@@ -43,7 +43,8 @@ func (c Counts) add(other Counts) Counts {
 	return Counts{c.ActiveConnections + other.ActiveConnections, c.UnfinishedCleanup + other.UnfinishedCleanup, c.UnknownCleanup + other.UnknownCleanup}
 }
 
-// ForActor returns the counts that gate admission for one actor: its own across every instance plus every unattributed connection and record, so unknown ownership fails closed.
+// ForActor returns the counts that gate admission for one actor: its own across every instance plus
+// every unattributed connection and record, so unknown ownership fails closed.
 func (o Observation) ForActor(actorID string) Counts {
 	total := o.Unattributed
 	for owner, c := range o.Attributed {
@@ -86,7 +87,8 @@ type Snapshot func(context.Context) (Observation, error)
 
 // Access is what a verified observer proof may read beyond the totals.
 type Access struct {
-	// ListAgents permits the agents=all view, which names every actor and runtime instance with outstanding work; grant it only to the admission controller that created those agents.
+	// ListAgents permits the agents=all view, which names every actor and instance with outstanding
+	// work; grant it only to the admission controller that created those agents.
 	ListAgents bool
 }
 
@@ -105,7 +107,7 @@ type response struct {
 	UnfinishedCleanup int    `json:"unfinishedCleanup"`
 	UnknownCleanup    int    `json:"unknownCleanup"`
 	ObservedAt        string `json:"observedAt"`
-	// ProxyGrants is "authorized", "missing" or "unknown" when a Grants check is configured, so a caller can refuse a workload the broker would deny; omitted otherwise.
+	// ProxyGrants is "authorized", "missing" or "unknown" when a Grants check is configured, so a caller can refuse a workload the broker would deny.
 	ProxyGrants string `json:"proxyGrants,omitempty"`
 	// Agent answers for the actor named by the agent query parameter; omitted without one.
 	Agent *agentResponse `json:"agent,omitempty"`
@@ -121,7 +123,8 @@ type agentResponse struct {
 	UnknownCleanup    int    `json:"unknownCleanup"`
 }
 
-// agentList reports unattributed work once. A caller must treat any unattributed count as blocking every agent, and an empty workloadUID as blocking every instance of its agent.
+// agentList reports unattributed work once. A caller must treat any unattributed count as
+// blocking every agent, and an empty workloadUID as blocking every instance.
 type agentList struct {
 	Agents                     []agentEntry `json:"agents"`
 	UnattributedConnections    int          `json:"unattributedConnections"`
@@ -189,7 +192,7 @@ func parseQuery(raw string) (query, bool) {
 	return query{agentID: id}, true
 }
 
-// New returns an isolated handler, not a server route. Callers must first stop old admission, then obtain this observation over verified transport from the expected dedicated broker;
+// New returns an isolated handler, not a server route. Callers must first stop old admission, then read this over verified transport from the dedicated broker;
 // a ready response is reconciliation state only, and independent database evidence remains necessary.
 func New(authorize Authorize, snapshot Snapshot, grants ...Grants) (http.Handler, error) {
 	if len(grants) > 1 || (len(grants) == 1 && grants[0] == nil) {

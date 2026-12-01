@@ -11,7 +11,7 @@ import (
 )
 
 // BrowserSessionBinding lets an agent's browser use a web app as a test user without holding a password or token.
-// The API call carries a placeholder access token that the broker replaces with a real one; the login seed puts the placeholder and an unsigned ID token where the app's Auth0 client looks.
+// The API call carries a placeholder access token the broker replaces; the login seed puts it and an unsigned ID token where the app's Auth0 client looks.
 type BrowserSessionBinding struct {
 	AppHost       string                `json:"appHost"`
 	Auth0         Auth0Binding          `json:"auth0"`
@@ -30,7 +30,7 @@ type Auth0Binding struct {
 	Domain   string `json:"domain"`
 	ClientID string `json:"clientID"` // the app's public client: names the browser cache entries
 	Audience string `json:"audience"`
-	// Scope is what the app's client requests, and the browser cache key uses it; default "openid profile email offline_access". The broker's own login drops offline_access.
+	// Scope is what the app's client requests and the browser cache key uses; default "openid profile email offline_access". The broker's own login drops offline_access.
 	Scope string `json:"scope,omitempty"`
 	// Login is "password-realm" (default, through TokenClient) or "automated-auth" (Universal Login); only the second can sign in to an Auth0 organization.
 	Login       string `json:"login,omitempty"`

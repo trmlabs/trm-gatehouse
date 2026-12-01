@@ -144,7 +144,7 @@ func (v *pairVerifier) check(ctx context.Context, peer string) error {
 	return nil
 }
 
-// readProof reads a fresh projected file on every admission; the broker verifies the signature, issuer, TokenReview and Pod binding. No caller token is accepted.
+// readProof reads a fresh projected file on every admission; the broker verifies signature, issuer, TokenReview and Pod binding. No caller token is accepted.
 func readProof(c UpstreamConfig, deadline time.Time) (string, time.Time, error) {
 	if !deadline.After(time.Now()) {
 		return "", time.Time{}, errDenied

@@ -27,7 +27,7 @@ func (credStoreAdapter) UnmatchedHostPolicy(_ context.Context, _ string) (broker
 	return brokercore.PolicyDeny, nil
 }
 
-// End to end: a secret in a HashiCorp Vault KV mount is synced into a real SQLite store and injected as the upstream Authorization header; only the Vault endpoint is stubbed.
+// End to end: a secret in a HashiCorp Vault KV mount is synced into a real SQLite store and injected as the upstream Authorization header.
 func TestMITMForward_HashicorpSyncedCredentialInjected(t *testing.T) {
 	ctx := context.Background()
 	const secretKey = "ANTHROPIC_API_KEY"

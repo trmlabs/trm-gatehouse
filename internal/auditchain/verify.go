@@ -60,7 +60,8 @@ type Verifier struct {
 	// MaxUnsigned bounds the time between the last checkpoint and the last
 	// row of each chain. Zero disables the check.
 	MaxUnsigned time.Duration
-	// SortBySeq checks each chain in sequence order for exports that do not preserve order; sequence numbers and links are inside the MAC, so a moved row still cannot hide an edit.
+	// SortBySeq checks each chain in sequence order for exports that do not preserve order; sequence
+	// numbers and links are inside the MAC, so a moved row cannot hide an edit.
 	SortBySeq bool
 	// PartialHistory accepts that each replica's earliest exported boot links to a boot outside the export.
 	PartialHistory bool
@@ -307,6 +308,8 @@ func (v Verifier) verifyChain(k chainKey, rows []Row, keys map[int][]byte) ([]Fi
 		case row.MACVersion < 17 && row.v17Only():
 			add(FindingEdit, row.Seq)
 		case row.MACVersion < 18 && row.v18Only():
+			add(FindingEdit, row.Seq)
+		case row.MACVersion < 19 && row.v19Only():
 			add(FindingEdit, row.Seq)
 		case prev != nil && row.MACVersion < prev.MACVersion:
 			// A chain never steps down to a weaker MAC.

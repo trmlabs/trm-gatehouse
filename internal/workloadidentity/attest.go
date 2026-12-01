@@ -41,7 +41,7 @@ type signingKeys struct {
 	flight    chan struct{} // closed when the running fetch ends
 }
 
-// signingKey returns the key for kid, or nil. The live set decides while fetched within jwksMaxStale, else a remote domain's fallback set; a known key serves at once and a stale set refreshes behind it.
+// signingKey returns the key for kid, or nil. The live set decides while fetched within jwksMaxStale, else a remote fallback; a stale set refreshes behind it.
 // An unknown kid waits for the running fetch or starts one (at most one per 30 s), so rotations need no configuration change.
 func (r *Resolver) signingKey(ctx context.Context, d *domain, kid string) crypto.PublicKey {
 	j := d.keys
@@ -86,7 +86,8 @@ func (r *Resolver) signingKey(ctx context.Context, d *domain, kid string) crypto
 	}
 }
 
-// fetchSigningKeys replaces the key set on success, keeps it on failure, then releases waiters; failures and changed sets are logged by kid, never any part of a key.
+// fetchSigningKeys replaces the key set on success, keeps it on failure, then releases waiters;
+// failures and changed sets are logged by kid, never any part of a key.
 func (r *Resolver) fetchSigningKeys(ctx context.Context, d *domain, flight chan struct{}) {
 	ctx, cancel := context.WithTimeout(ctx, jwksFetchTimeout)
 	defer cancel()
@@ -255,11 +256,13 @@ type containerStatus struct {
 	ImageID      string `json:"imageID"`
 	RestartCount int    `json:"restartCount"`
 	State        struct {
-		Running *struct{} `json:"running"`
+		Running    *struct{} `json:"running"`
+		Terminated *struct{} `json:"terminated"`
 	} `json:"state"`
 }
 
-// refusedImage names the container keeping the Pod out, or "" when every container and init container runs a listed digest and no ephemeral container was added; an unstarted container has no imageID and is refused.
+// refusedImage names the container keeping the Pod out, or "" when every container and init container
+// runs a listed digest; an unstarted container has no imageID and is refused.
 func (p *livePod) refusedImage(digests []string) string {
 	if len(p.Spec.EphemeralContainers) != 0 {
 		return "ephemeral:" + p.Spec.EphemeralContainers[0].Name
@@ -298,7 +301,7 @@ func (p *livePod) images() []string {
 // deadline returns when the Pod's admission ends, or zero if it is not admissible now; refusedContainer names an unlisted image's container for the log.
 // A remote Pod's address is not compared with the peer, which across clusters is a load balancer (see RemotePods).
 func (p *livePod) deadline(b *Binding, c claims, peer netip.Addr, remote bool, now time.Time) (end time.Time, refusedContainer string) {
-	if ok, refused := p.admits(b, c, peer, remote); !ok {
+	if ok, refused := p.admits(b, c, peer, remote, false); !ok {
 		return time.Time{}, refused
 	}
 	end = p.Status.StartTime.Add(time.Duration(b.MaxPodSeconds) * time.Second)
@@ -314,11 +317,13 @@ func (p *livePod) deadline(b *Binding, c claims, peer netip.Addr, remote bool, n
 }
 
 // admits runs every Pod check except the lifetime: identity, address, controller (pool bindings only), images and container.
-func (p *livePod) admits(b *Binding, c claims, peer netip.Addr, remote bool) (ok bool, refusedContainer string) {
+// finished instead needs the binding's container exited and admits a deleting Pod; a completed one may have lost its address.
+func (p *livePod) admits(b *Binding, c claims, peer netip.Addr, remote, finished bool) (ok bool, refusedContainer string) {
 	k := c.Kubernetes
 	m := p.Metadata
-	if m.UID != k.Pod.UID || m.Name != k.Pod.Name || m.Namespace != k.Namespace || m.DeletionTimestamp != nil ||
-		p.Spec.ServiceAccountName != k.ServiceAccount.Name || p.Status.Phase != "Running" || p.Status.StartTime == nil {
+	phase := p.Status.Phase == "Running"
+	if m.UID != k.Pod.UID || m.Name != k.Pod.Name || m.Namespace != k.Namespace || (m.DeletionTimestamp != nil && !finished) ||
+		p.Spec.ServiceAccountName != k.ServiceAccount.Name || !phase || p.Status.StartTime == nil {
 		return false, ""
 	}
 	// Second check: the connection came from this Pod's own address.
@@ -335,7 +340,7 @@ func (p *livePod) admits(b *Binding, c claims, peer netip.Addr, remote bool) (ok
 	if !matched {
 		return false, ""
 	}
-	// ownerReferences are not proof the controller made the Pod: whoever may create Pods under this account can name an approved controller, so deployments must restrict Pod creation and owner references with admission policy (not shipped here).
+	// ownerReferences are not proof the controller made the Pod: anyone who may create Pods here can name one, so restrict that by admission policy.
 	// blockOwnerDeletion is required, but the boundary does not depend on the plugin that enforces it.
 	owned := b.Service
 	for _, owner := range m.OwnerReferences {
@@ -356,35 +361,48 @@ func (p *livePod) admits(b *Binding, c claims, peer netip.Addr, remote bool) (ok
 	} else if container := p.refusedImage(b.ImageDigests); container != "" {
 		return false, container
 	}
+	if finished && b.ContainerName == "" {
+		return false, ""
+	}
 	if b.ContainerName != "" {
-		running := 0
+		found := 0
 		for _, s := range p.Status.ContainerStatuses {
 			if s.Name == b.ContainerName {
-				if s.State.Running == nil || s.RestartCount != 0 {
+				if finished && (s.State.Terminated == nil || s.State.Running != nil) {
 					return false, ""
 				}
-				running++
+				if !finished && (s.State.Running == nil || s.RestartCount != 0) {
+					return false, ""
+				}
+				found++
 			}
 		}
-		if running != 1 {
+		if found != 1 {
 			return false, ""
 		}
 	}
 	return true, ""
 }
 
-// Attest admits a pool or service Pod: local token verification, then the live Pod must be the peer and Running; a pool Pod also needs an approved controller and its deadline, a service Pod ends with its token or the service session limit.
+// Attest admits a pool or service Pod: local token verification, then the live Pod must be the peer and Running; a pool Pod also needs an approved controller.
 // Bindings with neither approved owners nor Service keep the online TokenReview path of ResolveForProxy.
 func (r *Resolver) Attest(ctx context.Context, token string, peer netip.Addr) (*brokercore.ProxyScope, error) {
-	return r.attest(ctx, token, peer, false)
+	return r.attest(ctx, token, peer, false, false)
 }
 
 // Reattest rechecks an open session: the same checks, but the original token may have expired.
 func (r *Resolver) Reattest(ctx context.Context, token string, peer netip.Addr) (*brokercore.ProxyScope, error) {
-	return r.attest(ctx, token, peer, true)
+	return r.attest(ctx, token, peer, true, false)
 }
 
-func (r *Resolver) attest(ctx context.Context, token string, peer netip.Addr, renewal bool) (*brokercore.ProxyScope, error) {
+var _ brokercore.FinishedAttestor = (*Resolver)(nil)
+
+// AttestFinished admits a pool Pod whose worker container has exited: the same token, address, owner and image checks, without the lifetime.
+func (r *Resolver) AttestFinished(ctx context.Context, token string, peer netip.Addr) (*brokercore.ProxyScope, error) {
+	return r.attest(ctx, token, peer, false, true)
+}
+
+func (r *Resolver) attest(ctx context.Context, token string, peer netip.Addr, renewal, finished bool) (*brokercore.ProxyScope, error) {
 	if !peer.IsValid() || peer.IsLoopback() || peer.IsUnspecified() {
 		return nil, brokercore.Denied("peer")
 	}
@@ -400,14 +418,15 @@ func (r *Resolver) attest(ctx context.Context, token string, peer netip.Addr, re
 	if peer.IsValid() {
 		known.Peer = peer.Unmap().String()
 	}
-	scope, err := r.attestVerified(ctx, c, d, token, peer, renewal, &known)
+	scope, err := r.attestVerified(ctx, c, d, token, peer, renewal, finished, &known)
 	if err != nil {
 		return nil, brokercore.WithDenialContext(err, known)
 	}
 	return scope, nil
 }
 
-// checkArgoAccount admits a token only for the live account of that UID that Argo CD tracks under the binding's Application, so a deleted account's token fails at once.
+// checkArgoAccount admits a token only for the live account of that UID that Argo CD tracks under
+// the binding's Application, so a deleted account's token fails at once.
 func (r *Resolver) checkArgoAccount(ctx context.Context, b *Binding, uid string) error {
 	var account struct {
 		Metadata struct {
@@ -432,7 +451,7 @@ func (r *Resolver) checkArgoAccount(ctx context.Context, b *Binding, uid string)
 }
 
 // attestVerified is attest after the token verifies; it fills known as the binding and the live Pod are read.
-func (r *Resolver) attestVerified(ctx context.Context, c claims, d *domain, token string, peer netip.Addr, renewal bool, known *brokercore.DenialContext) (*brokercore.ProxyScope, error) {
+func (r *Resolver) attestVerified(ctx context.Context, c claims, d *domain, token string, peer netip.Addr, renewal, finished bool, known *brokercore.DenialContext) (*brokercore.ProxyScope, error) {
 	k := c.Kubernetes
 	var binding *Binding
 	for i := range r.config.Bindings {
@@ -452,6 +471,9 @@ func (r *Resolver) attestVerified(ctx context.Context, c claims, d *domain, toke
 		}
 	}
 	attestation := brokercore.AttestationFrom(ctx)
+	if finished && (binding.Proxy != nil || binding.Service || len(binding.OwnerUIDs) == 0 || binding.ContainerName == "") {
+		return nil, brokercore.Denied("not_finishable")
+	}
 	if binding.Proxy != nil {
 		// The token is the proxy's own, so its Pod is not the caller's.
 		known.Namespace, known.PodName, known.PodUID = "", "", ""
@@ -482,14 +504,19 @@ func (r *Resolver) attestVerified(ctx context.Context, c claims, d *domain, toke
 	var notAfter time.Time
 	var refusedContainer string
 	admitted := false
-	if binding.Service {
+	switch {
+	case finished:
+		// One hand-off: no session follows, so the token's own expiry is the only bound.
+		admitted, refusedContainer = pod.admits(binding, c, peer, d.remote, true)
+		notAfter = time.Unix(c.Expires, 0)
+	case binding.Service:
 		// A service session ends with its token or the service session limit, whichever is first; the Pod re-attests with a fresh projected token.
-		admitted, refusedContainer = pod.admits(binding, c, peer, d.remote)
+		admitted, refusedContainer = pod.admits(binding, c, peer, d.remote, false)
 		notAfter = time.Unix(c.Expires, 0)
 		if limit := time.Unix(c.Issued, 0).Add(time.Duration(r.config.serviceSessionLimit()) * time.Second); limit.Before(notAfter) {
 			notAfter = limit
 		}
-	} else {
+	default:
 		notAfter, refusedContainer = pod.deadline(binding, c, peer, d.remote, r.now())
 		admitted = !notAfter.IsZero()
 	}

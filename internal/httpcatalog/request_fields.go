@@ -13,7 +13,7 @@ import (
 	"unicode"
 )
 
-// RequestField limits one request parameter of a header entry to listed values; it must appear exactly once, in the query or a JSON or form body. A Slack entry must limit "channel", so a worker reaches only the listed channels, never a person or group conversation.
+// RequestField limits one request parameter of a header entry to listed values, exactly once. A Slack entry must limit "channel".
 type RequestField struct {
 	Name   string   `json:"name"`
 	Values []string `json:"values"`
@@ -22,11 +22,11 @@ type RequestField struct {
 var (
 	requestFieldName  = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 	requestFieldValue = regexp.MustCompile(`^[A-Za-z0-9_.:@/+-]{1,200}$`)
-	// slackChannel admits only IDs starting with C, keeping out D (direct message), G (group) and U or W (a person); the prefix is Slack's convention, not a guarantee.
+	// slackChannel admits only IDs starting with C, keeping out D (direct message), G (group) and U or W (a person); Slack's convention, not a guarantee.
 	slackChannel = regexp.MustCompile(`^C[A-Z0-9]{8,20}$`)
 )
 
-// slackMethods are the only Slack Web API paths an entry may list, each checked to name its one conversation in channel, except auth.test; any other method is refused until checked. Some name a person or second conversation in another parameter (files.completeUploadExternal channel_id, conversations.invite users, chat.postEphemeral user), which the channel rule would not see.
+// slackMethods are the only Slack Web API paths an entry may list, each checked to name its one conversation in channel, except auth.test.
 var slackMethods = map[string][]string{
 	"/api/auth.test": {},
 	"/api/chat.postMessage": {"channel", "as_user", "attachments", "blocks", "current_draft_last_updated_ts", "icon_emoji", "icon_url",
@@ -39,7 +39,7 @@ var slackMethods = map[string][]string{
 	"/api/conversations.replies": {"channel", "ts", "cursor", "include_all_metadata", "inclusive", "latest", "limit", "oldest"},
 }
 
-// Operation names a request for the audit row from a fixed vocabulary: the Slack Web API method a listed path names (such as "slack.conversations_history"), else "". Never the path itself.
+// Operation names a request for the audit row: the Slack Web API method a listed path names (such as "slack.conversations_history"), else "".
 func (e *Entry) Operation(path string) string {
 	if e == nil || !slackHost(e.Host) {
 		return ""
@@ -135,7 +135,7 @@ func (e *Entry) CheckRequestFields(path, rawQuery string, contentTypes []string,
 			return ErrRequestField
 		}
 	}
-	// A vendor's parser may read a key as another name (PHP drops leading spaces, cuts at NUL, folds channel[] into channel), so a Slack request may use only its method's parameters and any request only plain keys.
+	// A vendor's parser may read a key as another name (PHP drops leading spaces, cuts at NUL), so Slack requests may use only their method's parameters.
 	slack := slackHost(e.Host)
 	allowed := slackMethods[path] // none for a path that is not exactly a listed method
 	refused := func(key string) bool {

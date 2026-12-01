@@ -28,11 +28,13 @@ import (
 	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
-// HeaderAdapter replaces the strict profile's per-vault services with an operator catalog: bindings, a Vault key injected into one header, and signed audit rows. Workers send at most a placeholder.
+// HeaderAdapter replaces the strict profile's per-vault services with an operator catalog:
+// bindings, a Vault key injected into one header, and signed audit rows.
 type HeaderAdapter struct {
 	// Catalog is read per request, so a reloaded catalog applies to the next request.
 	Catalog interface{ Current() httpcatalog.Catalog }
-	// Runner verifies Claude runner and Cursor run tokens (a runnerid.Verifiers); Entitlements answers live group membership. Without them, entries above T0 are refused on those pools, and every entry on a cursor-automation pool.
+	// Runner verifies Claude runner and Cursor run tokens; Entitlements answers live group
+	// membership. Without them, entries above T0 are refused on those pools.
 	Runner interface {
 		Verify(context.Context, string) (runnerid.Session, error)
 	}
@@ -84,6 +86,10 @@ type HeaderAdapter struct {
 		Token(context.Context, *httpcatalog.Entry) (httpcatalog.Secret, error)
 		Invalidate(*httpcatalog.Entry)
 	}
+	// Transcripts keeps finished Cursor runs' transcripts; without it, the transcript route is not served.
+	Transcripts TranscriptStore
+	// MaxTranscriptBytes bounds one transcript upload; 0 is transcripts.DefaultMaxBytes.
+	MaxTranscriptBytes int64
 }
 
 func (a *HeaderAdapter) valid() bool {
@@ -108,22 +114,24 @@ func (a *HeaderAdapter) decoys() *decoy.Set {
 
 const placeholderMarker = "__vault_"
 
-// adapterDeny records a refusal with the target the caller asked for, then answers with its reason (refusal.go). A passing refusal answers 503 or 429 with Retry-After and the row records the status sent; if the row cannot be written, the caller learns only "audit_unavailable".
+// adapterDeny records a refusal with the target the caller asked for, then answers with its reason
+// (refusal.go); if the row cannot be written, the caller learns only "audit_unavailable".
 func (p *Proxy) adapterDeny(w http.ResponseWriter, event auditchain.Event, target string, status int, outcome string) {
 	p.adapterDenyAs(w, event, target, status, outcome, refusalCode(outcome), 0)
 }
 
 // adapterDenyAs is adapterDeny with the agent-visible code apart from the audit outcome, and a limiter's own wait in place of the fixed Retry-After.
 func (p *Proxy) adapterDenyAs(w http.ResponseWriter, event auditchain.Event, target string, status int, outcome, code string, wait time.Duration) {
-	p.adapterDenyFull(w, event, target, status, outcome, code, wait, "")
+	p.adapterDenyFull(w, event, target, status, outcome, code, wait, "", event.Path)
 }
 
 // adapterDenyFor is adapterDeny for a requester's authorization refusal, with its platform's own next step when it has one.
 func (p *Proxy) adapterDenyFor(w http.ResponseWriter, event auditchain.Event, target string, status int, outcome string, who authorize.Requester) {
-	p.adapterDenyFull(w, event, target, status, outcome, refusalCode(outcome), 0, who.Remedy(outcome))
+	p.adapterDenyFull(w, event, target, status, outcome, refusalCode(outcome), 0, who.Remedy(outcome), event.Path)
 }
 
-func (p *Proxy) adapterDenyFull(w http.ResponseWriter, event auditchain.Event, target string, status int, outcome, code string, wait time.Duration, remedy string) {
+// adapterDenyFull records the refusal; the body names shownPath, shaped, which a decoy row leaves out of the row alone.
+func (p *Proxy) adapterDenyFull(w http.ResponseWriter, event auditchain.Event, target string, status int, outcome, code string, wait time.Duration, remedy, shownPath string) {
 	code, status, kind := refusalFor(code, status)
 	kind = kind.after(wait).remedied(remedy)
 	event.Event, event.Outcome, event.Status = auditchain.EventDenied, outcome, status
@@ -131,10 +139,32 @@ func (p *Proxy) adapterDenyFull(w http.ResponseWriter, event auditchain.Event, t
 	if _, ok := w.(*grpcWriter); ok {
 		event.GRPCStatus = strconv.Itoa(grpcStatusFor(status, kind.retryAfter > 0))
 	}
-	if p.adapter.Audit.Record(event) != nil {
-		code, status, kind = refusalFor("audit_unavailable", status)
+	if event.Session == "" {
+		event.Session = newRequestID()
 	}
-	writeRefusal(w, status, code, kind)
+	// A folded repeat writes no row now, so it still needs a trail that is recording.
+	ref, due, admitErr := p.folds.fold(event, p.adapter.Audit.Admit)
+	p.recordRepeats(due)
+	switch {
+	case admitErr != nil:
+		code, status, kind = refusalFor("audit_unavailable", status)
+	case ref != "":
+	case p.adapter.Audit.Record(event) != nil:
+		code, status, kind = refusalFor("audit_unavailable", status)
+	default:
+		ref = event.Session
+		p.folds.opened(event)
+	}
+	writeRefusal(w, status, code, kind, p.refusedRequest(event, shownPath), ref)
+}
+
+// recordRepeats writes denied_repeats rows; a failed append fails the chain, which refuses what follows, and any failure is logged.
+func (p *Proxy) recordRepeats(due []auditchain.Event) {
+	for _, e := range due {
+		if err := p.adapter.Audit.Record(e); err != nil && p.logger != nil {
+			p.logger.Warn("denied_repeats not recorded", "session", e.Session, "repeats", e.Repeats, "error", err.Error())
+		}
+	}
 }
 
 func (p *Proxy) adapterRateDeny(w http.ResponseWriter, event auditchain.Event, target string, d ratelimit.Decision) {
@@ -145,9 +175,11 @@ func (p *Proxy) adapterRateDeny(w http.ResponseWriter, event auditchain.Event, t
 const outcomeDecoy = "decoy_credential"
 
 // refuseDecoy records which decoy and where (binding "decoy/<owner pool>/<name>", the surface as the decision), never the value, and never forwards; the caller sees the same 403 as any refusal.
+// The row holds no path, but the body names the path shape as any refusal's does, so it does not say which request tripped a decoy.
 func (p *Proxy) refuseDecoy(w http.ResponseWriter, event auditchain.Event, target string, m decoy.Match) {
+	shown := event.Path
 	event.Binding, event.Decision, event.Path = "decoy/"+m.Label, m.Surface, ""
-	p.adapterDeny(w, event, target, http.StatusForbidden, outcomeDecoy)
+	p.adapterDenyFull(w, event, target, http.StatusForbidden, outcomeDecoy, refusalCode(outcomeDecoy), 0, "", shown)
 }
 
 func (p *Proxy) refuseDecoyBody(w http.ResponseWriter, event auditchain.Event, target string, body []byte) bool {
@@ -158,7 +190,7 @@ func (p *Proxy) refuseDecoyBody(w http.ResponseWriter, event auditchain.Event, t
 	return ok
 }
 
-// refuseDecoyAtProxy refuses a CONNECT or absolute-form request whose URL or headers carry a decoy; scope is nil before identity, and the row then names no pool.
+// refuseDecoyAtProxy refuses a CONNECT or absolute-form request whose URL or headers carry a decoy; scope is nil before identity, so the row names no pool.
 func (p *Proxy) refuseDecoyAtProxy(w http.ResponseWriter, r *http.Request, target string, scope *brokercore.ProxyScope) bool {
 	if !p.strictCredentialProxy || !p.adapter.valid() {
 		return false
@@ -180,7 +212,8 @@ func (p *Proxy) adapterUnauthenticatedDeny(w http.ResponseWriter, r *http.Reques
 	p.adapterIdentityDeny(w, r, a, status, "refused", "", nil, nil, wait)
 }
 
-// adapterIdentityDeny records the refusing identity check as a fixed code in decision, a signing-key refusal's kid and peer, and what the broker knew of the caller.
+// adapterIdentityDeny records the refusing identity check as a fixed code in decision, a
+// signing-key refusal's kid and peer, and what the broker knew of the caller.
 func (p *Proxy) adapterIdentityDeny(w http.ResponseWriter, r *http.Request, a requestlog.Attempt, status int, outcome, reason string, key *brokercore.KeyDenial, known *brokercore.DenialContext, wait time.Duration) {
 	event := auditchain.Event{Agent: a.ActorID, PodUID: a.WorkloadID, Method: auditMethod(r.Method), Path: p.unauthenticatedPath(r), Decision: reason}
 	known.Fill(&event)
@@ -202,6 +235,11 @@ func requestedTarget(r *http.Request) string {
 		return target
 	}
 	return r.Host
+}
+
+// authenticatedScope reports a caller the catalog path serves: an agent identity, not a user session.
+func authenticatedScope(scope *brokercore.ProxyScope) bool {
+	return scope != nil && scope.AgentID != "" && scope.UserID == ""
 }
 
 func gitOperation(git httpcatalog.GitRequest) string {
@@ -236,7 +274,7 @@ func auditPath(r *http.Request) string {
 	return auditchain.PathField(r.URL.EscapedPath())
 }
 
-// unauthenticatedPrefix is all a refusal before identity records of the path: the catalog path prefix it falls within, or "unmatched", never the raw path, which could carry a vendor secret.
+// unauthenticatedPrefix is all a refusal before identity records of the path: the catalog prefix it falls within, or "unmatched", never the raw path.
 func unauthenticatedPrefix(catalog httpcatalog.Catalog, host string, port int, r *http.Request) string {
 	if prefix := catalog.PathPrefix(host, port, r.URL.Path); prefix != "" {
 		return auditchain.PathField(prefix)
@@ -248,7 +286,8 @@ func unauthenticatedPrefix(catalog httpcatalog.Catalog, host string, port int, r
 	return auditchain.PathUnmatched
 }
 
-// unauthenticatedPath is the path a refusal before identity records: none for a CONNECT, a browser-session host or a host that cannot be read, else the matched catalog prefix or "unmatched"; the broker has not yet tied the caller to a pool.
+// unauthenticatedPath is the path a refusal before identity records: none for a CONNECT,
+// browser-session or unreadable host, else the matched prefix or "unmatched".
 func (p *Proxy) unauthenticatedPath(r *http.Request) string {
 	if r.Method == http.MethodConnect || r.URL == nil || !p.adapter.valid() {
 		return ""
@@ -304,6 +343,10 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 	if !catalog.BrowserHost(host, port) {
 		if rawPath = auditPath(r); rawPath != "" {
 			event.Path = unauthenticatedPrefix(catalog, host, port, r)
+			// Once the caller is identified, a refusal names the path's shape (refusal_shape.go); an artifactory host keeps its repository-only rule.
+			if authenticatedScope(scope) && !catalog.ArtifactoryHost(host, port) {
+				event.Path = shapePath(rawPath, catalog.PathSegments(host, port))
+			}
 			// A gRPC path of the strict /pkg.Service/Method shape holds no secret, so an unlisted call still names its RPC.
 			if isGRPC(r) && grpcMethodPath.MatchString(rawPath) {
 				event.Path = rawPath
@@ -315,7 +358,7 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 			event.Path = rawPath
 		}
 	}
-	if scope == nil || scope.AgentID == "" || scope.UserID != "" {
+	if !authenticatedScope(scope) {
 		deny(http.StatusForbidden, "authentication")
 		return
 	}
@@ -363,7 +406,7 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 			attribute()
 		}
 		if !refused(git.Entry, err) {
-			p.forwardGit(w, r, target, scope, event, git.ForRequester(who.BranchSegment()), withWriteGrant(who, git, err))
+			p.forwardGit(w, r, target, scope, event, git.ForRequester(who.BranchSegment()), withWriteGrant(catalog, who, git, err))
 		}
 		return
 	}
@@ -392,7 +435,7 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 		// A code-returning route also needs its git entry to authorize the requester, so it never reaches past a clone.
 		// That second check runs last and overwrites the event's tier, decision and groups, so the row shows the git entry's.
 		if !refused(api.Entry, err) && (api.CloneEntry == nil || !refused(api.CloneEntry, nil)) {
-			p.forwardGitHubAPI(w, r, target, scope, event, api.ForRequester(who.BranchSegment()), withWriteGrant(who, api, err))
+			p.forwardGitHubAPI(w, r, target, scope, event, api.ForRequester(who.BranchSegment()), withWriteGrant(catalog, who, api, err))
 		}
 		return
 	}
@@ -499,7 +542,8 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 		deny(http.StatusForbidden, "request_header")
 		return
 	}
-	// groundcover's MCP server takes every tool on one path, so the broker reads the message and forwards only allowed methods, tools and arguments (httpcatalog.CheckMCP); the row names the tool.
+	// groundcover's MCP server takes every tool on one path, so the broker forwards only allowed
+	// methods, tools and arguments (httpcatalog.CheckMCP); the row names the tool.
 	if operation, mcpErr := entry.CheckMCP(r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Values("Content-Type"), body); mcpErr != nil {
 		status := http.StatusForbidden
 		if errors.Is(mcpErr, httpcatalog.ErrMCPShape) {
@@ -864,7 +908,7 @@ func headersContain(h http.Header, needles [][]byte) bool {
 	return false
 }
 
-// screenedCopy streams the body, flushing each chunk and holding back only a tail that could be the start of the key, so a split key is seen before any part reaches the worker.
+// screenedCopy streams the body, holding back only a tail that could start the key, so a split key is seen before any part reaches the worker.
 // With frames (a gRPC body) it releases the tail whenever the bytes end a message (framesSafe); a compressed message ends the copy.
 func screenedCopy(w http.ResponseWriter, body io.Reader, needles [][]byte, limit int64, frames *grpcFrames) string {
 	flusher, _ := w.(http.Flusher)

@@ -69,6 +69,14 @@ func RunWithListen(parent context.Context, c FixedConfig, listen func(network, a
 	if e := c.Validate(time.Now()); e != nil {
 		return e
 	}
+	if c.Transcripts != nil {
+		// Deferred first so it runs last; only a stop signal (after the worker exits) hands over, never an early exit.
+		defer func() {
+			if parent.Err() != nil {
+				handOverTranscripts(parent, c, newRelayLog())
+			}
+		}()
+	}
 	if c.Self {
 		listen = loopbackOnly(listen)
 	}

@@ -15,10 +15,10 @@ import (
 	"github.com/vektah/gqlparser/v2/parser"
 )
 
-// GitHub's GraphQL API (POST /graphql) is served like its REST routes, for repositories listing the graphql operation: each request is parsed, every top-level field or mutation must map to a repository operation, and GitHub receives the parsed document reprinted.
+// GitHub's GraphQL API (POST /graphql) is served like its REST routes: every top-level field must map to a repository operation.
 // Every query also needs pr.read; nested repositories are checked as the root one is, and node IDs are resolved by the broker before sending (GraphQLTarget).
 
-// Limits on one GraphQL request: gh's largest document is about 3 KiB and 13 levels deep. The request limit bounds the cost to the App installation's shared hourly budget.
+// Limits on one GraphQL request: gh's largest document is about 3 KiB and 13 levels deep; the request limit bounds the App installation's shared hourly budget.
 const (
 	maxGraphQLDocument = 64 << 10
 	maxGraphQLTokens   = 10000
@@ -55,13 +55,13 @@ type GitHubGraphQL struct {
 	Answer []byte
 	// Write is the mutation's operation (pr.comment and so on); empty for a query.
 	Write string
-	// Mutation marks a document that parsed as a mutation; on a refusal it is also set for anything not proven to be a query, such as an unknown key, padding or a parse failure.
+	// Mutation marks a document that parsed as a mutation; on a refusal it also covers anything not proven to be a query.
 	Mutation bool
 	// Checks marks a request that reads check status; its token also carries checks and statuses read where the repository grants actions.read.
 	Checks bool
 	// Actions marks a request that reads workflow runs; its token also carries actions read where the repository grants it.
 	Actions bool
-	// Contents is the contents permission the token needs for the two mutations GitHub refuses without it: "write" for markPullRequestReadyForReview, "read" for createPullRequest. Their payload may read back only fixedPayload fields.
+	// Contents is the contents permission the token needs for the two mutations GitHub refuses without it; their payload may read back only fixedPayload fields.
 	Contents string
 	// Head and Base are createPullRequest's branch names; the caller holds the head to the pool's push prefixes.
 	Head, Base string
@@ -75,7 +75,7 @@ const AuditOperationMutation = "graphql.mutation"
 // AuditOperationUnparsed names a GraphQL request refused before its body was read: neither a proven read nor a write attempt.
 const AuditOperationUnparsed = "graphql.unparsed"
 
-// AuditOperation is the write a mutation makes, "graphql.mutation" for a mutation or anything unproven no operation maps, or "graphql" for a read, so write alerts match GraphQL and REST alike.
+// AuditOperation is "graphql.mutation" for a mutation or anything unproven, else "graphql", so write alerts match GraphQL and REST alike.
 func (g GitHubGraphQL) AuditOperation() string {
 	switch {
 	case g.Write != "":
@@ -164,7 +164,7 @@ var graphqlMutations = map[string]graphqlMutation{
 		contents: "read", flags: map[string]bool{"draft": true, "maintainerCanModify": true}},
 }
 
-// ParseGitHubGraphQL maps a request to the operations it needs; a refusal returns Mutation unless the document parsed and every operation in it is a query, so the caller audits anything unproven as a write.
+// ParseGitHubGraphQL maps a request to the operations it needs; a refusal returns Mutation unless every operation parsed as a query.
 func ParseGitHubGraphQL(body []byte) (GitHubGraphQL, error) {
 	var query bool
 	out, err := parseGitHubGraphQL(body, &query)
@@ -403,7 +403,7 @@ func value(v *ast.Value, vars map[string]any, defaults func(string) *ast.Value) 
 	return nil, ErrGraphQLShape // floats: no allowed argument takes one
 }
 
-// graphqlContentFields and graphqlContentTypes are the ways to a repository's files and history, which only a git entry grants; refused at any depth whatever the token.
+// graphqlContentFields and graphqlContentTypes reach a repository's files and history, which only a git entry grants; refused at any depth.
 var (
 	graphqlContentFields = map[string]bool{"object": true, "file": true, "entries": true, "tree": true, "readme": true,
 		"contributingGuidelines": true, "codeOfConduct": true, "pullRequestTemplates": true, "issueTemplates": true,
@@ -420,7 +420,7 @@ var graphqlCheckFields = map[string]bool{"statusCheckRollup": true, "checkSuites
 
 var graphqlActionsFields = map[string]bool{"workflowRun": true}
 
-// graphqlCheck walks every selection as written: no directives, no introspection beyond __typename, no repeated argument, first and last at most maxGraphQLPage.
+// graphqlCheck walks every selection: no directives, no introspection beyond __typename, no repeated argument, first and last at most maxGraphQLPage.
 type graphqlCheck struct {
 	vars     map[string]any
 	defaults func(string) *ast.Value
@@ -510,7 +510,7 @@ func (c *graphqlCheck) selections(set ast.SelectionSet) {
 	}
 }
 
-// repository checks a selection on any reached repository: graphqlRepositoryFields need their operation; plain values, the owner's plain values and a nested repository are allowed; anything else is refused so nothing below a repository goes unmapped.
+// repository checks a selection on any reached repository: graphqlRepositoryFields need their operation, anything else unmapped is refused.
 func (c *graphqlCheck) repository(set ast.SelectionSet) {
 	for _, s := range set {
 		switch s := s.(type) {
@@ -555,7 +555,7 @@ func pageSize(v any) bool {
 	return err == nil && i >= 0 && i <= maxGraphQLPage
 }
 
-// graphqlShape is a selection's depth, field count and GitHub's rate limit estimate: a connection costs one request per parent and a page of n multiplies everything below it.
+// graphqlShape is a selection's depth, field count and GitHub rate limit estimate: a connection costs one request per parent and a page of n multiplies below it.
 type graphqlShape struct{ depth, fields, requests int }
 
 type graphqlMeasure struct {
@@ -733,7 +733,7 @@ func repositoryArgs(args map[string]any) (string, bool) {
 	return repo, repoPattern.MatchString(repo) && !strings.Contains(repo, "..")
 }
 
-// searchArgs reads a pull request search of type ISSUE or ISSUE_ADVANCED whose query names exactly one repo: and no AND, OR or NOT, and parentheses only as gh writes them; printable ASCII only, so GitHub splits terms as this reading does.
+// searchArgs reads a pull request search whose query names exactly one repo: and no AND, OR or NOT, in printable ASCII so GitHub splits terms as this does.
 func searchArgs(args map[string]any) (string, bool) {
 	query, ok := args["query"].(string)
 	if !ok || args["type"] != "ISSUE" && args["type"] != "ISSUE_ADVANCED" {
@@ -864,7 +864,7 @@ func mutationRoot(set ast.SelectionSet, vars map[string]any, ops map[string]bool
 	return nil
 }
 
-// fixedPayload reports whether a contents-token mutation reads back only __typename, clientMutationId and the pull request's __typename, id, url, number and isDraft.
+// fixedPayload reports whether a contents-token mutation reads back only the fixed fields.
 func fixedPayload(set ast.SelectionSet) bool {
 	plain := func(sel ast.Selection, names ...string) (*ast.Field, bool) {
 		f, ok := sel.(*ast.Field)

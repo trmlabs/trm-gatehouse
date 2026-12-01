@@ -14,13 +14,14 @@ import (
 // CI restarts let an agent update its own pull request's branch or rerun a workflow run on a branch the pool could push to.
 // A rerun keeps the original run's actor, and that actor is not checked here.
 
-// restartEvents are the run events a rerun may repeat (a push, or a pull request from the branch); other events carry other trust and are never rerun by an agent.
+// restartEvents are the run events a rerun may repeat (a push, or a pull request from the
+// branch); other events carry other trust and are never rerun by an agent.
 var restartEvents = map[string]bool{"push": true, "pull_request": true}
 
 var headSHA = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
 // restartInScope reads what a CI restart acts on with the request's token and returns its head branch for the audit row.
-// ok is true only when the branch is in this repository (not a fork) under api.HeadPrefixes and, for a run, a push or pull request from it started the run; any failed read refuses.
+// ok is true only when the branch is in this repository (not a fork) under api.HeadPrefixes and started the run by push or pull request; a failed read refuses.
 func (p *Proxy) restartInScope(r *http.Request, target, host string, api httpcatalog.GitRequest, token string) (branch string, ok bool) {
 	type repository struct {
 		FullName string `json:"full_name"`

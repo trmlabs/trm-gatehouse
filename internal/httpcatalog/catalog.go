@@ -50,7 +50,7 @@ type Entry struct {
 	ClientCertificate *ClientCertificateRef `json:"clientCertificate,omitempty"`
 	// ClientCredentials, header entries only, makes the key an access token minted from an OAuth client in Vault.
 	ClientCredentials *ClientCredentialsBinding `json:"clientCredentials,omitempty"`
-	// CursorKeyExchange, header entries only, makes the broker trade the key for Cursor's short-lived access token and answer the worker's own exchange with the placeholder.
+	// CursorKeyExchange, header entries only, makes the broker trade the key for Cursor's short-lived token and answer the worker's own exchange with the placeholder.
 	CursorKeyExchange bool     `json:"cursorKeyExchange,omitempty"`
 	Pools             []string `json:"pools"`
 	// ForwardHeaders are extra request headers the vendor needs; every other caller header outside a fixed safe set is dropped.
@@ -61,11 +61,11 @@ type Entry struct {
 	RequestFields []RequestField `json:"requestFields,omitempty"`
 	// RequestHeaders limit request headers to listed values; header entries only, and a groundcover MCP entry should limit X-Backend-Id.
 	RequestHeaders []RequestHeader `json:"requestHeaders,omitempty"`
-	// Transcript marks a model API: its bodies quote whatever the agent read, so a decoy credential found only in one is not treated as presented. Header entries only.
+	// Transcript marks a model API whose bodies quote what the agent read, so a decoy found only there is not treated as presented. Header entries only.
 	Transcript bool `json:"transcript,omitempty"`
 	// ScreenResponses opts a header entry's 200 responses in to the injection screen when the broker's screen is on; Slack reads need no opt-in.
 	ScreenResponses bool `json:"screenResponses,omitempty"`
-	// Kind selects a derived binding: "git" (smart-HTTP), "github-api" (pull request work and the reads and writes the repositories grant, via an installation token minted per repository), "browser-session" (see BrowserSessionBinding).
+	// Kind selects a derived binding: "git" (smart-HTTP), "github-api" (pull request work and repository reads and writes) or "browser-session".
 	Kind           string                 `json:"kind,omitempty"`
 	Git            *GitBinding            `json:"git,omitempty"`
 	Postgres       *PostgresBinding       `json:"postgres,omitempty"`
@@ -75,7 +75,7 @@ type Entry struct {
 	Artifactory    *ArtifactoryBinding    `json:"artifactory,omitempty"`
 	// HTTP2 lets workers speak HTTP/2 to the host, which gRPC needs; header and gcp entries only, and every entry on one host and port must agree.
 	HTTP2 bool `json:"http2,omitempty"`
-	// Tier is T0 (default; any worker on the pool), T1 (a verified person in every Requires group) or T2 (T1 with time-boxed groups). Requires lists Entra group object IDs, mandatory for T1 and T2.
+	// Tier is T0 (default; any worker on the pool), T1 (a verified person in every Requires group) or T2 (T1 with time-boxed groups). Requires lists Entra group IDs, mandatory for T1 and T2.
 	Tier     string   `json:"tier,omitempty"`
 	Requires []string `json:"requires,omitempty"`
 	// Expires, an RFC 3339 time on header entries only, is when the entry stops being served; unset means never.
@@ -105,14 +105,14 @@ type GitRepo struct {
 	PoolRefPrefixes PoolPrefixes `json:"poolRefPrefixes,omitempty"`
 	// Operations (github-api entries only) are what the pool may do here, from githubOperations; unset means DefaultGitHubOperations.
 	Operations []string `json:"operations,omitempty"`
-	// PullRequestPrefixes are head branch names (refs/heads/ removed) of pull requests the pool may also comment on, label, edit and mark ready, besides its own. It never opens one from them.
+	// PullRequestPrefixes are head branch names (no refs/heads/) of pull requests the pool may also comment on, label, edit and mark ready; it never opens one from them.
 	PullRequestPrefixes []string `json:"pullRequestPrefixes,omitempty"`
 	// PoolPullRequestPrefixes are PullRequestPrefixes for one pool each.
 	PoolPullRequestPrefixes PoolPrefixes `json:"poolPullRequestPrefixes,omitempty"`
 	Labels                  []string     `json:"labels,omitempty"`
-	// DispatchEvents are the only repository_dispatch event types dispatch may send; the run uses the default branch and its client_payload pull request must be in the pool's reach.
+	// DispatchEvents are the only repository_dispatch event types dispatch may send; runs use the default branch, and the client_payload pull request must be in the pool's reach.
 	DispatchEvents []string `json:"dispatchEvents,omitempty"`
-	// PoolOperations narrow Operations per pool; an unlisted pool gets the repository's operations, except a cursor-automation pool, which gets none until listed (see forPool).
+	// PoolOperations narrow Operations per pool; an unlisted pool gets the repository's operations, except a cursor-automation pool, which gets none.
 	PoolOperations PoolOperations `json:"poolOperations,omitempty"`
 }
 
@@ -151,10 +151,11 @@ var DefaultGitHubOperations = []string{"pr.open", "pr.read", "pr.comment"}
 
 // githubOperations is the reviewed vocabulary of github-api operations and the token scope each needs; routes are in githubAPIRoutes.
 var githubOperations = map[string]string{
-	// graphql opts a repository into POST /graphql; each field still needs its own operation. A broker without it drops any entry listing it, so deploy the broker first.
+	"source.read": "contents-read", // source objects and bounded commit discovery; the paired git entry must authorize too
+	// graphql opts a repository into POST /graphql; each field still needs its own operation. A broker without it drops the entry, so deploy the broker first.
 	"graphql":          "pull-requests",
 	"pr.open":          "pull-requests",  // POST /pulls, head under the pool's push prefixes
-	"pr.read":          "pull-requests",  // GET /pulls/{n}, GET /issues/{n}/labels, GET /issues/comments/{id}
+	"pr.read":          "pull-requests",  // GET /pulls/{n}, its comments, reviews and review comments, GET /issues/{n}/labels and /issues/{n}/comments, GET /issues/comments/{id}
 	"pr.list":          "pull-requests",  // GET /pulls, GET /issues/{n}/comments
 	"pr.comment":       "pull-requests",  // POST comments and review replies on a pull request in reach
 	"pr.edit":          "pull-requests",  // PATCH a body, or the App's own comment, in reach
@@ -172,7 +173,8 @@ var githubOperations = map[string]string{
 
 // githubReadOperations change nothing on GitHub; an Automation without a write grant uses these and no other.
 var githubReadOperations = map[string]bool{
-	"pr.read": true, "pr.list": true, "actions.read": true, "deployments.read": true, "graphql": true,
+	"source.read": true,
+	"pr.read":     true, "pr.list": true, "actions.read": true, "deployments.read": true, "graphql": true,
 }
 
 // GitHubOperationWrites is true for every operation outside githubReadOperations, so a new operation is a write until listed as a read.
@@ -183,7 +185,7 @@ var githubRouteScopes = map[string][]string{
 	"actions.read": {"checks", "statuses"},
 }
 
-// PushPrefixes returns the ref prefixes pool may push to: the shared RefPrefixes, then its own. limited is false when none are listed for any pool, so only branch protection holds a push.
+// PushPrefixes returns the ref prefixes pool may push to; limited is false when none are listed for any pool, so only branch protection holds a push.
 func (r GitRepo) PushPrefixes(pool string) (prefixes []string, limited bool) {
 	prefixes = append(append([]string(nil), r.RefPrefixes...), r.PoolRefPrefixes[pool]...)
 	return prefixes, len(r.RefPrefixes) > 0 || len(r.PoolRefPrefixes) > 0
@@ -245,15 +247,15 @@ type Pool struct {
 	Name           string `json:"name"`
 	Namespace      string `json:"namespace"`
 	ServiceAccount string `json:"serviceAccount"`
-	// Identity says who can stand behind a request: "none" (default), "claude-session", "cursor-session", "attested-person" (a shared proxy's attestation naming the Pod's requester), "cursor-automation" (decided per listed Automation) or "workload" (CI: Entitlements, never a person).
+	// Identity says who can stand behind a request: "none" (default), "claude-session", "cursor-session", "attested-person", "cursor-automation" or "workload".
 	Identity string `json:"identity,omitempty"`
 	// Ceiling is the highest tier the pool may reach (default T0). "external" is below T0: the pool reaches nothing and no entry may grant it.
 	Ceiling string `json:"ceiling,omitempty"`
-	// CCPoolID is the Claude runner pool whose sessions the pool serves: required on claude-session, optional on cursor-session and cursor-automation for a Claude harness.
+	// CCPoolID is the Claude runner pool the pool serves: required on claude-session, optional on cursor-session and cursor-automation.
 	CCPoolID     string   `json:"ccpoolID,omitempty"`
 	BaseGroup    string   `json:"baseGroup,omitempty"`
 	Entitlements []string `json:"entitlements,omitempty"`
-	// AutomationRunsAsPerson, cursor-session only, serves a Cursor Automation's run as the person its token names, with this pool's entries and that person's groups. Off by default: the run is refused (automation_on_person_pool).
+	// AutomationRunsAsPerson, cursor-session only, serves an Automation's run as the person its token names. Off by default: the run is refused.
 	AutomationRunsAsPerson bool `json:"automationRunsAsPerson,omitempty"`
 
 	harness         *Harness              // the declared profile naming this pool, if any: its Kubernetes harness, else its static-token one
@@ -320,7 +322,7 @@ var (
 
 func ValidMount(mount string) bool { return len(mount) <= 127 && vaultMount.MatchString(mount) }
 
-// Environment (AGENT_VAULT_CATALOG_ENVIRONMENT, such as staging), when set, requires every database role to follow the role naming rule (SetRolePattern), or its "gatehouse-" prefixed variant.
+// Environment (AGENT_VAULT_CATALOG_ENVIRONMENT), when set, requires every database role to follow SetRolePattern or its "gatehouse-" variant.
 var Environment atomic.Value // string
 
 func environment() string {
@@ -328,7 +330,7 @@ func environment() string {
 	return env
 }
 
-// rolesWithoutEnvironment keeps the plain role rule when no environment is set; only the e2e build and tests set it, so the rule cannot be skipped by omission.
+// rolesWithoutEnvironment keeps the plain role rule when no environment is set; only the e2e build and tests set it.
 var rolesWithoutEnvironment bool
 
 func validRole(role string) bool {
@@ -507,11 +509,12 @@ func Parse(data []byte) (Catalog, error) {
 			}
 		}
 		for _, prefix := range e.PathPrefixes {
-			route := fmt.Sprintf("%s:%d%s", e.Host, e.Port, prefix)
-			if other, ok := routes[route]; ok {
-				return Catalog{}, fmt.Errorf("HTTP catalog entries %q and %q share a route", other, e.Name)
+			for _, route := range pathRoutes(*e, prefix) {
+				if other, ok := routes[route]; ok {
+					return Catalog{}, fmt.Errorf("HTTP catalog entries %q and %q share a route in one pool", other, e.Name)
+				}
+				routes[route] = e.Name
 			}
-			routes[route] = e.Name
 		}
 	}
 	for _, e := range file.Entries {
@@ -542,6 +545,21 @@ func Parse(data []byte) (Catalog, error) {
 		}
 	}
 	return Catalog{entries: file.Entries, pools: file.Pools, harnesses: file.Harnesses, automations: automations, signedAgents: signedAgents}, nil
+}
+
+// pathRoutes keys a path prefix route: per pool on a header entry, since Match picks the requesting pool's entry, else once.
+func pathRoutes(e Entry, prefix string) []string {
+	route := fmt.Sprintf("route %s:%d%s", e.Host, e.Port, prefix)
+	if e.Kind != "" {
+		return []string{route}
+	}
+	var keys []string
+	for _, pool := range e.Pools {
+		if key := route + " pool " + pool; !contains(keys, key) {
+			keys = append(keys, key)
+		}
+	}
+	return keys
 }
 
 // checkAutomationEnvironments refuses an automation pool naming a ccpool_ ID without a Claude harness, or one whose
@@ -956,7 +974,7 @@ func validPullRequestPrefix(prefix string) bool {
 	return branchPrefixPattern.MatchString(prefix) && !strings.Contains(prefix, "..") && !strings.HasPrefix(prefix, "refs/")
 }
 
-// checkPoolPrefixes requires a present map to name at least one pool (empty reads as no limit), each pool granted by the entry, with distinct valid prefixes that overlap no other holder's.
+// checkPoolPrefixes requires a present map to name at least one pool granted by the entry, with distinct valid prefixes that overlap no other holder's.
 func checkPoolPrefixes(repo, what string, shared []string, byPool map[string][]string, pools []string, valid func(string) bool) error {
 	if byPool == nil {
 		return overlappingPrefixes(repo, what, shared, nil)
@@ -1033,8 +1051,8 @@ type pullRequestCrossing struct {
 	err error
 }
 
-// pullRequestCrossings checks each github-api repository against every git entry listing it, on any host or port: no pull request prefix may start or be started by a push prefix there that a pool it reaches does not hold.
-// Otherwise comment, edit, label and ready routes would act on branches only other pools push to. A {requester} push prefix is held by no pool whole; a write repository with no push prefixes counts as a shared refs/heads/.
+// pullRequestCrossings checks each github-api repository against every git entry listing it: no pull request prefix may overlap a push prefix a reached pool lacks.
+// Otherwise comment, edit, label and ready routes would act on branches only other pools push to.
 func pullRequestCrossings(api Entry, entries []Entry) []pullRequestCrossing {
 	if api.Kind != "github-api" || api.Git == nil {
 		return nil
@@ -1143,7 +1161,7 @@ func gitListings(entries []Entry, repo string) []gitListing {
 	return out
 }
 
-// normalizeGitHubAPI checks every operation is in the vocabulary, lists are distinct and well formed, labels come exactly with pr.label, dispatch events exactly with dispatch, and poolOperations name a granted pool and only the repository's operations.
+// normalizeGitHubAPI checks operations are in the vocabulary, lists are distinct, and poolOperations name granted pools and the repository's operations.
 func (r *GitRepo) normalizeGitHubAPI(pools []string) error {
 	if r.Operations != nil && len(r.Operations) == 0 {
 		return fmt.Errorf("repository %s: list at least one operation, or leave operations unset for the default", r.Repo)
@@ -1217,7 +1235,7 @@ type GitRequest struct {
 	OwnRefPrefixes int
 	Repo           GitRepo
 	Write          bool // receive-pack: the push service; for github-api, a POST
-	// RefPrefixes are the refs a push may touch: shared prefixes and the pool's own, none when unlimited. A {requester} prefix matches nothing until ForRequester narrows it.
+	// RefPrefixes are the refs a push may touch: shared prefixes and the pool's own. A {requester} prefix matches nothing until ForRequester narrows it.
 	RefPrefixes []string
 	// Limited marks a push to a repository that limits refs: only RefPrefixes, none when ForRequester left no prefix.
 	Limited bool
@@ -1226,7 +1244,7 @@ type GitRequest struct {
 	HeadPrefixes     []string
 	// CommentsOn is the pull request a comment targets; its head must be one of HeadPrefixes.
 	CommentsOn int64
-	// CloneEntry is the git entry a code-returning route or CI restart relies on; the requester is authorized against it too, so a read never reaches further than a clone.
+	// CloneEntry is the git entry a code-returning route or CI restart relies on; the requester is authorized against it too.
 	CloneEntry *Entry
 	// Route (see githubAPIRoutes), Operation and Method describe every github-api request.
 	Route     string
@@ -1249,7 +1267,7 @@ type GitRequest struct {
 	RestartOf int64
 }
 
-// WriteEntries returns the entries whose write grant a request needs: the git entry for a push, the github-api entry for a write (no operation counts as a write), and for a CI restart the git entry too.
+// WriteEntries returns the entries whose write grant a request needs: the git entry for a push, the github-api entry for a write, both for a CI restart.
 // A GraphQL request names its operations only once parsed, so its caller asks GitHubOperationWrites for each.
 func (g GitRequest) WriteEntries() []string {
 	if g.Entry == nil {
@@ -1267,7 +1285,7 @@ func (g GitRequest) WriteEntries() []string {
 	return nil
 }
 
-// GitMatch routes a request to a git entry; ok is false when the host has none. Only info/refs with one service parameter and POST to git-upload-pack or git-receive-pack exist; a push needs write access.
+// GitMatch routes a request to a git entry; ok is false when the host has none. Only info/refs and POST to git-upload-pack or git-receive-pack exist.
 func (c Catalog) GitMatch(host string, port int, method, path, rawQuery, pool string) (GitRequest, bool, error) {
 	host = strings.ToLower(host)
 	var hostEntries []*Entry
@@ -1352,13 +1370,23 @@ func (c Catalog) GitHubAPIMatch(host string, port int, method, path, rawQuery, p
 				continue
 			}
 			var route *githubRoute
+			// Two routes can serve one method under different operations: take the one the pool's own operations allow.
+			pooled := c.forPool(r, pool)
 			for i := range routes {
-				if routes[i].granted(r) {
-					if routes[i].method == method {
-						route = &routes[i]
-						break
+				if routes[i].granted(r) && routes[i].method == method && pooled.Allows(routes[i].op) {
+					route = &routes[i]
+					break
+				}
+			}
+			if route == nil {
+				for i := range routes {
+					if routes[i].granted(r) {
+						if routes[i].method == method {
+							route = &routes[i]
+							break
+						}
+						route = &githubRoute{} // the path exists here, with another method
 					}
-					route = &githubRoute{} // the path exists here, with another method
 				}
 			}
 			switch {
@@ -1368,6 +1396,12 @@ func (c Catalog) GitHubAPIMatch(host string, port int, method, path, rawQuery, p
 				return GitRequest{Entry: e, Repo: r}, true, ErrMethod
 			}
 			query, ok := githubQuery(rawQuery, route.query)
+			if route.name == "git-tree" && query != "" && query != "recursive=1" {
+				ok = false
+			}
+			if route.name == "source-commits" && !sourceCommitQuery(query) {
+				ok = false
+			}
 			if !ok {
 				return GitRequest{}, true, ErrUnlisted
 			}
@@ -1490,6 +1524,14 @@ func requestBranch(rest []string, query string) string {
 	switch {
 	case len(rest) == 2 && rest[0] == "branches":
 		return rest[1]
+	case len(rest) == 4 && rest[0] == "git" && rest[1] == "ref" && rest[2] == "heads":
+		return rest[3]
+	case len(rest) == 3 && rest[0] == "git":
+		return rest[2]
+	case len(rest) == 2 && rest[0] == "commits":
+		return rest[1]
+	case len(rest) == 1 && rest[0] == "commits":
+		return values.Get("sha")
 	case len(rest) == 3 && rest[0] == "rules":
 		return rest[2]
 	case len(rest) == 2 && rest[0] == "compare":
@@ -1528,18 +1570,21 @@ type githubRoute struct {
 func (g githubRoute) granted(r GitRepo) bool { return r.Allows(g.op) }
 
 var (
-	pageQuery       = []string{"page", "per_page"}
-	pullListQuery   = []string{"base", "direction", "head", "page", "per_page", "sort", "state"}
-	commentQuery    = []string{"page", "per_page", "since"}
-	runQuery        = []string{"branch", "created", "event", "exclude_pull_requests", "head_sha", "page", "per_page", "status"}
-	jobQuery        = []string{"filter", "page", "per_page"}
-	checkRunQuery   = []string{"app_id", "check_name", "filter", "page", "per_page", "status"}
-	artifactQuery   = []string{"name", "page", "per_page"}
-	deploymentQuery = []string{"environment", "page", "per_page", "ref", "sha", "task"}
-	rulesetQuery    = []string{"includes_parents", "page", "per_page"}
-	workflowFile    = regexp.MustCompile(`^([1-9][0-9]{0,11}|[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\.ya?ml)$`)
-	queryValue      = regexp.MustCompile(`^[A-Za-z0-9 _.,:/+()-]{0,200}$`) // () for matrix job names such as `build (ubuntu-latest)`
-	commitSHA       = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+	pageQuery     = []string{"page", "per_page"}
+	pullListQuery = []string{"base", "direction", "head", "page", "per_page", "sort", "state"}
+	commentQuery  = []string{"page", "per_page", "since"}
+	// reviewCommentQuery adds the sort keys GitHub accepts on a pull request's review comments.
+	reviewCommentQuery = []string{"direction", "page", "per_page", "since", "sort"}
+	runQuery           = []string{"branch", "created", "event", "exclude_pull_requests", "head_sha", "page", "per_page", "status"}
+	jobQuery           = []string{"filter", "page", "per_page"}
+	checkRunQuery      = []string{"app_id", "check_name", "filter", "page", "per_page", "status"}
+	artifactQuery      = []string{"name", "page", "per_page"}
+	deploymentQuery    = []string{"environment", "page", "per_page", "ref", "sha", "task"}
+	rulesetQuery       = []string{"includes_parents", "page", "per_page"}
+	workflowFile       = regexp.MustCompile(`^([1-9][0-9]{0,11}|[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\.ya?ml)$`)
+	queryValue         = regexp.MustCompile(`^[A-Za-z0-9 _.,:/+()-]{0,200}$`) // () for matrix job names such as `build (ubuntu-latest)`
+	commitSHA          = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+	gitObjectSHA       = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	// contentSegment is one directory or file name in a contents path: no slash, never . or ..
 	contentSegment = regexp.MustCompile(`^([A-Za-z0-9_][A-Za-z0-9_.-]{0,99}|\.[A-Za-z0-9_][A-Za-z0-9_.-]{0,98})$`)
 	// compareRef is one side of a compare: a branch or commit with no slash and never "..".
@@ -1581,6 +1626,21 @@ func githubAPIRoutes(rest []string) []githubRoute {
 		return ""
 	}
 	switch {
+	case n == 1 && rest[0] == "commits":
+		return []githubRoute{{name: "source-commits", method: http.MethodGet, op: "source.read", query: []string{"sha", "since", "per_page", "page"}, code: true}}
+	case n == 2 && rest[0] == "commits" && gitObjectSHA.MatchString(rest[1]):
+		return []githubRoute{{name: "source-commit", method: http.MethodGet, op: "source.read", code: true}}
+	case n == 4 && rest[0] == "git" && rest[1] == "ref" && rest[2] == "heads" && compareRef.MatchString(rest[3]) && !strings.Contains(rest[3], ".."):
+		return []githubRoute{{name: "git-ref", method: http.MethodGet, op: "source.read", code: true}}
+	case n == 3 && rest[0] == "git" && gitObjectSHA.MatchString(rest[2]):
+		switch rest[1] {
+		case "commits":
+			return []githubRoute{{name: "git-commit", method: http.MethodGet, op: "source.read", code: true}}
+		case "trees":
+			return []githubRoute{{name: "git-tree", method: http.MethodGet, op: "source.read", query: []string{"recursive"}, code: true}}
+		case "blobs":
+			return []githubRoute{{name: "git-blob", method: http.MethodGet, op: "source.read", code: true}}
+		}
 	case n == 0:
 		return []githubRoute{{name: "read-repo", method: http.MethodGet, op: "pr.read"}}
 	case n == 1 && rest[0] == "branches":
@@ -1622,9 +1682,15 @@ func githubAPIRoutes(rest []string) []githubRoute {
 		return []githubRoute{{name: "ready", method: http.MethodPost, op: "pr.ready", target: number(rest[1])}}
 	case n == 3 && rest[0] == "issues" && number(rest[1]) > 0 && rest[2] == "comments":
 		return []githubRoute{{name: "comment", method: http.MethodPost, op: "pr.comment", target: number(rest[1])},
-			{name: "list-comments", method: http.MethodGet, op: "pr.list", query: commentQuery}}
+			{name: "list-comments", method: http.MethodGet, op: "pr.list", query: commentQuery},
+			{name: "list-comments", method: http.MethodGet, op: "pr.read", query: commentQuery}}
 	case n == 3 && rest[0] == "pulls" && number(rest[1]) > 0 && rest[2] == "comments":
-		return []githubRoute{{name: "comment", method: http.MethodPost, op: "pr.comment", target: number(rest[1])}}
+		return []githubRoute{{name: "comment", method: http.MethodPost, op: "pr.comment", target: number(rest[1])},
+			{name: "list-review-comments", method: http.MethodGet, op: "pr.read", query: reviewCommentQuery}}
+	case n == 3 && rest[0] == "pulls" && number(rest[1]) > 0 && rest[2] == "reviews":
+		return []githubRoute{{name: "list-reviews", method: http.MethodGet, op: "pr.read", query: pageQuery}}
+	case n == 5 && rest[0] == "pulls" && number(rest[1]) > 0 && rest[2] == "reviews" && number(rest[3]) > 0 && rest[4] == "comments":
+		return []githubRoute{{name: "list-review-thread-comments", method: http.MethodGet, op: "pr.read", query: pageQuery}}
 	case n == 5 && rest[0] == "pulls" && number(rest[1]) > 0 && rest[2] == "comments" && number(rest[3]) > 0 && rest[4] == "replies":
 		return []githubRoute{{name: "comment", method: http.MethodPost, op: "pr.comment", target: number(rest[1])}}
 	case n == 3 && rest[0] == "issues" && rest[1] == "comments" && number(rest[2]) > 0:
@@ -1684,6 +1750,19 @@ func githubAPIRoutes(rest []string) []githubRoute {
 	return nil
 }
 
+func sourceCommitQuery(query string) bool {
+	values, err := url.ParseQuery(query)
+	if err != nil || len(values) != 4 || !gitObjectSHA.MatchString(values.Get("sha")) || !strings.HasSuffix(values.Get("since"), "Z") {
+		return false
+	}
+	if _, err := time.Parse(time.RFC3339Nano, values.Get("since")); err != nil {
+		return false
+	}
+	page, pageErr := strconv.Atoi(values.Get("page"))
+	perPage, sizeErr := strconv.Atoi(values.Get("per_page"))
+	return pageErr == nil && sizeErr == nil && page >= 1 && page <= 10000 && perPage >= 1 && perPage <= 20
+}
+
 // githubQuery rebuilds a query string from its allowed keys; ok is false for another key, a repeated key or a value outside queryValue.
 func githubQuery(raw string, allowed []string) (string, bool) {
 	if raw == "" {
@@ -1701,7 +1780,7 @@ func githubQuery(raw string, allowed []string) (string, bool) {
 	return values.Encode(), true
 }
 
-// Match returns the entry for a request by the longest path prefix on a segment boundary: ErrUnlisted for a host or path outside the catalog, ErrMethod for another method, ErrPool only after the route matched.
+// Match returns the entry for a request by longest path prefix on a segment boundary, the pool's own on a shared route: ErrUnlisted, ErrMethod, or ErrPool once the route matched.
 func (c Catalog) Match(host string, port int, method, path, pool string) (*Entry, error) {
 	host = strings.ToLower(host)
 	var best *Entry
@@ -1712,7 +1791,8 @@ func (c Catalog) Match(host string, port int, method, path, pool string) (*Entry
 			continue
 		}
 		for _, prefix := range e.PathPrefixes {
-			if pathWithin(path, prefix) && len(prefix) > bestLen {
+			// Pools may share a route (pathRoutes); the requesting pool's entry wins the tie.
+			if pathWithin(path, prefix) && (len(prefix) > bestLen || (len(prefix) == bestLen && !contains(best.Pools, pool) && contains(e.Pools, pool))) {
 				best, bestLen = e, len(prefix)
 			}
 		}
@@ -1780,6 +1860,26 @@ func (c Catalog) PathPrefix(host string, port int, path string) string {
 	return best
 }
 
+// PathSegments is every literal segment of the path prefixes listed on host and port, so a refusal can name them unmasked.
+func (c Catalog) PathSegments(host string, port int) map[string]bool {
+	host = strings.ToLower(host)
+	segs := map[string]bool{}
+	for i := range c.entries {
+		e := &c.entries[i]
+		if databaseKind(e.Kind) || e.Host != host || e.Port != port {
+			continue
+		}
+		for _, prefix := range e.PathPrefixes {
+			for _, s := range strings.Split(prefix, "/") {
+				if s != "" {
+					segs[s] = true
+				}
+			}
+		}
+	}
+	return segs
+}
+
 func (c Catalog) HasHost(host string, port int) bool {
 	host = strings.ToLower(host)
 	for _, e := range c.entries {
@@ -1844,7 +1944,7 @@ func (c Catalog) HasAutomatedAuth(addr string) bool {
 
 func (c Catalog) Entries() []Entry { return append([]Entry(nil), c.entries...) }
 
-// GitGranted reports whether some entry still lets the installation's tokens reach repo at a scope, such as "contents-read", "contents-write", "pull-requests", "actions" or "actions-write".
+// GitGranted reports whether some entry still lets the installation's tokens reach repo at a scope such as "contents-read" or "actions-write".
 func (c Catalog) GitGranted(installation int64, repo, scope string) bool {
 	for _, e := range c.entries {
 		if e.Git == nil || e.Git.InstallationID != installation {
@@ -1896,6 +1996,29 @@ func (c Catalog) GitScope(installation int64) GitHubScope {
 // cloneGitPort is git over HTTPS on 443; an entry on another port is a different endpoint.
 const cloneGitPort = 443
 
+// GitHubRequest identifies API entries and requests to their paired clone endpoints.
+// Git-only repositories at those endpoints stay scoped; unrelated Git endpoints keep their own grants.
+func (c Catalog) GitHubRequest(g GitRequest) bool {
+	if g.Entry == nil {
+		return false
+	}
+	if g.Entry.Kind == "github-api" {
+		return true
+	}
+	if g.Entry.Kind != "git" {
+		return false
+	}
+	for _, api := range c.entries {
+		if api.Kind != "github-api" || api.Git == nil {
+			continue
+		}
+		if clone, _ := pairedGit(c.entries, api.Host, g.Repo.Repo); clone != nil && clone.Name == g.Entry.Name {
+			return true
+		}
+	}
+	return false
+}
+
 // GitHubCloneEntry is cloneEntry for a GraphQL request that reads a pull request's files.
 func (c Catalog) GitHubCloneEntry(apiHost, repo, pool string) *Entry {
 	return c.cloneEntry(strings.ToLower(apiHost), strings.ToLower(repo), pool)
@@ -1910,7 +2033,7 @@ func (c Catalog) cloneEntry(apiHost, repo, pool string) *Entry {
 	return e
 }
 
-// pairedGit returns the git entry a clone of repo would use for a github-api entry, chosen as GitMatch does: the entry on the git host (the API host without "api.") and cloneGitPort that lists the repository.
+// pairedGit returns the git entry a clone of repo would use for a github-api entry, chosen as GitMatch does.
 func pairedGit(entries []Entry, apiHost, repo string) (*Entry, *GitRepo) {
 	gitHost := strings.TrimPrefix(apiHost, "api.")
 	for i := range entries {
@@ -1978,7 +2101,7 @@ func (e *Entry) ForwardsHeader(name string) bool {
 	return e.forwardsGRPCHeader(name) || contains(e.ForwardHeaders, name)
 }
 
-// grpcForwardHeaders are the gRPC headers a client sets; the broker sets te and grpc-accept-encoding itself and refuses a compressed request so messages can be checked.
+// grpcForwardHeaders are the gRPC headers a client sets; the broker sets te and grpc-accept-encoding and refuses a compressed request so messages can be checked.
 var grpcForwardHeaders = []string{"Grpc-Timeout"}
 
 func (e *Entry) forwardsGRPCHeader(name string) bool {
@@ -2064,7 +2187,7 @@ func (e *Entry) validateTier() error {
 	return nil
 }
 
-// grantable is the CI rule: an entry above T0 never goes to a pool that cannot carry it, and a {requester} push prefix goes only to a pool that names who runs each request.
+// grantable is the CI rule: an entry above T0 never goes to a pool that cannot carry it, and a {requester} prefix needs a pool that names who runs each request.
 func grantable(e Entry, name string, p Pool, defined bool) error {
 	if p.Ceiling == CeilingExternal {
 		return fmt.Errorf("a pool at the external ceiling holds no entries")
@@ -2124,7 +2247,7 @@ func (e *Entry) CallerCredential() string {
 	return e.Credential(e.Placeholder)
 }
 
-// CallerPairUser is the user name when value is Basic credentials with the worker's own user and the placeholder as password; served only when it equals the stored one.
+// CallerPairUser is the user name when value is Basic credentials with the worker's user and the placeholder password; served only when it equals the stored one.
 func (e *Entry) CallerPairUser(value string) (string, bool) {
 	encoded, ok := strings.CutPrefix(value, "Basic ")
 	if !e.BasicPair || !ok {

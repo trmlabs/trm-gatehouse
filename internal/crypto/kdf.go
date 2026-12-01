@@ -97,7 +97,7 @@ func (p KDFParams) NeedsUpgrade() bool {
 	return false
 }
 
-// EffectiveAlgorithm is the algorithm a record was really derived with: a pbkdf2-sha256 label with Argon2id-shaped params is an old image's password change that left the label alone.
+// EffectiveAlgorithm is the algorithm a record was really derived with: a pbkdf2-sha256 label with Argon2id-shaped params is an old image's password change.
 func (p KDFParams) EffectiveAlgorithm() string {
 	switch p.Algorithm {
 	case AlgoPBKDF2SHA256:

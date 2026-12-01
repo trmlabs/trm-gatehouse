@@ -26,7 +26,8 @@ import (
 	"github.com/trmlabs/trm-gatehouse/internal/store"
 )
 
-// Binding maps one account to broker authorization records; PodUID optionally restricts admission to one pod. A pool binding may omit AgentID and VaultID (see ProvisionPools).
+// Binding maps one account to broker authorization records; PodUID optionally restricts admission to
+// one pod. A pool binding may omit AgentID and VaultID (see ProvisionPools).
 type Binding struct {
 	Namespace         string `json:"namespace"`
 	ServiceAccount    string `json:"serviceAccount"`
@@ -45,9 +46,11 @@ type Binding struct {
 	ListAgents bool `json:"listAgents,omitempty"`
 	// TrustDomain names the listed trust domain whose tokens this binding admits; empty is the broker's own cluster.
 	TrustDomain string `json:"trustDomain,omitempty"`
-	// Service admits any live Pod of this account in the namespace, with no controller or lifetime rule, and gives it Pool; ImageDigests are required unless AllowUnpinnedImages is set. A service session ends with its token or Config.MaxServiceSessionSeconds, and the Pod re-attests with a fresh token. Pods of a long-lived service roll over by Deployment, so deployments must restrict who may create Pods under the account (admission policy, not shipped here).
+	// Service admits any live Pod of this account in the namespace, with no controller or lifetime rule,
+	// and gives it Pool; ImageDigests are required unless AllowUnpinnedImages is set.
 	Service bool `json:"service,omitempty"`
-	// ArgoApplication replaces ServiceAccountUID on a service binding in the broker's own cluster: the account is admitted by name while it is live with that UID and carries this Argo CD Application's tracking annotation. The deployment must let only Argo CD write the account (admission policy, not shipped here).
+	// ArgoApplication replaces ServiceAccountUID on a service binding in the broker's own cluster: the account
+	// is admitted while live and carrying this Argo CD Application's tracking annotation.
 	ArgoApplication string `json:"argoApplication,omitempty"`
 	// AllowUnpinnedImages is the explicit opt-in for a service binding with no ImageDigests; any Pod of the account is then admitted whatever image it runs.
 	AllowUnpinnedImages bool `json:"allowUnpinnedImages,omitempty"`
@@ -69,7 +72,8 @@ type Config struct {
 	TrustDomains []TrustDomain `json:"trustDomains,omitempty"`
 	// MaxSessionSeconds is the ceiling on every pool binding's Pod lifetime and proxy session (default a day, at most 30 days).
 	MaxSessionSeconds int64 `json:"maxSessionSeconds,omitempty"`
-	// MaxServiceSessionSeconds bounds a service binding's session from its token's issue time (default the smaller of an hour and MaxSessionSeconds); a session also ends when its token expires, and with service bindings it must be at least 300 s above the kubelet rotation point (80% of the longest service token lifetime) so rotation never leaves the Pod locked out.
+	// MaxServiceSessionSeconds bounds a service binding's session from its token's issue time (default the smaller of an
+	// hour and MaxSessionSeconds); with service bindings it must be 300 s above kubelet rotation.
 	MaxServiceSessionSeconds int64 `json:"maxServiceSessionSeconds,omitempty"`
 }
 
@@ -210,7 +214,8 @@ func newResolver(c Config, s Store, observer bool) (*Resolver, error) {
 		}
 		return c.MaxTokenLifetimeSeconds
 	}
-	// Any domain may carry a service binding, so the explicit limit may reach the longest lifetime; the rotation floor follows only the domains service bindings name.
+	// Any domain may carry a service binding, so the explicit limit may reach the longest
+	// lifetime; the rotation floor follows only domains service bindings name.
 	longest, serviceLongest := c.MaxTokenLifetimeSeconds, int64(0)
 	for _, td := range c.TrustDomains {
 		longest = max(longest, tokenLifetime(td.Name))
@@ -495,7 +500,7 @@ func (r *Resolver) verifyProof(ctx context.Context, token string) (*Binding, cla
 	return binding, c, nil
 }
 
-// BindingsAuthorized reports whether every binding still resolves to an active agent with a proxy, member or admin role on its vault, without a proof; store errors are returned.
+// BindingsAuthorized reports whether every binding still resolves to an active agent with a proxy, member or admin role on its vault, without a proof.
 func (r *Resolver) BindingsAuthorized(ctx context.Context) (bool, error) {
 	if len(r.config.Bindings) == 0 {
 		return false, nil

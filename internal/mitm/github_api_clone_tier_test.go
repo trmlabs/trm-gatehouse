@@ -24,7 +24,7 @@ import (
 	"github.com/trmlabs/trm-gatehouse/internal/runnerid"
 )
 
-// A pull request's file list and a compare return code, so they need the git entry to authorize the requester too: a T0 git entry for the same repository on another port must not stand in for the T1 one.
+// A pull request's file list and a compare return code, so they need the git entry to authorize too; a T0 git entry on another port must not stand in for T1.
 // A person outside the group reads the pull request but not its files or a compare.
 func TestGitHubAPICodeReadsNeedTheCloneEntrysAuthorization(t *testing.T) {
 	audit := &adapterAudit{}

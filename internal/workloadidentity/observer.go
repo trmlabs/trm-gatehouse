@@ -39,7 +39,8 @@ func (o *Observer) Authorize(ctx context.Context, proof string) (runtimestatus.A
 	return runtimestatus.Access{ListAgents: binding.ListAgents}, nil
 }
 
-// ValidateObserverSeparation must run before mounting the observer route beside a proxy: separate audiences are not enough when one service account can request both proofs, so the account policies must differ.
+// ValidateObserverSeparation must run before mounting the observer route beside a proxy: separate
+// audiences are not enough when one service account can request both proofs.
 func ValidateObserverSeparation(observer, proxy Config) error {
 	if observer.Audience == "" || observer.Audience == proxy.Audience {
 		return fmt.Errorf("cleanup observer requires a separate audience")

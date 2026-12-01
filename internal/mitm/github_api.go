@@ -25,11 +25,12 @@ const githubTokenPlaceholder = "__vault_GITHUB_TOKEN__"
 // githubDownloadHosts are the signed-URL hosts GitHub redirects downloads to; the broker follows one redirect to them itself, never one the worker names.
 var githubDownloadHosts = []string{"actions.githubusercontent.com", "blob.core.windows.net"}
 
-// readyMutation marks a pull request ready. GitHub has no REST route for it, so the broker builds this one mutation itself from the pull request number alone, with a wider token the worker never sees.
+// readyMutation marks a pull request ready. GitHub has no REST route for it, so the broker builds this one
+// mutation from the pull request number alone, with a wider token the worker never sees.
 const readyMutation = `mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { number isDraft } } }`
 
 // forwardGitHubAPI serves the REST routes a github-api entry lists for one listed repository, with a token scoped to that repository and route.
-// It can never approve, review or merge; writes to an existing pull request go ahead only inside the pool's reach, and CI restarts only on its push prefixes (restartInScope).
+// It can never approve, review or merge; writes to an existing pull request go ahead only inside the pool's reach, and CI restarts only on its push prefixes.
 func (p *Proxy) forwardGitHubAPI(w http.ResponseWriter, r *http.Request, target string, scope *brokercore.ProxyScope, event auditchain.Event, api httpcatalog.GitRequest, matchErr error) {
 	a := p.adapter
 	if api.Entry != nil {
@@ -45,6 +46,9 @@ func (p *Proxy) forwardGitHubAPI(w http.ResponseWriter, r *http.Request, target 
 		return
 	case errors.Is(matchErr, httpcatalog.ErrAutomationReadOnly):
 		deny(http.StatusForbidden, "automation_read_only")
+		return
+	case errors.Is(matchErr, httpcatalog.ErrAutomationGitHubScope):
+		deny(http.StatusForbidden, "automation_github_scope")
 		return
 	case matchErr != nil:
 		deny(http.StatusForbidden, "pool")
@@ -242,6 +246,8 @@ func (p *Proxy) forwardGitHubAPI(w http.ResponseWriter, r *http.Request, target 
 
 func routePermissions(scope string) githubapp.Permissions {
 	switch scope {
+	case "contents-read":
+		return githubapp.ContentsRead
 	case "contents-write":
 		return githubapp.ContentsWrite
 	case "actions":
@@ -313,7 +319,7 @@ func downloadHost(host string) bool {
 	return false
 }
 
-// ownComment returns the issue or pull request number of a comment only when the App made it and it is in this repository, so an agent edits only its own comments.
+// ownComment returns the issue or pull request number of a comment only when the App made it in this repository, so an agent edits only its own comments.
 func (p *Proxy) ownComment(r *http.Request, target, host string, api httpcatalog.GitRequest, token string) (int64, bool) {
 	number, appID, ok := p.commentIssue(r, target, host, api, token)
 	if !ok || appID == 0 || appID != api.Entry.Git.AppID {
@@ -384,7 +390,7 @@ func (p *Proxy) githubGet(r *http.Request, target, host, path, token string, v a
 	return true
 }
 
-// pullRequestInScope reports whether a write's target pull request has its head on a branch of this repository under HeadPrefixes, returning its node ID and head branch.
+// pullRequestInScope reports whether a write's target pull request has its head under HeadPrefixes of this repository, with its node ID and head branch.
 // An issue, a fork, a branch outside the prefixes, or a failed read refuses the write.
 func (p *Proxy) pullRequestInScope(r *http.Request, target, host string, api httpcatalog.GitRequest, token string, number int64) (string, string, bool) {
 	var pr struct {
@@ -414,7 +420,7 @@ func headInReach(repo, headRepo, ref string, prefixes []string) bool {
 	return underBranchPrefix(ref, prefixes)
 }
 
-// underBranchPrefix reports whether branch is below one of prefixes; an un-narrowed {requester} prefix matches nothing, so a check that skipped the narrowing refuses.
+// underBranchPrefix reports whether branch is below one of prefixes; an un-narrowed {requester} prefix matches nothing, so a skipped narrowing refuses.
 func underBranchPrefix(branch string, prefixes []string) bool {
 	for _, prefix := range prefixes {
 		if !httpcatalog.IsRequesterTemplate(prefix) && strings.HasPrefix(branch, prefix) && len(branch) > len(prefix) {
@@ -498,7 +504,8 @@ func labelsFrom(data []byte, allowed []string) ([]byte, bool) {
 // pullNumber is a positive whole number, no sign, fraction, exponent or leading zero.
 var pullNumber = regexp.MustCompile(`^[1-9][0-9]{0,11}$`)
 
-// dispatchFrom rebuilds a repository dispatch: a listed event type and a client_payload with pr_number (and at most expected_sha); a payload naming no checkable target is refused.
+// dispatchFrom rebuilds a repository dispatch: a listed event type and a client_payload with
+// pr_number (and at most expected_sha); a payload with no checkable target is refused.
 func dispatchFrom(data []byte, allowed []string) ([]byte, int64, bool) {
 	fields, ok := jsonFields(data, map[string]bool{"event_type": true, "client_payload": true})
 	if !ok || fields["client_payload"] == nil {
@@ -581,7 +588,8 @@ func containsString(list []string, v string) bool {
 
 var pullRequestFields = map[string]bool{"title": true, "body": true, "head": true, "base": true, "draft": true}
 
-// pullRequestFromPoolBranch rebuilds a create-pull-request body from checked values; the head must be a branch of this repository under the pool's push prefixes, and any other field, duplicate key or trailing data is refused.
+// pullRequestFromPoolBranch rebuilds a create-pull-request body from checked values; the head must be
+// under the pool's push prefixes, and any other field or trailing data is refused.
 func pullRequestFromPoolBranch(body []byte, prefixes []string) ([]byte, string, bool) {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {

@@ -17,7 +17,7 @@ const readyAnswerLimit = 64 << 10
 // graphqlErrorType is a GraphQL error type as GitHub names them; any other value is logged as "invalid", so nothing else GitHub sends reaches the log.
 var graphqlErrorType = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 
-// relayReady sends readyMutation and reads GitHub's whole answer before relaying it: GitHub refuses a mutation with HTTP 200 and an errors list, so relaying that would let gh exit 0 with the pull request still a draft.
+// relayReady reads GitHub's whole answer before relaying it: GitHub refuses a mutation with HTTP 200 and an errors list, so gh would exit 0 on a draft.
 // A 200 not showing the pull request ready is recorded as graphql_error and answered 502 with a fixed body; the log names error types, never GitHub's messages.
 func (p *Proxy) relayReady(w http.ResponseWriter, out *http.Request, needles [][]byte, limit, number int64, event auditchain.Event, finish func(int, string), rejected func(*http.Response)) {
 	resp, err := p.upstream.RoundTrip(out)
@@ -58,7 +58,7 @@ func (p *Proxy) relayReady(w http.ResponseWriter, out *http.Request, needles [][
 	p.relayResponse(w, resp, needles, limit, finish, rejected)
 }
 
-// readyRefused reports why GitHub's answer does not show the pull request ready, or "" when it does: "errors" (with their distinct types), "still_draft" or "unexpected".
+// readyRefused reports why GitHub's answer does not show the pull request ready, or "" when it does: "errors", "still_draft" or "unexpected".
 func readyRefused(data []byte, number int64) (reason string, types []string) {
 	var answer struct {
 		Data *struct {

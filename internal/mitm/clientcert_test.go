@@ -123,7 +123,8 @@ const (
 	restPath     = "gatehouse/data/vendors/rest-read"
 )
 
-// clientCertFixture is a broker in front of three upstreams that require a client certificate: gRPC (temporal-read), HTTP/1.1 (rest-read), and the same HTTP/1.1 server under another name with no certificate (nocert).
+// clientCertFixture is a broker in front of three upstreams that require a client certificate: gRPC
+// (temporal-read), HTTP/1.1 (rest-read), and the rest server again under another name whose entry has no certificate (nocert).
 type clientCertFixture struct {
 	serverCA *clientcerttest.CA // signs the upstreams' server certificates
 	clientCA *clientcerttest.CA // the only CA the upstreams take client certificates from

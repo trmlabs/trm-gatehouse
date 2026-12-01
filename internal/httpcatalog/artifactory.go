@@ -34,7 +34,7 @@ var (
 // artifactoryPackageTypes are the repository types an /artifactory/api/<type>/<repo>/ prefix may name.
 var artifactoryPackageTypes = []string{"npm", "pypi", "go", "maven", "gradle"}
 
-// artifactoryRepoPrefix is true only for /artifactory/api/<type>/<repo>/... or /artifactory/<repo>/..., so management, xray, ui and plugin routes never qualify.
+// artifactoryRepoPrefix is true only for /artifactory/api/<type>/<repo>/... or /artifactory/<repo>/..., never management, xray, ui or plugin routes.
 func artifactoryRepoPrefix(p string) bool {
 	segs := strings.Split(strings.Trim(p, "/"), "/")
 	if len(segs) < 2 || segs[0] != "artifactory" {
@@ -70,18 +70,22 @@ func artifactoryKeyShape(k string) bool {
 	return artifactoryRepoKey.MatchString(k) && !contains(artifactoryRouteSegments, k) && (len(k) < 32 || strings.ContainsAny(k, "._-"))
 }
 
+// ArtifactoryHost reports whether host has an artifactory entry.
+func (c Catalog) ArtifactoryHost(host string, port int) bool {
+	host = strings.ToLower(host)
+	for i := range c.entries {
+		if e := &c.entries[i]; e.Kind == "artifactory" && e.Host == host && e.Port == port {
+			return true
+		}
+	}
+	return false
+}
+
 // ArtifactoryRepoPrefix is the /artifactory/api/<type>/<repo>/ or /artifactory/<repo>/ prefix of path for a host with an artifactory entry, else "".
 // Only a strict repository key is returned, never the rest of the path.
 func (c Catalog) ArtifactoryRepoPrefix(host string, port int, path string) string {
-	host = strings.ToLower(host)
-	found := false
-	for i := range c.entries {
-		if e := &c.entries[i]; e.Kind == "artifactory" && e.Host == host && e.Port == port {
-			found = true
-		}
-	}
 	segs := strings.Split(strings.TrimPrefix(path, "/"), "/")
-	if !found || len(segs) < 2 || segs[0] != "artifactory" {
+	if !c.ArtifactoryHost(host, port) || len(segs) < 2 || segs[0] != "artifactory" {
 		return ""
 	}
 	rest, prefix := segs[1:], "/artifactory/"
@@ -287,6 +291,11 @@ func (e *Entry) ArtifactoryAllowsPath(path string) bool {
 		strings.HasPrefix(segs[4], segs[1]+"-") && strings.HasSuffix(segs[4], ".tgz") {
 		return true
 	}
+	// Artifactory's redirect for a package a remote repository hosts: download/@scope/<pkg>/<version>/<40 hex sha1>, only under /artifactory/api/npm/.
+	if !dir && strings.HasPrefix(best, "/artifactory/api/npm/") && len(segs) == 5 && segs[0] == "download" && scopeName(segs[1]) && segOK(2) &&
+		npmDownloadVersion.MatchString(segs[3]) && npmDownloadSum.MatchString(segs[4]) {
+		return true
+	}
 	// npm metadata: <pkg> or @scope/<pkg>, only under /artifactory/api/npm/
 	if !dir && strings.HasPrefix(best, "/artifactory/api/npm/") && ((len(segs) == 1 && segOK(0) && !scoped) || (len(segs) == 2 && scoped && scopeName(segs[0]) && segOK(1))) {
 		return true
@@ -317,6 +326,11 @@ func (e *Entry) ArtifactoryAllowsPath(path string) bool {
 	return strings.HasPrefix(last, "maven-metadata.xml") || hasAnySuffix(last, artifactoryArchive...) ||
 		(strings.HasSuffix(last, ".whl.metadata") && strings.HasPrefix(best, "/artifactory/api/pypi/"))
 }
+
+var (
+	npmDownloadVersion = regexp.MustCompile(`^[0-9][0-9A-Za-z.+-]{0,63}$`)
+	npmDownloadSum     = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
 
 func sumdbOffset(prefix string) int {
 	if artifactoryRepoPrefix(prefix) {

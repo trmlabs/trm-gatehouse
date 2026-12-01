@@ -10,7 +10,7 @@ import (
 
 var linkTarget = regexp.MustCompile(`<([^<>]*)>`)
 
-// repointLinks rewrites an https Link URL on host that names the matched repository's numeric id (/repositories/{id}/...) to the /repos/{owner}/{repo}/... route the request took, since no route lists the id form.
+// repointLinks rewrites an https Link URL naming the repository's numeric id (/repositories/{id}/...) to the /repos/{owner}/{repo}/... route the request took.
 // Any other link is left as GitHub wrote it, so a page never points at a repository the request did not match; id 0 rewrites nothing.
 func repointLinks(h http.Header, host, repo string, id int64) {
 	values := h.Values("Link")

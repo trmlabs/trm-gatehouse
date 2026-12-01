@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// ClientCredentialsBinding, header entries only, makes the broker mint the key as an OAuth 2.0 client-credentials access token; the client ID and secret come from Vault and go only to TokenHost, and the worker never holds the client or the token.
+// ClientCredentialsBinding, header entries only, makes the broker mint the key as an OAuth 2.0 client-credentials token; client ID and secret go only to TokenHost.
 type ClientCredentialsBinding struct {
 	// TokenHost is the authorization server's exact DNS name; the broker posts only to https://TokenHost/TokenPath on port 443.
 	TokenHost string `json:"tokenHost"`
@@ -67,7 +67,7 @@ func (c Catalog) HasTokenHost(host string) bool {
 	return false
 }
 
-// ClientTokens mints tokens, or exchanges cursorKeyExchange keys, and keeps each until a quarter of its life remains. It reads the client through Keys on every call, so a deleted client is refused and a rotated one used; the client is sent only in the token request, which never follows a redirect.
+// ClientTokens mints tokens, or exchanges cursorKeyExchange keys, and keeps each until a quarter of its life remains; the client is read through Keys on every call.
 type ClientTokens struct {
 	Keys interface {
 		Get(context.Context, KeyRef) (Secret, error)

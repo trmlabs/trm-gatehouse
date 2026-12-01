@@ -267,3 +267,41 @@ func TestServeAnswersMetricsOnly(t *testing.T) {
 		t.Fatalf("/ answered %d", other.StatusCode)
 	}
 }
+
+// Refusals count by pool, host and reason, folded repeats included, and never by path; a caller not yet identified names no host.
+func TestRefusalsByHost(t *testing.T) {
+	r := New()
+	r.Observe(auditchain.Event{Event: auditchain.EventDenied, Pool: "cursor", Target: "api2.example.com:443", Method: "POST", Path: "/v1/secret-shape", Outcome: "unlisted", Status: 403})
+	r.Observe(auditchain.Event{Event: auditchain.EventDeniedRepeats, Pool: "cursor", Target: "api2.example.com:443", Method: "POST", Path: "/v1/secret-shape", Outcome: "unlisted", Status: 403, Repeats: 41})
+	r.Observe(auditchain.Event{Event: auditchain.EventDenied, Target: "attacker-chosen.example:443", Method: "CONNECT", Outcome: "refused", Status: 407})
+	out := scrape(t, r)
+	for _, want := range []string{
+		`gatehouse_refusals_by_host_total{platform="cursor",host="api2.example.com:443",reason="unlisted"} 42`,
+		`gatehouse_refusals_by_host_total{platform="none",host="none",reason="refused"} 1`,
+		`gatehouse_calls_refused_total{surface="http",platform="cursor",system="none",reason="unlisted"} 42`,
+	} {
+		if !strings.Contains(out, want+"\n") {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	for _, leak := range []string{"secret-shape", "attacker-chosen"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("output leaks %q", leak)
+		}
+	}
+}
+
+// Hosts past the cap fold into "other", and the host series stay within the series cap.
+func TestRefusalHostsAreBounded(t *testing.T) {
+	r := New()
+	for i := 0; i < 3*maxHosts; i++ {
+		r.Observe(auditchain.Event{Event: auditchain.EventDenied, Pool: "cursor", Target: fmt.Sprintf("h%d.example.com:443", i), Method: "GET", Outcome: "unlisted"})
+	}
+	out := scrape(t, r)
+	if !strings.Contains(out, `host="other"`) || strings.Contains(out, fmt.Sprintf(`host="h%d.example.com:443"`, 3*maxHosts-1)) {
+		t.Fatalf("hosts past the cap were kept:\n%s", out)
+	}
+	if n := strings.Count(out, "gatehouse_refusals_by_host_total{"); n > maxHosts+1 {
+		t.Fatalf("%d host series, want at most %d", n, maxHosts+1)
+	}
+}

@@ -250,3 +250,19 @@ func assertOne(t *testing.T, s store.Store, name string) {
 		t.Fatalf("want one vault and one agent named %q, found %d records", name, count)
 	}
 }
+
+func TestProvisionPoolsLogsTheIDsItRecords(t *testing.T) {
+	s := storetest.Open(t)
+	for range 2 {
+		var out strings.Builder
+		c, err := ProvisionPools(context.Background(), poolConfig(t, poolBinding("example-pool")), s, slog.New(slog.NewJSONHandler(&out, nil)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := c.Bindings[0]
+		want := `"msg":"workloadidentity: pool agent and vault ready","pool":"example-pool","agent_id":"` + b.AgentID + `","vault_id":"` + b.VaultID + `"`
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("log %s lacks %s", out.String(), want)
+		}
+	}
+}

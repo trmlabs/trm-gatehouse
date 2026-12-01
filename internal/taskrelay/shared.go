@@ -21,7 +21,7 @@ import (
 	"github.com/trmlabs/trm-gatehouse/internal/workloadidentity"
 )
 
-// SharedConfig runs one shared proxy for many agent Pods: it matches each connection's source address to one live Pod in its own cluster, checks it, and presents its own projected token with an attestation of the Pod.
+// SharedConfig runs one shared proxy for many agent Pods: it matches each connection's source to one live Pod in its cluster and attests it with its own token.
 // The broker trusts this proxy's service account alone, only from the private link.
 type SharedConfig struct {
 	// Profiles maps each agent namespace to its harness profile; the broker refuses a profile its own map does not give that namespace.
@@ -44,7 +44,8 @@ type SharedConfig struct {
 
 const (
 	defaultSharedConnections = 4096
-	// watchSeconds is how long one watch runs before renewal; outOfSync how long a watch may be down before Pods stop being admitted; watchIdle how long a silent stream is trusted.
+	// watchSeconds is how long one watch runs before renewal; outOfSync how long a watch may be down
+	// before Pods stop being admitted; watchIdle how long a silent stream is trusted.
 	watchSeconds = 60
 	outOfSync    = 10 * time.Second
 	watchIdle    = 75 * time.Second
@@ -285,7 +286,8 @@ func (p *agentPod) attest(s *SharedConfig, now time.Time) (workloadidentity.Atte
 		Images: images, NotAfter: end.Unix(), Profile: s.Profiles[m.Namespace], Requester: requester}, true
 }
 
-// podCache holds the agent Pods of every watched namespace from one list and watch each, so there is no API call per connection; a namespace down past outOfSync admits nothing.
+// podCache holds the agent Pods of every watched namespace from one list and watch, so there is no
+// API call per connection; a namespace down past outOfSync admits nothing.
 type podCache struct {
 	config   *SharedConfig
 	k8s      KubernetesConfig

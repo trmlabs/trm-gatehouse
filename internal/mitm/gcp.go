@@ -14,7 +14,8 @@ import (
 	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
-// forwardGCP serves a gcp entry: the worker holds at most the placeholder, and the broker adds a token minted for this entry alone (downscoped, impersonated, or an ID token).
+// forwardGCP serves a gcp entry: the worker holds at most the placeholder, and the broker adds a
+// token minted for this entry alone (downscoped, impersonated, or an ID token).
 func (p *Proxy) forwardGCP(w http.ResponseWriter, r *http.Request, target string, scope *brokercore.ProxyScope, event auditchain.Event, entry *httpcatalog.Entry, matchErr error) {
 	a := p.adapter
 	if entry != nil {

@@ -96,7 +96,7 @@ func (c *Client) ReadDatabaseCredential(ctx context.Context, mount, role string)
 // A 400, 403 or 404 proves no user or lease was created; a 5xx, timeout or lost connection proves nothing.
 var ErrCredentialNotIssued = errors.New("vault issued no database credential")
 
-// CredentialReadError is a failed read as logged: Vault's status and messages, or the failure class. No credential can be in it; vaultMessages masks echoed secrets.
+// CredentialReadError is a failed read as logged: Vault's status and messages, or the failure class. It never holds a credential; vaultMessages masks echoed secrets.
 type CredentialReadError struct {
 	Status int    // Vault's HTTP status; 0 when Vault did not answer
 	Detail string // Vault's messages, or the failure class

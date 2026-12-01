@@ -1,5 +1,5 @@
-// Package litellmkeys mints, rotates and revokes the LiteLLM virtual keys the broker injects per pool, as a short job with its own Vault login so the team key that mints keys never reaches a process agents talk to.
-// Each pool's key lives in one KV v2 document ("key" is the only field the broker reads) beside bookkeeping; one versioned write records a new key and its bookkeeping together, so a failed run never strands an undescribed key.
+// Package litellmkeys mints, rotates and revokes the LiteLLM virtual keys the broker injects per pool, as a job with its own Vault login.
+// Each pool's key lives in one KV v2 document beside bookkeeping; one versioned write records both, so a failed run never strands an undescribed key.
 package litellmkeys
 
 import (

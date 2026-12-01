@@ -163,3 +163,57 @@ func TestSourceDropsABadPoolOperationsEntryAndAppliesTheRest(t *testing.T) {
 		t.Fatal("the dropped github-api entry still matches")
 	}
 }
+
+func TestPRReadGrantsFeedbackReadsNotWrites(t *testing.T) {
+	c, err := Parse([]byte(poolOperationsCatalog("")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// example-org/docs grants pr.read and pr.comment, with no pr.list.
+	for path, route := range map[string]string{
+		"/repos/example-org/docs/issues/3/comments":          "list-comments",
+		"/repos/example-org/docs/pulls/3/comments":           "list-review-comments",
+		"/repos/example-org/docs/pulls/3/reviews":            "list-reviews",
+		"/repos/example-org/docs/pulls/3/reviews/9/comments": "list-review-thread-comments",
+	} {
+		g, err := apiMatch(t, c, "GET", path, "people")
+		if err != nil || g.Route != route || g.Operation != "pr.read" || g.Write || g.Target != 0 {
+			t.Errorf("GET %s: err=%v %+v", path, err, g)
+		}
+	}
+	for _, tc := range []struct{ method, path string }{
+		{"POST", "/repos/example-org/docs/pulls/3/reviews"},
+		{"PUT", "/repos/example-org/docs/pulls/3/merge"},
+		{"POST", "/repos/example-org/docs/pulls/3/reviews/9/comments"},
+	} {
+		if _, err := apiMatch(t, c, tc.method, tc.path, "people"); err == nil {
+			t.Errorf("%s %s was admitted", tc.method, tc.path)
+		}
+	}
+	// A pool without pr.read still reads none of them.
+	narrow, err := Parse([]byte(poolOperationsCatalog(`,"poolOperations":{"people":["pr.open"]}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := apiMatch(t, narrow, "GET", "/repos/example-org/example-app/pulls/3/reviews", "people"); !errors.Is(err, ErrPool) {
+		t.Errorf("a pool without pr.read read reviews: %v", err)
+	}
+}
+
+func TestIssueCommentsUsePoolOperationNotRepoOrder(t *testing.T) {
+	c, err := Parse([]byte(poolOperationsCatalog(`,"poolOperations":{"people":["pr.read"]}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := apiMatch(t, c, "GET", "/repos/example-org/example-app/issues/3/comments", "people")
+	if err != nil || g.Operation != "pr.read" {
+		t.Errorf("a pr.read pool on a repo that also lists pr.list: err=%v %+v", err, g)
+	}
+	only, err := Parse([]byte(poolOperationsCatalog(`,"poolOperations":{"people":["pr.list"]}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g, err := apiMatch(t, only, "GET", "/repos/example-org/example-app/issues/3/comments", "people"); err != nil || g.Operation != "pr.list" {
+		t.Errorf("a pr.list pool: err=%v %+v", err, g)
+	}
+}

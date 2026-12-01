@@ -209,7 +209,8 @@ func TestProxyActivityHistoryAndCeiling(t *testing.T) {
 	}
 }
 
-// A report is acknowledged with its stream's next sequence and the retention; an acknowledged sequence the store no longer reaches is a loss. Rows go after one retention and streams after two.
+// A report is acknowledged with its stream's next sequence and the retention; an acknowledged
+// sequence the store no longer reaches is a loss. Rows go after one retention, streams after two.
 func TestProxyActivitySequenceOnTheWire(t *testing.T) {
 	t.Parallel()
 	svc, h := newService(t)

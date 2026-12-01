@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// RequesterToken, as the last segment of a push prefix, confines each requester of a pool to its own branches (refs/heads/cursor/<pool>/{requester}/, refs/heads/claude/<pool>/{requester}/); a prefix without it is shared by the whole pool.
-// It is valid only at the end of a push prefix, for pools that name who runs each request (see grantable); an un-narrowed prefix matches no branch, so a check that skips ForRequester refuses rather than shares.
+// RequesterToken, last in a push prefix, confines each requester of a pool to its own branches; a prefix without it is shared by the whole pool.
+// It is valid only at the end of a push prefix, for pools that name who runs each request; an un-narrowed prefix matches no branch.
 const RequesterToken = "{requester}"
 
 func requesterTemplate(prefix string) (string, bool) {
@@ -53,7 +53,7 @@ func RequesterSegment(kind, subject string) string {
 	return segment
 }
 
-// ForRequester narrows each {requester}/ push prefix to the requester's own segment, or drops it when segment is ""; every other prefix stays after the requester's own.
+// ForRequester narrows each {requester}/ push prefix to the requester's own segment, or drops it when segment is ""; other prefixes stay.
 func (g GitRequest) ForRequester(segment string) GitRequest {
 	if segment != "" {
 		for _, prefix := range g.RefPrefixes {
@@ -107,12 +107,12 @@ func (r GitRepo) perRequester() bool {
 	return false
 }
 
-// errRequesterRepo refuses a second git entry listing a repository with {requester} push prefixes: overlappingPrefixes works within one entry only, so another entry's prefix could reach into each requester's branches.
+// errRequesterRepo refuses a second git entry listing a repository with {requester} push prefixes, since overlappingPrefixes works within one entry.
 var errRequesterRepo = errors.New("a repository with {requester} push prefixes is listed by one git entry only")
 
 var requesterIdentities = map[string]bool{"claude-session": true, "cursor-session": true, "attested-person": true, IdentityCursorAutomation: true}
 
-// requesterGrantable refuses {requester} push prefixes for a pool that does not name who runs each request, where they would read as a grant but reach nothing.
+// requesterGrantable refuses {requester} push prefixes for a pool that does not name who runs each request, where they would reach nothing.
 func requesterGrantable(e Entry, pool string, p Pool, defined bool) error {
 	if e.Kind != "git" || e.Git == nil {
 		return nil

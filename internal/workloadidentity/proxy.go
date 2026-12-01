@@ -15,10 +15,11 @@ import (
 	"github.com/trmlabs/trm-gatehouse/internal/imagerule"
 )
 
-// ProxyBinding makes a Binding a shared proxy's: namespace, account and account UID name one proxy service account, and the broker admits the agent Pods it attests;
+// ProxyBinding makes a Binding a shared proxy's: namespace, account and account UID name one proxy service account, and the broker admits the Pods it attests;
 // the proxy runs the Pod check in its own cluster and the broker never sees the agent's address.
 type ProxyBinding struct {
-	// Profiles maps each namespace the proxy serves to its harness profile and catalog pool; an unlisted namespace is refused, so one proxy cannot cross sandboxes.
+	// Profiles maps each namespace the proxy serves to its harness profile and catalog pool; an
+	// unlisted namespace is refused, so one proxy cannot cross sandboxes.
 	Profiles []ProxyProfile `json:"profiles"`
 	// CatalogPools also serves each namespace a catalog proxy-attested profile claims; one binding per trust domain.
 	CatalogPools bool `json:"catalogPools,omitempty"`
@@ -28,7 +29,8 @@ type ProxyBinding struct {
 	ImageDigests []string `json:"imageDigests,omitempty"`
 	// SourceCIDRs are the ranges the proxy's connections must come from; others are refused.
 	SourceCIDRs []string `json:"sourceCIDRs"`
-	// MaxSessionSeconds caps a session from the proxy token's issue time (60 s up to the policy's maxSessionSeconds, also the default); a remote proxy token cannot be revoked by a live Pod read, so this bounds how long a session outlives it.
+	// MaxSessionSeconds caps a session from the proxy token's issue time (60 s up to the policy's
+	// maxSessionSeconds, also the default); a remote token cannot be revoked by a live Pod read.
 	MaxSessionSeconds int64 `json:"maxSessionSeconds,omitempty"`
 }
 
@@ -50,7 +52,8 @@ func (p *ProxyBinding) profileFor(namespace string) (ProxyProfile, bool) {
 	return ProxyProfile{}, false
 }
 
-// Attestation is what a shared proxy states about the agent Pod behind a connection; it is trusted only from the proxy binding's own account on the same connection as its token.
+// Attestation is what a shared proxy states about the agent Pod behind a connection; it is trusted
+// only from the proxy binding's own account on the same connection as its token.
 type Attestation struct {
 	Namespace string `json:"namespace"`
 	PodName   string `json:"podName"`
@@ -62,7 +65,8 @@ type Attestation struct {
 	NotAfter int64    `json:"notAfter"` // Unix seconds: when the agent's admission ends
 	// Profile is the profile the proxy maps the namespace to; the broker refuses it unless its own map agrees.
 	Profile string `json:"profile"`
-	// Requester is the person who created the agent's controller, from the Pod's gatehouse.trmlabs.com/requester annotation (admission policy fixes it to the creator's login); empty unless the namespace is configured to carry it.
+	// Requester is the person who created the agent's controller, from the Pod's
+	// gatehouse.trmlabs.com/requester annotation; empty unless the namespace carries it.
 	Requester string `json:"requester,omitempty"`
 }
 
@@ -181,7 +185,7 @@ func (p *ProxyBinding) fromSource(peer netip.Addr) bool {
 	return false
 }
 
-// attestProxied admits the agent Pod a proxy attests; attest verified the proxy's token, and here the source, attestation and profile are checked and the scope is the attested Pod's.
+// attestProxied admits the agent Pod a proxy attests; attest verified the proxy's token, and here the source, attestation and profile are checked.
 func (r *Resolver) attestProxied(ctx context.Context, binding *Binding, c claims, d *domain, peer netip.Addr, encoded string, renewal bool, known *brokercore.DenialContext) (*brokercore.ProxyScope, error) {
 	p := binding.Proxy
 	if !p.fromSource(peer) {
@@ -243,7 +247,8 @@ func (r *Resolver) attestProxied(ctx context.Context, binding *Binding, c claims
 	return scope, nil
 }
 
-// VerifyProxy admits a shared proxy itself, not an agent behind it: a current token from the binding's account and source ranges; it is how a proxy fetches its serving certificate.
+// VerifyProxy admits a shared proxy itself, not an agent behind it: a current token from the
+// binding's account and source ranges, used to fetch its serving certificate.
 func (r *Resolver) VerifyProxy(ctx context.Context, token string, peer netip.Addr) error {
 	_, err := r.IdentifyProxy(ctx, token, peer)
 	return err

@@ -57,7 +57,7 @@ func classifyTransport(e error) *syncError {
 	return &syncError{class: syncFailOther}
 }
 
-// syncWatch logs the first failure, any change of class or status, then at most one line per syncLogInterval with the count since, and one line when a sync succeeds again.
+// syncWatch logs the first failure, any change of class or status, then at most one line per syncLogInterval with the count since, and one line on recovery.
 type syncWatch struct {
 	mu    sync.Mutex
 	state map[string]*syncState

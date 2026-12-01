@@ -26,7 +26,8 @@ type Scope struct {
 	ActionsWrite bool
 }
 
-// ScopeMode sets what the broker does about installation reach: ScopeRefuse (default) stops tokens when the repository list is unreadable; ScopeWarn only reports.
+// ScopeMode sets what the broker does about installation reach: ScopeRefuse (default) stops
+// tokens when the repository list is unreadable; ScopeWarn only reports.
 type ScopeMode string
 
 const (

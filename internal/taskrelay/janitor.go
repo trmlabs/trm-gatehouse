@@ -372,7 +372,7 @@ func (j *janitor) activity(ctx context.Context, cutoff time.Time) (map[string]ti
 	var unaware []string
 	unreachable := false
 	for i, report := range reports {
-		// A replica whose report to the broker failed within the idle window may have had a sibling die holding untaken activity, so nothing in the window can be trusted as idle.
+		// A replica whose report failed in the idle window may have lost a sibling holding untaken activity, so nothing in the window is trusted as idle.
 		// The hold lifts one idle window after the last failure; a proxy too old to send the field reports zero.
 		if report.BrokerUnreachableAt.After(cutoff) {
 			unreachable = true

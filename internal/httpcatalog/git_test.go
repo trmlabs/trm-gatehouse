@@ -112,7 +112,7 @@ func TestGitHubAPIEntries(t *testing.T) {
 		{"POST", "/repos/Example-Org/example-app/issues/12/comments", "", "pool-a", nil},
 		{"POST", "/repos/example-org/example-app/pulls/12/comments", "", "pool-a", nil},
 		{"POST", "/repos/example-org/example-app/pulls/12/comments/99/replies", "", "pool-a", nil},
-		{"POST", "/repos/example-org/example-app/pulls/12/reviews", "", "pool-a", ErrUnlisted},
+		{"POST", "/repos/example-org/example-app/pulls/12/reviews", "", "pool-a", ErrMethod},
 		{"PUT", "/repos/example-org/example-app/pulls/12/merge", "", "pool-a", ErrUnlisted},
 		{"POST", "/repos/example-org/example-app/issues/abc/comments", "", "pool-a", ErrUnlisted},
 		{"POST", "/repos/example-org/example-app/git/refs", "", "pool-a", ErrUnlisted},
@@ -123,7 +123,7 @@ func TestGitHubAPIEntries(t *testing.T) {
 		{"GET", "/repos/example-org/example-app/pulls/12", "", "pool-a", nil},
 		{"PATCH", "/repos/example-org/example-app/pulls/12", "", "pool-a", ErrMethod},
 		{"POST", "/repos/example-org/example-app/pulls/12/ready", "", "pool-a", ErrUnlisted},
-		{"GET", "/repos/example-org/example-app/issues/12/comments", "", "pool-a", ErrMethod},
+		{"GET", "/repos/example-org/example-app/issues/12/comments", "", "pool-a", nil},
 		{"PATCH", "/repos/example-org/example-app/issues/comments/5", "", "pool-a", ErrMethod},
 		{"GET", "/repos/example-org/example-app/issues/comments/5", "", "pool-a", nil},
 		{"GET", "/repos/example-org/example-app/issues/12/labels", "", "pool-a", nil},
@@ -184,6 +184,13 @@ func TestGitHubAPIRepositoryGrants(t *testing.T) {
 		{"GET", "/repos/example-org/example-app/pulls", "head=example-org:factory/x&state=open", "list-pulls", "pull-requests", false, nil},
 		{"GET", "/repos/example-org/example-app/pulls", "q=x", "", "", false, ErrUnlisted},
 		{"GET", "/repos/example-org/example-app/issues/12/comments", "per_page=100&page=2", "list-comments", "pull-requests", false, nil},
+		{"GET", "/repos/example-org/example-app/pulls/12/comments", "per_page=100&sort=created&direction=asc", "list-review-comments", "pull-requests", false, nil},
+		{"GET", "/repos/example-org/example-app/pulls/12/comments", "state=open", "", "", false, ErrUnlisted},
+		{"GET", "/repos/example-org/example-app/pulls/12/reviews", "per_page=100&page=2", "list-reviews", "pull-requests", false, nil},
+		{"GET", "/repos/example-org/example-app/pulls/12/reviews/5/comments", "per_page=100", "list-review-thread-comments", "pull-requests", false, nil},
+		{"GET", "/repos/example-org/example-app/pulls/12/reviews/0/comments", "", "", "", false, ErrUnlisted},
+		{"POST", "/repos/example-org/example-app/pulls/12/reviews", "", "", "", false, ErrMethod},
+		{"DELETE", "/repos/example-org/example-app/pulls/12/reviews/5", "", "", "", false, ErrUnlisted},
 		{"PATCH", "/repos/example-org/example-app/pulls/12", "", "edit-pull", "pull-requests", false, nil},
 		{"PATCH", "/repos/example-org/example-app/issues/comments/5", "", "edit-comment", "pull-requests", false, nil},
 		{"GET", "/repos/example-org/example-app/issues/comments/5", "", "read-comment", "pull-requests", false, nil},
@@ -301,7 +308,7 @@ func TestGitHubOperationsMapRoutesAndScopes(t *testing.T) {
 	samples := []string{
 		"POST pulls", "GET pulls", "GET pulls/1", "PATCH pulls/1", "POST pulls/1/ready",
 		"POST issues/1/comments", "GET issues/1/comments", "POST pulls/1/comments", "POST pulls/1/comments/2/replies",
-		"PATCH issues/comments/2", "GET issues/comments/2", "POST issues/1/labels", "POST dispatches",
+		"GET pulls/1/comments", "GET pulls/1/reviews", "GET pulls/1/reviews/2/comments", "PATCH issues/comments/2", "GET issues/comments/2", "POST issues/1/labels", "POST dispatches",
 		"GET actions/runs", "GET actions/runs/1", "GET actions/runs/1/jobs", "GET actions/runs/1/artifacts", "GET actions/runs/1/logs",
 		"GET actions/runs/1/attempts/2", "GET actions/runs/1/attempts/2/jobs", "GET actions/workflows/ci.yml/runs", "GET actions/jobs/1", "GET actions/jobs/1/logs", "GET actions/artifacts/1", "GET actions/artifacts/1/zip",
 		"GET deployments", "GET deployments/1", "GET deployments/1/statuses",
@@ -312,9 +319,10 @@ func TestGitHubOperationsMapRoutesAndScopes(t *testing.T) {
 		"PUT pulls/1/update-branch", "POST actions/runs/1/rerun", "POST actions/runs/1/rerun-failed-jobs",
 	}
 	want := map[string][]string{
-		"graphql": nil, // POST /graphql only (graphql_test.go); no REST route
-		"pr.open": {"POST pulls"},
-		"pr.read": {"GET pulls/1", "GET issues/comments/2", "GET branches", "GET branches/main", "GET rules/branches/main", "GET rulesets", "GET rulesets/5",
+		"source.read": nil, // code routes also need a git entry (source_reads_test.go)
+		"graphql":     nil, // POST /graphql only (graphql_test.go); no REST route
+		"pr.open":     {"POST pulls"},
+		"pr.read": {"GET pulls/1", "GET issues/1/comments", "GET pulls/1/comments", "GET pulls/1/reviews", "GET pulls/1/reviews/2/comments", "GET issues/comments/2", "GET branches", "GET branches/main", "GET rules/branches/main", "GET rulesets", "GET rulesets/5",
 			"GET pulls/1/commits"}, // files, compare and contents also need a git entry (TestGitHubAPICodeReadsNeedClone)
 		"pr.list":    {"GET pulls", "GET issues/1/comments"},
 		"pr.comment": {"POST issues/1/comments", "POST pulls/1/comments", "POST pulls/1/comments/2/replies"},

@@ -38,7 +38,7 @@ func isGRPC(r *http.Request) bool {
 	return ct == "application/grpc" || strings.HasPrefix(ct, "application/grpc+") || strings.HasPrefix(ct, "application/grpc;")
 }
 
-// grpcCompressedRequest reports a gRPC call compressed with anything but gzip, which the broker cannot check for decoys or placeholders and so refuses; gzip is handled by grpcPlainMessages.
+// grpcCompressedRequest reports a gRPC call compressed with anything but gzip, which the broker cannot check for decoys or placeholders and so refuses.
 func grpcCompressedRequest(r *http.Request) bool {
 	enc := r.Header.Get("Grpc-Encoding")
 	return enc != "" && enc != "identity" && enc != "gzip"
@@ -92,7 +92,7 @@ func grpcBodyStatus(outcome string) int {
 	return http.StatusBadRequest
 }
 
-// authorityMatches reports whether a request inside a tunnel names the tunnel's host: target itself, the host alone on the scheme's default port, or over HTTP/2 the host alone on any port, as gRPC clients often send it.
+// authorityMatches reports whether a request inside a tunnel names the tunnel's host: target itself, the host on the default port, or over HTTP/2 on any port.
 func authorityMatches(r *http.Request, target string) bool {
 	if r.Host == target || r.Host == hostHeaderForScheme("https", target) {
 		return true
@@ -120,7 +120,8 @@ const (
 	grpcUnauthenticated    = 16
 )
 
-// grpcStatusFor maps the HTTP status of a broker refusal or non-gRPC upstream answer to a gRPC status; a passing refusal (Retry-After) is UNAVAILABLE, which clients retry, and a lasting 503 is FAILED_PRECONDITION, which they do not.
+// grpcStatusFor maps a broker refusal or non-gRPC upstream status to a gRPC status; a passing
+// refusal is UNAVAILABLE (clients retry), a lasting 503 FAILED_PRECONDITION.
 func grpcStatusFor(status int, passing bool) int {
 	switch status {
 	case http.StatusBadRequest:
@@ -254,7 +255,7 @@ func grpcCallFromResponse(resp *http.Response) *grpcCall {
 	return grpcCallFrom(resp.Request.Context())
 }
 
-// grpcStatusRecord is the status a gRPC call's audit row names, or "" when none was sent or read: the call's own, else the one the broker sent for an HTTP error.
+// grpcStatusRecord is the status a gRPC call's audit row names, or "" when none was sent or read: the call's own, else the one sent for an HTTP error.
 func grpcStatusRecord(c *grpcCall, httpStatus int) string {
 	code := c.status
 	if code < 0 && httpStatus != http.StatusOK {
@@ -323,7 +324,8 @@ func framesSafe(needles [][]byte) bool {
 	return true
 }
 
-// upstreamFor is the transport for an upstream request: HTTP/2 only when the worker's request arrived over HTTP/2, else HTTP/1.1; a request presenting a client certificate takes that certificate's transport (clientcert.go).
+// upstreamFor is the transport for an upstream request: HTTP/2 only when the worker's request
+// arrived over HTTP/2; a client certificate takes its own transport.
 func (p *Proxy) upstreamFor(out *http.Request) http.RoundTripper {
 	h2 := viaHTTP2(out.Context())
 	if presented, ok := clientCertificateFrom(out.Context()); ok {
@@ -350,7 +352,8 @@ func (p *Proxy) newUpstream(h2 bool) *http.Transport {
 	}
 	t.Protocols = new(http.Protocols)
 	t.Protocols.SetHTTP2(true)
-	// Calls share connections. Strict mode turns off HTTP/1.1 keep-alives so a request is never resent on a reused connection; without HTTP/1.1 here, an upstream not offering HTTP/2 fails the call.
+	// Calls share connections. Strict mode turns off HTTP/1.1 keep-alives so a request is never resent
+	// on a reused connection; an upstream without HTTP/2 then fails the call.
 	t.DisableKeepAlives = false
 	return t
 }

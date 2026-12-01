@@ -3,17 +3,22 @@ package mitm
 import (
 	"errors"
 	"math"
+	"net"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/trmlabs/trm-gatehouse/internal/auditchain"
 	"github.com/trmlabs/trm-gatehouse/internal/brokercore"
 	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
 // RefusalHeader names, on every catalog-adapter refusal, a fixed code from the refusals table that an agent can branch on; never request data.
-// The audit row's outcome can be more or less specific than the code. The broker strips this header from upstream responses, so its presence means the request was refused here.
+// The audit outcome can be more or less specific than the code. The broker strips this header from upstream, so its presence means refused here.
 const RefusalHeader = brokercore.RefusalHeader
+
+// RefusalRefHeader names the audit row a refusal is recorded in: its session, also on any denied_repeats row that counts this refusal.
+const RefusalRefHeader = brokercore.RefusalRefHeader
 
 // refusalKind is how one refusal code answers: a passing refusal sets retryAfter and answers 503 (429 for the requester's own rate); a lasting one keeps its 4xx, or 503 without Retry-After when only an operator can clear it.
 type refusalKind struct {
@@ -122,6 +127,7 @@ var refusals = map[string]refusalKind{
 	"automation_unlisted":       {next: "the catalog lists no Automation with this run's id; " + nextNotAllowed},
 	"automation_on_person_pool": {next: "a run a Cursor Automation started is not served on a pool for people's own runs; " + nextNotAllowed},
 	"automation_not_granted":    {next: "the catalog does not list this destination for this run's Automation; " + nextNotAllowed},
+	"automation_github_scope":   {next: "the catalog limits this Automation to other GitHub repositories or operations; " + nextNotAllowed},
 	"automation_read_only":      {next: "the catalog gives this run's Automation fetch and reads only on this GitHub destination, not pushes or pull request changes; " + nextNotAllowed},
 	"claude_owner_unlisted":     {next: "the catalog names no Automation for the person who owns this Claude session on this pool; " + nextNotAllowed},
 
@@ -134,7 +140,7 @@ var refusals = map[string]refusalKind{
 	"subagent_parent_gone":  {next: "the Automation's run that registered this subagent has ended, so the subagent no longer acts for it; stop, and start the work again from a live run."},
 }
 
-// refusalCode is the code an agent sees for an audit outcome: the outcome itself, except "pool" shows as "unlisted" and an outcome with no table entry shows as "refused".
+// refusalCode is the code an agent sees for an audit outcome: the outcome itself, except "pool" shows as "unlisted" and an unmapped outcome as "refused".
 func refusalCode(outcome string) string {
 	if outcome == "pool" {
 		return "unlisted"
@@ -188,25 +194,59 @@ func (k refusalKind) after(wait time.Duration) refusalKind {
 }
 
 // writeRefusal answers a refused request with the code in RefusalHeader, Retry-After for a passing refusal, and a one-line body; a refusal only a new connection can clear also closes this one.
-func writeRefusal(w http.ResponseWriter, status int, code string, kind refusalKind) {
+// A recorded refusal also names its request's shape in the body and its row in RefusalRefHeader.
+func writeRefusal(w http.ResponseWriter, status int, code string, kind refusalKind, request, ref string) {
 	w.Header().Set(RefusalHeader, code)
+	body := code + ": " + kind.next
+	if request != "" {
+		body += " Refused: " + request + "."
+	}
+	if ref != "" {
+		w.Header().Set(RefusalRefHeader, ref)
+		body += " Reference: " + ref + "."
+	}
 	if kind.retryAfter > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(kind.retryAfter))
 	}
 	if kind.closeConn {
 		w.Header().Set("Connection", "close")
 	}
-	http.Error(w, code+": "+kind.next, status)
+	http.Error(w, body, status)
+}
+
+// refusedRequest is the method, host and shape of path a refusal body names; none for a refusal that read no method.
+func (p *Proxy) refusedRequest(e auditchain.Event, path string) string {
+	if e.Method == "" {
+		return ""
+	}
+	out := e.Method
+	if e.Target != "" {
+		out += " " + e.Target
+	}
+	if path := shapePath(path, p.listedSegments(e.Target)); path != "" {
+		out += " " + path
+	}
+	return out
 }
 
 // refuseWith answers a refusal with no row of its own, recorded by the response row; a code with a fixed status uses it, otherwise status.
 func refuseWith(w http.ResponseWriter, status int, code string) {
 	code, status, kind := refusalFor(code, status)
-	writeRefusal(w, status, code, kind)
+	writeRefusal(w, status, code, kind, "", "")
 }
 
 func refuse(w http.ResponseWriter, code string) {
 	refuseWith(w, http.StatusServiceUnavailable, code)
+}
+
+// listedSegments is the literal catalog path segments for a refused target, or none without a catalog.
+func (p *Proxy) listedSegments(target string) map[string]bool {
+	host, portText, err := net.SplitHostPort(target)
+	port, perr := strconv.Atoi(portText)
+	if err != nil || perr != nil || !p.adapter.valid() {
+		return nil
+	}
+	return p.adapter.Catalog.Current().PathSegments(host, port)
 }
 
 // keyOutcome names a key read failure (deleted, emptied, revoked, or one a header cannot carry) apart from one that could not be read, so the agent does not wait on a refusal only an operator can clear.

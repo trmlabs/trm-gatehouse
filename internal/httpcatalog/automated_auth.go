@@ -106,7 +106,7 @@ func (a *Auth0Tokens) automatedAuthLogin(ctx context.Context, e *Entry) (Browser
 	if life < 2*time.Minute {
 		return BrowserToken{}, loginFailed(StageExpiry, resp.StatusCode)
 	}
-	// The seed needs sub and org_id, taken from the access token because password sign-in returns no idToken; one, when present, must name the same user and organization.
+	// The seed needs sub and org_id from the access token, since password sign-in returns no idToken; an idToken, when present, must name the same user and organization.
 	claims := map[string]any{"sub": access.Sub, "org_id": access.OrgID}
 	if access.Email != "" {
 		claims["email"] = access.Email // shown in the app's header

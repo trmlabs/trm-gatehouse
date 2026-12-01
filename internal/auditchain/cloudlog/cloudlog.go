@@ -331,7 +331,8 @@ func distinctCodes(codes []int) []int {
 	return slices.Compact(out)
 }
 
-// send retries 429, 5xx and transport errors with backoff; it returns the status code of each entry the API rejected, and the error names a status or class, never body text.
+// send retries 429, 5xx and transport errors with backoff; it returns the status of each entry
+// the API rejected, and errors name a status or class, never body text.
 func (s *Sink) send(body []byte) ([]int, error) {
 	wait := s.opts.Backoff
 	var last error

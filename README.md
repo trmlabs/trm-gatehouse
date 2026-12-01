@@ -145,6 +145,8 @@ for an HTTP API:
   pools: [research-agents]
 ```
 
+For source-only repository reviews, [`source.read` and an Automation’s `github` limit](docs/gatehouse/github-source-reads.md) restrict catalog-paired GitHub endpoints to named repositories and read operations. Deploy broker support and repin the validator before applying the catalog change.
+
 The broker reloads the catalog every 30 seconds. An entry that fails validation
 is left out and logged while the rest applies, so a bad edit takes that entry
 offline. A catalog that cannot be read at all, or whose remaining entries still

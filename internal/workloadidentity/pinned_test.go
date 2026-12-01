@@ -158,7 +158,8 @@ func TestProxyAttestedUnderPinnedKeys(t *testing.T) {
 	}
 }
 
-// Each signing-key refusal has its mode's own code and names the kid and peer, never any part of the token; a kid that is not a plain identifier is recorded as "invalid" plus a hash prefix.
+// Each signing-key refusal has its mode's own code and names the kid and peer, never any part of the token;
+// a kid that is not a plain identifier is recorded as "invalid" plus a hash prefix.
 func TestKeyRefusalsNameKidAndPeer(t *testing.T) {
 	f := setupPool(t)
 	ctx := context.Background()

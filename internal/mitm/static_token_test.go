@@ -106,7 +106,8 @@ func (f *staticFixture) useToken(token string) {
 	f.client = newTrustingClient(f.proxyURL, url.User(token), f.roots)
 }
 
-// A token agent is an Automation of the automations pool: its block's entry is served with the key added at the broker, every row names the pool, agent, admission and owning team, and an unlisted entry is refused.
+// A token agent is an Automation of the automations pool: its entry is served with the key
+// added at the broker, every row names the pool, agent, admission and team.
 func TestStaticTokenAgentIsServedItsOwnEntries(t *testing.T) {
 	f := newStaticFixture(t, "")
 	code, body, err := f.do(t, "POST", "/v1/chat/completions", `{}`, nil)
@@ -141,7 +142,8 @@ func TestStaticTokenAgentIsServedItsOwnEntries(t *testing.T) {
 	}
 }
 
-// Wrong token, unknown agent, expired token and a removed block are each refused at CONNECT before any credential is read, with a row naming the reason and the claimed agent id.
+// Wrong token, unknown agent, expired token and a removed block are each refused at CONNECT
+// before any credential is read, with a row naming the reason and agent id.
 func TestStaticTokenRefusalsAreAuditedBeforeAnyCredential(t *testing.T) {
 	f := newStaticFixture(t, "")
 	_, hash2, _ := agenttoken.Mint("agent-2")
@@ -254,7 +256,8 @@ func (expiredVerifier) Verify(context.Context, string) (agenttoken.Session, erro
 	return agenttoken.Session{Automation: "agent-1", Pool: "automations", Expires: parseTime("2000-01-01T00:00:00Z")}, nil
 }
 
-// A scope of the static-token kind is admitted by the static-token listener alone, which reads tokens with the agent verifier only: a Pod's or shared proxy's token is never handed to the Attestor there.
+// A static-token scope is admitted by the static-token listener alone, which reads tokens with the
+// agent verifier only; a Pod's or shared proxy's token never reaches the Attestor.
 func TestStaticTokenKindIsAdmittedOnItsOwnListenerOnly(t *testing.T) {
 	peer := netip.MustParseAddr("192.0.2.7")
 	resolve := func(p *Proxy, kinds []string) error {
@@ -298,7 +301,8 @@ type addrConn struct {
 
 func (c addrConn) RemoteAddr() net.Addr { return c.addr }
 
-// The failure budget on the static-token listener is keyed on the peer the TLS front named, never on the agent id the caller wrote, and a verifying token is never held back by it.
+// The failure budget on the static-token listener is keyed on the peer the TLS front named, never
+// on the agent id the caller wrote; a verifying token is never held back.
 func TestStaticTokenFailureBudgetIsPerPeer(t *testing.T) {
 	secret := strings.Repeat("A", 43)
 	a, b := net.Pipe()

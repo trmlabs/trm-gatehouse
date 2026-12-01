@@ -23,8 +23,8 @@ type ListLogical interface {
 
 const prefixReadConcurrency = 64
 
-// VaultPrefixLoader reads a catalog stored one secret per entry under mount/prefix: head (fields "catalog", "entries_sha256", optional "entries_names" and "automations_buckets") and entries/<name> ("entry"), plus automations/<bucket> ("automations", a JSON array string) when bucketed.
-// Terraform writes the entries, then the head, whose KV version is the catalog version; a reload whose entries do not match the head's digest returns an error and the last good catalog stays in force. Buckets are reread only when their digest changed.
+// VaultPrefixLoader reads a catalog stored one secret per entry under mount/prefix: a head, entries/<name>, and automations/<bucket> when bucketed.
+// Terraform writes the entries, then the head, whose KV version is the catalog version; a digest mismatch keeps the last good catalog.
 func VaultPrefixLoader(vault ListLogical, mount, prefix string) Loader {
 	var mu sync.Mutex
 	var lastVersion int
@@ -127,7 +127,7 @@ type automationBucket struct {
 	items  []json.RawMessage
 }
 
-// readBuckets reads the buckets whose digest differs from the last good catalog's and reuses the rest; a bucket that does not hash to the head's digest fails the reload.
+// readBuckets reads the buckets whose digest differs from the last good catalog's and reuses the rest; a digest mismatch fails the reload.
 func readBuckets(ctx context.Context, vault Logical, base string, listed interface{}, last map[string]automationBucket) (map[string]automationBucket, error) {
 	digests, err := bucketDigests(listed)
 	if err != nil {
@@ -305,7 +305,7 @@ func readEntries(ctx context.Context, vault Logical, base, field string, names [
 	return out, nil
 }
 
-// assemble rebuilds the one-document form Parse validates; with no Automations the document carries no "automations", so an older broker still reads the stored copy.
+// assemble rebuilds the one-document form Parse validates; with no Automations it omits "automations", so an older broker still reads the stored copy.
 func assemble(document string, names, entries []string, buckets map[string]automationBucket) ([]byte, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(document), &top); err != nil {

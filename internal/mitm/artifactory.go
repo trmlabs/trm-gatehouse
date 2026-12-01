@@ -13,7 +13,7 @@ import (
 	"github.com/trmlabs/trm-gatehouse/internal/httpcatalog"
 )
 
-// forwardArtifactory serves a read-only artifactory entry: the worker holds at most the placeholder, and the broker adds a JFrog token on GET and HEAD under the entry's prefixes.
+// forwardArtifactory serves a read-only artifactory entry: the worker holds at most the placeholder; the broker adds a JFrog token on GET and HEAD under the entry's prefixes.
 // A failed token exchange refuses the request; the Google token is never forwarded.
 func (p *Proxy) forwardArtifactory(w http.ResponseWriter, r *http.Request, target string, scope *brokercore.ProxyScope, event auditchain.Event, entry *httpcatalog.Entry, matchErr error) {
 	a := p.adapter
@@ -144,7 +144,7 @@ func doubleEncoded(u *url.URL) bool {
 	return err != nil || again != u.Path || strings.Contains(u.EscapedPath(), "%25")
 }
 
-// placeholderAuthorization accepts the placeholder as a Bearer token or as the password of a Basic pair with any user, which is how pip, Go, Maven and Gradle send it.
+// placeholderAuthorization accepts the placeholder as a Bearer token or as the password of a Basic pair with any user, as pip, Go, Maven and Gradle send it.
 func placeholderAuthorization(h, placeholder string) bool {
 	if h == "Bearer "+placeholder {
 		return true

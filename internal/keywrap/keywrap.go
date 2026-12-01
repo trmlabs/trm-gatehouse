@@ -63,7 +63,8 @@ func validateGCPKey(name string) error {
 	return nil
 }
 
-// awsKeyRegion checks an ARN of the form arn:PARTITION:kms:REGION:ACCOUNT:key/KEY-ID and returns its region; an alias is refused because whoever can repoint it would choose the key for the next wrap.
+// awsKeyRegion checks an ARN of the form arn:PARTITION:kms:REGION:ACCOUNT:key/KEY-ID and returns its
+// region; an alias is refused because whoever repoints it chooses the next key.
 func awsKeyRegion(arn string) (string, error) {
 	bad := fmt.Errorf("%s must be awskms://arn:PARTITION:kms:REGION:ACCOUNT:key/KEY-ID (a full key ARN, partition aws or aws-us-gov)", EnvKMS)
 	p := strings.Split(arn, ":")

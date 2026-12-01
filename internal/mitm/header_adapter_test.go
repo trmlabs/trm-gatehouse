@@ -409,7 +409,8 @@ func TestAdapterRejectsMisplacedPlaceholdersAndRoutingHeaders(t *testing.T) {
 	}
 }
 
-// A vendor taking the key as a Basic user name gets it that way; the bare placeholder or the worker's own key is refused, and an echo of the encoded key is cut off.
+// A vendor taking the key as a Basic user name gets it that way; the bare placeholder or the
+// worker's own key is refused, and an echo of the encoded key is cut off.
 func TestAdapterSendsKeyAsBasicUser(t *testing.T) {
 	f := newAdapterFixtureWith(t, "basicUser")
 	placeholder := func(r *http.Request) { r.Header.Set("Authorization", basicKey("__vault_LLM_KEY__")) }
@@ -437,7 +438,8 @@ func TestAdapterSendsKeyAsBasicUser(t *testing.T) {
 	}
 }
 
-// A vendor taking a key pair as Basic credentials gets the stored user:password key; a non-pair key is refused as lasting, and an echo of the encoded pair or the password alone is cut off.
+// A vendor taking a key pair as Basic credentials gets the stored user:password; a non-pair key
+// is refused as lasting, and an echo of the pair or password is cut off.
 func TestAdapterSendsKeyPairAsBasic(t *testing.T) {
 	f := newAdapterFixtureWith(t, "basicPair")
 	pair := "pk-synthetic-adapter:" + adapterKeyV1
@@ -490,7 +492,8 @@ func TestAdapterSendsKeyPairAsBasic(t *testing.T) {
 	}
 }
 
-// A Basic pair client with the real public key and the placeholder as secret is served; any other user name, two values, or the placeholder in the user header is refused before the vendor is called.
+// A Basic pair client with the real public key and the placeholder as secret is served; any
+// other user name or two values is refused before the vendor is called.
 func TestAdapterServesAPairClientHoldingItsPublicKey(t *testing.T) {
 	const publicKey = "pk-synthetic-adapter"
 	pair := publicKey + ":" + adapterKeyV1

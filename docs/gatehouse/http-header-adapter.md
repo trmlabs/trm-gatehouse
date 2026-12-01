@@ -35,7 +35,7 @@ Set `GATEHOUSE_HTTP_CATALOG_FILE` to a JSON file. One entry per binding:
 | Field | Rule |
 | --- | --- |
 | `host`, `port` | One exact DNS name; no wildcards or IP addresses. Port defaults to 443. A tunnel to any other host is refused before it opens. |
-| `pathPrefixes` | Matched on whole path segments: `/v1/chat` allows `/v1/chat/completions`, not `/v1/chatx`. The longest matching prefix wins. A path with `;`, a segment starting with `..`, or `.` is refused before matching. |
+| `pathPrefixes` | Matched on whole path segments: `/v1/chat` allows `/v1/chat/completions`, not `/v1/chatx`. The longest matching prefix wins. Two header entries may list the same host, port and prefix only for different pools, such as two Slack bots on `/api/chat.postMessage`: each pool resolves exactly one entry per route, and a pool granted neither is refused as for any ungranted entry. Two entries listing it for one pool both fail to load. A path with `;`, a segment starting with `..`, or `.` is refused before matching. |
 | `methods` | Any of GET, HEAD, POST, PUT, PATCH, DELETE. |
 | `header`, `scheme`, `placeholder` | Where the key goes. A worker may send exactly the placeholder there, or nothing. A worker's own value is refused. |
 | `basicUser` | The key is an HTTP Basic user name with an empty password, as axios `auth.username` and `curl -u key:` send it. The header is `Authorization` and `scheme` is unset. The worker sends its placeholder encoded the same way (set the client's key to the placeholder), or nothing. |

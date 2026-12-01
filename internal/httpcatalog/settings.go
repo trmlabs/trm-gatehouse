@@ -75,7 +75,7 @@ var reservedSettings = map[string]bool{
 	"GOBIN": true, "GOWORK": true, "GOMODCACHE": true, "PERLLIB": true,
 }
 
-// reservedPrefixes cover whole families: Gatehouse's, the runtime's, the shell's, the loader's, git's, TLS trust, the cluster's, and package managers' and interpreters'.
+// reservedPrefixes cover whole families: Gatehouse's, the runtime's, the shell's, the loader's, git's, TLS trust, the cluster's, package managers' and interpreters'.
 var reservedPrefixes = []string{"GATEHOUSE_", "AGENT_VAULT_", "CURSOR_", "BASH_", "LD_", "DYLD_", "GIT_", "SSL_", "KUBERNETES_", "PIP_", "UV_", "NPM_CONFIG_", "NODE_TLS_", "XDG_", "PYTHON"}
 
 // credentialValue matches a value shaped like a known credential.

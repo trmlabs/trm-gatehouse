@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// GitHubBudget keeps each GitHub App installation's remaining GraphQL points from GitHub's rate-limit headers and refuses a request once fewer than Floor are left.
+// GitHubBudget keeps each GitHub App installation's remaining GraphQL points from the rate-limit headers and refuses a request once fewer than Floor are left.
 // A nil *GitHubBudget admits everything and records nothing.
 type GitHubBudget struct {
 	Floor    int
@@ -47,7 +47,8 @@ func (b *GitHubBudget) clock() time.Time {
 	return time.Now()
 }
 
-// Admit lets a request costing cost points through unless the installation's remaining points, less those in flight and this request's extra points, are below the floor; a refusal says how long until GitHub resets the window.
+// Admit lets a request costing cost points through unless the installation's remaining points, less
+// those in flight, fall below the floor; a refusal says how long until reset.
 func (b *GitHubBudget) Admit(installation int64, cost int) (*BudgetTicket, time.Duration, bool) {
 	if b == nil {
 		return nil, 0, true

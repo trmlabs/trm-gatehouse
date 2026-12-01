@@ -28,6 +28,8 @@ const (
 	EventCertificate      = "proxy_certificate"   // a shared proxy was issued its serving certificate
 	EventSettings         = "automation_settings" // a sidecar was served its run's Automation settings
 	EventInjection        = "injection_flagged"   // outside text in a response matched a prompt injection rule
+	EventTranscript       = "run_transcript"      // a finished worker's sidecar handed over its run's transcripts
+	EventDeniedRepeats    = "denied_repeats"      // refusals folded into an earlier denied row with the same fields
 )
 
 // Causes are the fixed codes an upstream_error row's cause may carry.
@@ -87,7 +89,8 @@ type Row struct {
 	Cause string `json:"cause,omitempty"`
 	// Match is the SHA-256 in lower-case hex of the text an injection_flagged row matched, never the text.
 	Match string `json:"match,omitempty"`
-	// UpstreamMessage is the message of GitHub's 4xx JSON error body on a route call, bounded by MessageField; it may echo text the agent sent, so treat it as untrusted.
+	// UpstreamMessage is the message of GitHub's 4xx JSON error body on a route call, bounded
+	// by MessageField; it may echo agent text, so treat it as untrusted.
 	UpstreamMessage string `json:"upstreamMessage,omitempty"`
 	PullRequest     int64  `json:"pullRequest,omitempty"`
 	Route           string `json:"route,omitempty"`
@@ -124,8 +127,12 @@ type Row struct {
 	// ClaimedAccountSHA256 and ClaimedSessionSHA256 are 12 hex characters of the SHA-256 of a claimed value recorded as "invalid".
 	ClaimedAccountSHA256 string `json:"claimedAccountSHA256,omitempty"`
 	ClaimedSessionSHA256 string `json:"claimedSessionSHA256,omitempty"`
-	// GRPCStatus is the gRPC status code, "0" to "16", a gRPC call's row ended with: the upstream's, or the one the broker sent for a refusal; absent when none was read.
+	// GRPCStatus is the gRPC status code ("0" to "16") a gRPC call's row ended with: the upstream's, or the broker's for a refusal; absent when none was read.
 	GRPCStatus string `json:"grpcStatus,omitempty"`
+	// Repeats counts the refusals a denied_repeats row folds, seen from FirstSeen to LastSeen (RFC 3339 UTC); its session names the denied row they repeat.
+	Repeats   int64  `json:"repeats,omitempty"`
+	FirstSeen string `json:"firstSeen,omitempty"`
+	LastSeen  string `json:"lastSeen,omitempty"`
 	// chain_start: the previous boot and its last persisted checkpoint row,
 	// so a deleted boot or a truncated tail is detectable.
 	PrevBoot          uint64 `json:"prevBoot,omitempty"`
@@ -139,7 +146,7 @@ type Row struct {
 }
 
 // MACVersionCurrent is the MAC input every new row uses.
-const MACVersionCurrent = 18
+const MACVersionCurrent = 19
 
 // macInput encodes every field except MAC with explicit lengths, so no two distinct rows share an input.
 // Older versions only verify rows written before them; a row with a field its version does not cover fails (see the vNOnly helpers).
@@ -220,7 +227,11 @@ func (r Row) macInput() []byte {
 		return lengthPrefixed("gatehouse-audit-v17", fields...)
 	}
 	fields = append(fields, r.PodNamespace, r.PodName, r.ClaimedAccount, r.ClaimedSession, r.ClaimedAccountSHA256, r.ClaimedSessionSHA256)
-	return lengthPrefixed("gatehouse-audit-v18", fields...)
+	if r.MACVersion < 19 {
+		return lengthPrefixed("gatehouse-audit-v18", fields...)
+	}
+	fields = append(fields, strconv.FormatInt(r.Repeats, 10), r.FirstSeen, r.LastSeen)
+	return lengthPrefixed("gatehouse-audit-v19", fields...)
 }
 
 // v2Only reports whether a row sets a field that only the v2 MAC covers.
@@ -284,6 +295,9 @@ func (r Row) v17Only() bool { return r.TokenID != "" }
 func (r Row) v18Only() bool {
 	return r.PodNamespace != "" || r.PodName != "" || r.ClaimedAccount != "" || r.ClaimedSession != "" || r.ClaimedAccountSHA256 != "" || r.ClaimedSessionSHA256 != ""
 }
+
+// v19Only reports whether a row sets a field that only the v19 MAC covers.
+func (r Row) v19Only() bool { return r.Repeats != 0 || r.FirstSeen != "" || r.LastSeen != "" }
 
 func (r Row) computeMAC(key []byte) string {
 	h := hmac.New(sha256.New, key)

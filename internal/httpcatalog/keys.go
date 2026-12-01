@@ -26,7 +26,7 @@ func (s Secret) String() string             { return fmt.Sprintf("http-key(v%d)"
 func (s Secret) GoString() string           { return s.String() }
 func (s Secret) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(s.String())) }
 
-// Keys caches each key for TTL so the broker reads Vault about once a minute per key; a deleted key is refused (and the refusal cached) from the first read after, and only an unreachable Vault keeps a cached key in use, for up to MaxStale past TTL.
+// Keys caches each key for TTL so the broker reads Vault about once a minute per key; only an unreachable Vault keeps a cached key, up to MaxStale past TTL.
 type Keys struct {
 	Vault Logical
 	// Sources serves the keys under a listed mount from somewhere other than Vault; nil or an unlisted mount reads Vault.
@@ -57,7 +57,7 @@ const maxKeyBytes = 8192
 // ErrKeyDeleted means the source answered with no usable key (secret or version deleted, or field empty); no cached copy outlives it.
 var ErrKeyDeleted = fmt.Errorf("%w: deleted at its source", ErrKeyUnavailable)
 
-// ErrKeyNotHeaderSafe means the key holds a byte outside printable ASCII or exceeds maxKeyBytes; refused like ErrKeyDeleted, but the operator must fix the value.
+// ErrKeyNotHeaderSafe means the key holds a byte outside printable ASCII or exceeds maxKeyBytes; the operator must fix the value.
 var ErrKeyNotHeaderSafe = fmt.Errorf("%w: not header-safe", ErrKeyDeleted)
 
 func (k *Keys) settings() (time.Duration, time.Duration, time.Time) {
@@ -142,7 +142,7 @@ func (k *Keys) Invalidate(ref KeyRef) {
 	delete(k.cache, ref)
 }
 
-// KeySource reads one raw key value and its version; it returns ErrKeyUnavailable when there was no answer and ErrKeyDeleted when the source has no usable key, and never puts the value or the source's response into an error.
+// KeySource reads one raw key value and version; ErrKeyUnavailable means no answer, ErrKeyDeleted no usable key. Errors never carry the value.
 type KeySource interface {
 	ReadKey(ctx context.Context, ref KeyRef) (value string, version int, err error)
 }

@@ -106,7 +106,7 @@ func TestAutomationWriteRefusals(t *testing.T) {
 
 // Every GitHub operation is classified: only the four reads and graphql are reads, and an unknown or new operation is a write.
 func TestGitHubOperationWritesClassifiesEveryOperation(t *testing.T) {
-	reads := []string{"actions.read", "deployments.read", "graphql", "pr.list", "pr.read"}
+	reads := []string{"actions.read", "deployments.read", "graphql", "pr.list", "pr.read", "source.read"}
 	for op := range githubOperations {
 		if want := !slices.Contains(reads, op); GitHubOperationWrites(op) != want {
 			t.Errorf("%s: writes %v, want %v", op, GitHubOperationWrites(op), want)

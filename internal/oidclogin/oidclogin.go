@@ -1,4 +1,5 @@
-// Package oidclogin signs people in to the broker through one OIDC provider: discovery, an authorization request with state, nonce and PKCE, the code exchange, ID token verification and a group-to-role mapping.
+// Package oidclogin signs people in to the broker through one OIDC provider: discovery, state, nonce
+// and PKCE, the code exchange, ID token verification and group-to-role mapping.
 package oidclogin
 
 import (

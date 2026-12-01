@@ -129,7 +129,8 @@ func TestRefusalLogIsRateLimitedByReason(t *testing.T) {
 	}
 }
 
-// A signing-key refusal names the token's kid and the connection's peer; a kid that is not a plain identifier is recorded as "invalid" plus a hash prefix, and its row is still written.
+// A signing-key refusal names the token's kid and the peer; a kid that is not a plain identifier
+// is recorded as "invalid" plus a hash prefix, and its row is still written.
 func TestKeyRefusalNamesKidAndPeer(t *testing.T) {
 	peer := netip.MustParseAddr("10.20.30.40")
 	for _, c := range []struct {

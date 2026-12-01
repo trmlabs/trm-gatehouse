@@ -50,13 +50,17 @@ func (f failureLogger) Token() (*oauth2.Token, error) {
 	return token, err
 }
 
-// metadataTokens fetches the token on each call, so a server unreachable earlier recovers.
-type metadataTokens struct{}
+// metadataTokens fetches the token on each call, so a server unreachable earlier recovers; an empty scope is googleScope.
+type metadataTokens struct{ scope string }
 
-func (metadataTokens) Token() (*oauth2.Token, error) {
+func (m metadataTokens) Token() (*oauth2.Token, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	token, err := metadata.GetWithContext(ctx, "instance/service-accounts/default/token?scopes="+googleScope)
+	scope := m.scope
+	if scope == "" {
+		scope = googleScope
+	}
+	token, err := metadata.GetWithContext(ctx, "instance/service-accounts/default/token?scopes="+scope)
 	if err != nil {
 		return nil, err
 	}

@@ -180,7 +180,7 @@ func (g *GCPTokens) impersonate(ctx context.Context, b *GCPBinding, root *oauth2
 	return g.bounded(out.AccessToken, out.ExpireTime, b.LifetimeSeconds)
 }
 
-// identity mints an ID token bound to the entry's audience, with the account's email; Google fixes its life at about an hour, so it is used until a quarter of its exp is left.
+// identity mints an ID token bound to the entry's audience; Google fixes its life at about an hour, so it is used until a quarter of its exp is left.
 func (g *GCPTokens) identity(ctx context.Context, b *GCPBinding, root *oauth2.Token) (GCPToken, error) {
 	body, _ := json.Marshal(map[string]any{"audience": b.Audience, "includeEmail": true})
 	req, err := g.iamCredentials(ctx, b, root, ":generateIdToken", body)

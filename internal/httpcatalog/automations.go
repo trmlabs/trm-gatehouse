@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// Automation is one unattended agent the catalog grants access to by vendor id; its runs land on a shared pool and each request is decided for the Automation that started the run.
+// Automation is one unattended agent the catalog grants access to by vendor id; its runs share a pool, so each request is decided for the Automation that started the run.
 // Its access is only the entries listed here, whoever the run's token names.
 type Automation struct {
 	ID   string `json:"id"`
@@ -27,6 +27,8 @@ type Automation struct {
 	// Write sets where the Automation gets the pool's write grant. No key keeps the pool's grant on every entry; a key, even empty, grants exactly the git and github-api entries it names.
 	// On a listed entry it does not name, the Automation fetches and reads only. The pool's prefixes and operations stay the ceiling.
 	Write WriteList `json:"write,omitzero"`
+	// GitHub narrows this Automation's GitHub repositories and operations; entries and the pool remain the ceiling.
+	GitHub GitHubLimits `json:"github,omitempty"`
 	// TokenSHA256 makes the block an agent that proves itself with a static token: lower-case hex SHA-256, two while a rotation overlaps.
 	// Such a block is reached only by that token; removing it revokes the token at the next reload.
 	TokenSHA256 []string `json:"tokenSHA256,omitempty"`
@@ -63,7 +65,7 @@ type GumloopIdentity struct {
 	OwnerID string `json:"ownerID,omitempty"`
 }
 
-// SignedTokenIdentity names the signed-token harness and the subject claim value whose tokens are this Automation. Groups, optional, are the groups a token must carry at least one of.
+// SignedTokenIdentity names the signed-token harness and subject claim value of this Automation; Groups, optional, are groups a token must carry one of.
 type SignedTokenIdentity struct {
 	Harness string   `json:"harness"`
 	Subject string   `json:"subject"`
@@ -140,6 +142,9 @@ func (a *Automation) validate() error {
 		return err
 	}
 	if err := a.validateGoogle(); err != nil {
+		return err
+	}
+	if err := a.GitHub.validate(); err != nil {
 		return err
 	}
 	if err := a.validateClaudeOwner(); err != nil {
@@ -404,7 +409,7 @@ func indexAutomations(list []Automation, entries map[string]string) (map[string]
 	return index, nil
 }
 
-// indexSignedAgents maps each signed-token block's harness and subject to its id, and refuses a block that names no signed-token harness or shares a subject with another.
+// indexSignedAgents maps each signed-token block's harness and subject to its id, and refuses a block with no such harness or a shared subject.
 func indexSignedAgents(automations map[string]Automation, harnesses []Harness) (map[string]string, error) {
 	signed := map[string]bool{}
 	hasGroupsClaim := map[string]bool{}

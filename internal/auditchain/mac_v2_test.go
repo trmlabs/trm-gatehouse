@@ -109,9 +109,13 @@ func TestV1InputIsUnchanged(t *testing.T) {
 	if !bytes.HasPrefix(r.macInput(), []byte("gatehouse-audit-v17\x00")) {
 		t.Fatal("a v17 row does not use the v17 input")
 	}
-	r.MACVersion = MACVersionCurrent
+	r.MACVersion = 18
 	if !bytes.HasPrefix(r.macInput(), []byte("gatehouse-audit-v18\x00")) {
-		t.Fatal("a current row does not use the v18 input")
+		t.Fatal("a v18 row does not use the v18 input")
+	}
+	r.MACVersion = MACVersionCurrent
+	if !bytes.HasPrefix(r.macInput(), []byte("gatehouse-audit-v19\x00")) {
+		t.Fatal("a current row does not use the v19 input")
 	}
 }
 
@@ -146,7 +150,7 @@ func TestAuthorizationFieldEditsAreDetected(t *testing.T) {
 		"kid":             {`"kid":"invalid"`, `"kid":"k1"`},
 		"kid hash":        {`"kidSHA256":"0123456789ab"`, `"kidSHA256":"ba9876543210"`},
 		"peer":            {`"peer":"10.0.0.5"`, `"peer":"10.0.0.6"`},
-		"version":         {`"macVersion":18`, `"macVersion":17`},
+		"version":         {`"macVersion":19`, `"macVersion":18`},
 		"pod namespace":   {`"podNamespace":"agents"`, `"podNamespace":"other"`},
 		"pod name":        {`"podName":"runner-1"`, `"podName":"runner-2"`},
 		"claimed account": {`"claimedAccount":"acct-1"`, `"claimedAccount":"acct-2"`},
@@ -219,6 +223,8 @@ func TestV1RowsCannotCarryAuthorizationOrDowngrade(t *testing.T) {
 		"v15 row with an agent":      func(r *Row) { r.MACVersion, r.AgentIdentity = 15, "auto-1" },
 		"v15 row with a workload":    func(r *Row) { r.MACVersion, r.WorkloadIdentity = 15, "pod-1" },
 		"v17 row with a claim hash":  func(r *Row) { r.MACVersion, r.ClaimedAccountSHA256 = 17, "0123456789ab" },
+		"v18 row with repeats":       func(r *Row) { r.MACVersion, r.Event, r.Repeats = 18, EventDeniedRepeats, 3 },
+		"v18 row with a first seen":  func(r *Row) { r.MACVersion, r.FirstSeen = 18, "2026-11-28T00:00:00Z" },
 		"plain downgrade":            func(*Row) {},
 		"unknown version":            func(r *Row) { r.MACVersion = MACVersionCurrent + 1 },
 	} {
@@ -337,8 +343,17 @@ func TestUpgradeFromV2VerifiesAndNeverStepsDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.checkpoint(t)
+	writeMACVersion = 18
+	f.restart(t)
+	if err := f.chain.Record(Event{Event: EventDenied, Outcome: "refused", PodNamespace: "agents", PodName: "runner-1"}); err != nil {
+		t.Fatal(err)
+	}
+	f.checkpoint(t)
 	writeMACVersion = MACVersionCurrent
 	f.restart(t)
+	if err := f.chain.Record(Event{Event: EventDeniedRepeats, Outcome: "unlisted", Session: "ref-1", Repeats: 4, FirstSeen: "2026-11-28T00:00:00Z", LastSeen: "2026-11-28T00:00:30.5Z"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.chain.Record(Event{Event: EventHTTPRequest, Outcome: "admitted", PodUID: "pod-1", User: "alice@example.com", AgentIdentity: "auto-1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -349,8 +364,8 @@ func TestUpgradeFromV2VerifiesAndNeverStepsDown(t *testing.T) {
 	for _, r := range rows(t, out) {
 		versions[r.MACVersion]++
 	}
-	if versions[2] == 0 || versions[3] == 0 || versions[4] == 0 || versions[5] == 0 || versions[6] == 0 || versions[7] == 0 || versions[8] == 0 || versions[9] == 0 || versions[10] == 0 || versions[11] == 0 || versions[12] == 0 || versions[13] == 0 || versions[14] == 0 || versions[15] == 0 || versions[MACVersionCurrent] == 0 || len(versions) != 15 {
-		t.Fatalf("trail versions %v, want v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15 then v16", versions)
+	if versions[2] == 0 || versions[3] == 0 || versions[4] == 0 || versions[5] == 0 || versions[6] == 0 || versions[7] == 0 || versions[8] == 0 || versions[9] == 0 || versions[10] == 0 || versions[11] == 0 || versions[12] == 0 || versions[13] == 0 || versions[14] == 0 || versions[15] == 0 || versions[18] == 0 || versions[MACVersionCurrent] == 0 || len(versions) != 16 {
+		t.Fatalf("trail versions %v, want v2 to v15, v18, then v19", versions)
 	}
 	if report := verify(t, f.verifier(), out); len(report.Findings) != 0 {
 		t.Fatalf("upgraded trail: %v", kinds(report))
@@ -358,7 +373,7 @@ func TestUpgradeFromV2VerifiesAndNeverStepsDown(t *testing.T) {
 	parsed := rows(t, out)
 	last := parsed[len(parsed)-1]
 	key, _ := f.keys.lookup(last.KeyVersion)
-	for _, older := range []int{2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14} {
+	for _, older := range []int{2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 18} {
 		forged := Row{Type: RowType, Replica: last.Replica, Boot: last.Boot, Seq: last.Seq + 1, Time: last.Time,
 			Event: EventSessionOpen, Pool: "claude", KeyVersion: last.KeyVersion, Prev: last.MAC, MACVersion: older}
 		forged.MAC = forged.computeMAC(key)

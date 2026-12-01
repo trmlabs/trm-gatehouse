@@ -23,7 +23,7 @@ type GCPBinding struct {
 	// Audience selects an ID token: the aud claim the entry's host verifies. It excludes scopes, bucket, prefix and role.
 	Audience string `json:"audience,omitempty"`
 
-	// LifetimeSeconds bounds how long a minted token is used (default 900, at most 3600); a downscoped token also ends with the broker's own token, an ID token with its own exp.
+	// LifetimeSeconds bounds how long a minted token is used (default 900, at most 3600); a downscoped token also ends with the broker's own token.
 	LifetimeSeconds int `json:"lifetimeSeconds,omitempty"`
 }
 

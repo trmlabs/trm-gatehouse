@@ -39,6 +39,9 @@ func (s *Server) SetPersonSignIn(p PersonSignIn, passwordsOff bool) error {
 	return nil
 }
 
+// SetHeadlessStart refuses password registration of the first owner, which nobody at a terminal is there to claim.
+func (s *Server) SetHeadlessStart() { s.headlessStart = true }
+
 // PasswordsOff reports whether local password sign-in is turned off.
 func (s *Server) PasswordsOff() bool { return s.passwordsOff }
 

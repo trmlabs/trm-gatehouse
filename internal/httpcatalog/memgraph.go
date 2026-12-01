@@ -8,10 +8,10 @@ import (
 	"strings"
 )
 
-// MemgraphBinding is a graph database reached over Bolt. The broker signs in with one Vault login (username and password at Login) that never reaches a worker, and enforces the entry's access itself since Community edition has no roles. See docs/gatehouse/graph-databases.md.
+// MemgraphBinding is a graph database reached over Bolt; the broker signs in with one Vault login and enforces access itself. See docs/gatehouse/graph-databases.md.
 type MemgraphBinding struct {
 	Login KVRef `json:"login"`
-	// Access is "read" (default: read-only queries in rolled-back transactions) or "write" (graph writes commit). File loads, own commits, unlisted procedures and functions, and system queries stay refused.
+	// Access is "read" (default: read-only queries in rolled-back transactions) or "write" (graph writes commit). File loads and system queries stay refused.
 	Access string `json:"access,omitempty"`
 	// SSLMode is verify-full, the only mode outside a test deployment, which may use disable for a cluster-local host.
 	SSLMode string `json:"sslmode,omitempty"`
@@ -19,7 +19,7 @@ type MemgraphBinding struct {
 	CA         string `json:"ca,omitempty"`
 	ServerName string `json:"serverName,omitempty"`
 	MaxConns   int    `json:"maxConns,omitempty"` // 0: the broker's default budget
-	// Procedures and Functions name the procedures and module functions a query may use; every other one is refused since it can write, read server files or reach the network.
+	// Procedures and Functions name what a query may use; every other one is refused since it can write, read server files or reach the network.
 	Procedures []string `json:"procedures,omitempty"`
 	Functions  []string `json:"functions,omitempty"`
 }

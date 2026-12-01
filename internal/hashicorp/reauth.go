@@ -372,12 +372,14 @@ func (c *Client) markPolicyMissing(policy string) {
 	c.missingPolicies[policy] = true
 }
 
-// deniedReloginAfter is how old the login must be before a denied mint logs in again; a denial on a younger login means the policy is missing, which bounds logins to one a minute per replica.
+// deniedReloginAfter is how old the login must be before a denied mint logs in again; a denial on a
+// younger login means a missing policy, bounding logins to one a minute per replica.
 const deniedReloginAfter = time.Minute
 
 var errLoginLacksPolicy = errors.New("vault refused this database's session policy to the broker's current login")
 
-// reloginAfterDenial replaces a login Vault refused a database session, since a login holds only policies that existed when issued; concurrent denials share one new login.
+// reloginAfterDenial replaces a login Vault refused a database session, since a login holds only
+// policies that existed when issued; concurrent denials share one login.
 func (c *Client) reloginAfterDenial(ctx context.Context, denied string) error {
 	c.loginMu.Lock()
 	defer c.loginMu.Unlock()
@@ -424,7 +426,7 @@ func (c *Client) renewLogin(ctx context.Context, l *heldLogin, now time.Time) {
 	c.logins.mu.Unlock()
 }
 
-// revokeIdle revokes each older login once its last session ends, retrying transient failures each tick until Vault ends it at its maximum; the first failure is a warning, retries log at debug.
+// revokeIdle revokes each older login once its last session ends, retrying transient failures each tick until Vault ends it at its maximum; only the first failure warns.
 // A login whose policy lacks revoke-self is released at once.
 func (c *Client) revokeIdle(ctx context.Context) {
 	for _, l := range c.logins.idle(c.clock()) {
@@ -489,7 +491,7 @@ func (c *Client) revokeLogin(ctx context.Context, l *heldLogin) (loginRevokeResu
 	}
 }
 
-// Close stops refresh and revokes every held login with no live session; the client mints nothing afterwards. A login with a session or a failed revoke ends at its Vault maximum;
+// Close stops refresh and revokes every held login with no live session; nothing is minted afterwards. A login with a session or a failed revoke ends at its Vault maximum;
 // Token and AppRole logins are the operator's and never revoked.
 func (c *Client) Close() { c.CloseContext(context.Background()) }
 

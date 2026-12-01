@@ -214,12 +214,13 @@ func TestSubagentRouteRefusals(t *testing.T) {
 		if refusal != c.refusal || code != c.status {
 			t.Errorf("%s: %d %q, want %d %q", c.name, code, refusal, c.status, c.refusal)
 		}
-		// A refusal at the method or request shape check records no raw path; one past it records the path.
+		// A refusal at the method or request shape check records the path's shape; one past it records the path.
 		rows := f.audit.all()
 		switch got := rows[len(rows)-1].Path; {
 		case c.refusal == "method" || (c.refusal == "request_shape" && c.name != "not a run id" && c.name != "its own run"):
-			if strings.HasPrefix(got, "/v1/") {
-				t.Errorf("%s: refused row recorded raw path %q", c.name, got)
+			u, _ := url.Parse(c.url)
+			if want := shapePath(u.EscapedPath(), nil); got != want || strings.Contains(got, "x=1") {
+				t.Errorf("%s: refused row path %q, want the shape %q", c.name, got, want)
 			}
 		case c.refusal == "not_automation" || c.name == "its own run":
 			if !strings.HasPrefix(got, "/v1/subagents/") {

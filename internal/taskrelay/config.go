@@ -57,6 +57,8 @@ type FixedConfig struct {
 	DurableActivity *DurableActivityConfig `json:"durableActivity,omitempty"`
 	// AutomationSettings writes a Cursor run's Automation settings where its shells read them (self mode); see AutomationSettingsConfig.
 	AutomationSettings *AutomationSettingsConfig `json:"automationSettings,omitempty"`
+	// Transcripts hands a Cursor run's agent transcripts to the broker as the sidecar stops (self mode); see TranscriptsConfig.
+	Transcripts *TranscriptsConfig `json:"transcripts,omitempty"`
 }
 type SandboxConfig struct {
 	Namespace     string `json:"namespace"`
@@ -203,6 +205,9 @@ func (c FixedConfig) Validate(now time.Time) error {
 		return errConfig
 	}
 	if c.AutomationSettings != nil && c.AutomationSettings.validate(c) != nil {
+		return errConfig
+	}
+	if c.Transcripts != nil && c.Transcripts.validate(c) != nil {
 		return errConfig
 	}
 	if c.Shared != nil {

@@ -39,7 +39,7 @@ func automationWriteRun(automation string) runnerid.Session {
 	return runnerid.Session{Kind: runnerid.KindPerson, Subject: "owner@example.com", Owner: "user:1", Run: "bc-1", Source: "AUTOMATIONS", Automation: automation}
 }
 
-// writeGrantCatalogFor is one pool with a git and a github-api entry; five Automations differ only in their write list (empty, both, github-api only, git only, no key).
+// writeGrantCatalogFor is one pool with a git and a github-api entry; five Automations differ only in their write list.
 const writeGrantCatalogFor = `{"pools":[{"name":"pool-agent","namespace":"n","serviceAccount":"worker","identity":"cursor-automation"}],
  "entries":[
   {"name":"github-api","host":"api.example.com","kind":"github-api","pools":["pool-agent"],"git":{"appID":7,"installationID":42,"repos":[
@@ -55,15 +55,21 @@ const writeGrantCatalogFor = `{"pools":[{"name":"pool-agent","namespace":"n","se
   {"id":"auto-unkeyed","name":"unkeyed","owner":"platform-team","entries":["github","github-api"]}]}`
 
 type automationWriteFixture struct {
-	proxyURL *url.URL
-	roots    *x509.CertPool
-	audit    *adapterAudit
-	mu       sync.Mutex
-	minted   int      // tokens the broker minted
-	received []string // every request GitHub received, but the broker's reads of pull request 12 and its token mints
+	proxyURL    *url.URL
+	roots       *x509.CertPool
+	audit       *adapterAudit
+	mu          sync.Mutex
+	minted      int // tokens the broker minted
+	permissions []map[string]string
+	received    []string // every request GitHub received, but the broker's reads of pull request 12 and its token mints
 }
 
 func newAutomationWriteFixture(t *testing.T) *automationWriteFixture {
+	t.Helper()
+	return newAutomationWriteFixtureWith(t, func(doc string) string { return doc })
+}
+
+func newAutomationWriteFixtureWith(t *testing.T, change func(string) string) *automationWriteFixture {
 	t.Helper()
 	f := &automationWriteFixture{audit: &adapterAudit{}}
 	github := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -75,6 +81,7 @@ func newAutomationWriteFixture(t *testing.T) *automationWriteFixture {
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			f.mu.Lock()
 			f.minted++
+			f.permissions = append(f.permissions, body.Permissions)
 			token := fmt.Sprintf("ghs_syntheticwritegranttoken%06d", f.minted)
 			f.mu.Unlock()
 			w.WriteHeader(http.StatusCreated)
@@ -94,7 +101,7 @@ func newAutomationWriteFixture(t *testing.T) *automationWriteFixture {
 		_, _ = io.WriteString(w, `{"ok":true}`)
 	}))
 	t.Cleanup(github.Close)
-	catalog, err := httpcatalog.Parse([]byte(writeGrantCatalogFor))
+	catalog, err := httpcatalog.Parse([]byte(change(writeGrantCatalogFor)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +233,7 @@ func TestAutomationWriteGrantDecidesGitHubWrites(t *testing.T) {
 	}
 }
 
-// Over GraphQL, an Automation without the github-api write entry is served read-only gh commands and refused at the first mutation, before any lookup or token.
+// Over GraphQL, an Automation without the github-api write entry gets read-only gh commands and is refused at the first mutation, before any lookup or token.
 func TestAutomationWriteGrantDecidesGitHubGraphQL(t *testing.T) {
 	f := newGraphQLFixture(t)
 	ops := append([]string{"graphql"}, allPullRequestOps...)

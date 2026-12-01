@@ -77,7 +77,7 @@ func Open(ctx context.Context, load Loader) (*Source, error) {
 	return s, nil
 }
 
-// Start is Open for a broker that must survive a catalog outage: it loads from load, else from stored (the last accepted catalog), else starts empty and not Loaded. The Source is never nil; the error says why load failed.
+// Start is Open for a broker that must survive a catalog outage: load, else stored, else empty and not Loaded. The Source is never nil.
 // accepted, if set, runs for the version Start puts in force and each version Watch swaps in later.
 func Start(ctx context.Context, load, stored Loader, accepted func(version int, data []byte, dropped []Dropped)) (*Source, error) {
 	s := &Source{accepted: accepted}
@@ -107,7 +107,7 @@ func Start(ctx context.Context, load, stored Loader, accepted func(version int, 
 	return s, loadErr
 }
 
-// Watch polls every interval; a new version is swapped in atomically with invalid or conflicting parts left out (see ParseTolerant), so removals always take effect. An undecodable version is reported to rejected and the previous catalog stays.
+// Watch polls every interval; a new version is swapped in atomically with bad parts left out (see ParseTolerant). An undecodable version goes to rejected.
 func (s *Source) Watch(ctx context.Context, interval time.Duration, load Loader, rejected func(version int, err error)) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()

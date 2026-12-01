@@ -25,13 +25,14 @@ func mitmIPKey(r *http.Request) string {
 		host = r.RemoteAddr
 	}
 	key := "mitm:" + host
-	// On a listener admitting only proxy-attested identities, the auth-failure budget is the attested sandbox's, since every sandbox arrives from the proxy's address; elsewhere it stays per address.
+	// On a listener admitting only proxy-attested identities, the auth-failure budget is the
+	// attested sandbox's, since every sandbox arrives from the proxy's address; elsewhere it stays per address.
 	if kinds := connKinds(r.Context()); len(kinds) == 1 && kinds[0] == brokercore.KindProxyAttested {
 		if sandbox := brokercore.AttestedSandbox(r.Header.Get(brokercore.AttestationHeader)); sandbox != "" {
 			key += "/sandbox:" + sandbox
 		}
 	}
-	// A static-token listener keys failures on the peer the TLS front named in its PROXY header, never on anything the caller wrote, which would be a lockout lever or an unbounded set of budgets.
+	// A static-token listener keys failures on the peer the TLS front named in its PROXY header, never on caller-written data, which would be a lockout lever or an unbounded set of budgets.
 	if tokenListener(connKinds(r.Context())) {
 		key = "mitm:" + connKinds(r.Context())[0]
 		if peer, err := peerFromContext(r.Context()); err == nil {
@@ -41,7 +42,8 @@ func mitmIPKey(r *http.Request) string {
 	return key
 }
 
-// preAuthGated reports whether a failure budget applies. Loopback peers are exempt (see isLoopbackPeer), except on the static-token listener, where the budget only slows failed attempts: a verifying token is never held back by anyone's failures.
+// preAuthGated reports whether a failure budget applies. Loopback peers are exempt (see isLoopbackPeer) except on the static-token listener,
+// where the budget only slows failed attempts; a verifying token is never held back.
 func (p *Proxy) preAuthGated(r *http.Request) bool {
 	if p.rateLimit == nil {
 		return false
@@ -64,7 +66,7 @@ func (p *Proxy) staticTokenVerifies(r *http.Request) bool {
 	return err == nil && (!onlySignedToken(connKinds(r.Context())) || session.Source == authorize.SourceSignedToken)
 }
 
-// proxyLimitActor is the per-actor rate-limit key: the actor, plus the Pod for a verified workload, so Pods sharing one agent identity each get their own budget.
+// proxyLimitActor is the per-actor rate-limit key: the actor, plus the Pod for a verified workload, so Pods sharing one identity each get a budget.
 func proxyLimitActor(scope *brokercore.ProxyScope) string {
 	if scope.WorkloadID != "" {
 		return scope.ActorID() + "/" + scope.WorkloadID
@@ -166,7 +168,8 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	if p.refuseDecoyAtProxy(w, r, target, connectScope) {
 		return
 	}
-	// With a catalog, refuse a host the caller's pool is not granted before minting a certificate or opening a tunnel; the caller gets the same 403 whichever pools may reach the host, and only the audit row tells them apart.
+	// With a catalog, refuse a host the caller's pool is not granted before minting a certificate or
+	// opening a tunnel; the 403 is the same for every pool, only the audit row differs.
 	if p.strictCredentialProxy && p.adapter.valid() {
 		if catalog := p.adapter.Catalog.Current(); !catalog.HasHostForPool(host, port, connectScope.Pool) && !subagentRoute(catalog, host, port, connectScope.Pool) {
 			outcome := "unlisted"

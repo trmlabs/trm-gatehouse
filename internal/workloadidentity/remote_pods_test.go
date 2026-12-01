@@ -30,7 +30,8 @@ const workersIssuer = "https://container.googleapis.com/v1/projects/workers/loca
 // loadBalancer is the peer a remote sidecar's connection arrives from, not its Pod's address.
 var loadBalancer = netip.MustParseAddr("198.51.100.40")
 
-// remotePods is another cluster with sidecar workers: its signing keys and an API server serving one worker Pod to a bearer token, reached by name (example.com), never by address.
+// remotePods is another cluster with sidecar workers: its signing keys and an API server serving one
+// worker Pod to a bearer token, reached by name (example.com), never by address.
 type remotePods struct {
 	key        *rsa.PrivateKey
 	kid        string
@@ -138,7 +139,8 @@ func withRemotePods(t *testing.T, f *poolFixture, rp *remotePods) *Resolver {
 	return r
 }
 
-// A remote cluster's sidecar is admitted as a pool worker: token verified by its cluster's keys, live Pod read from its API server, admitted despite the load balancer peer; the Pod's deadline and claimed run ride on the scope.
+// A remote cluster's sidecar is admitted as a pool worker: token verified by its cluster's
+// keys, live Pod read from its API server, despite the load balancer peer.
 func TestRemoteSidecarAdmittedByItsLivePod(t *testing.T) {
 	f := setupPool(t)
 	rp := newRemotePods(t)
@@ -228,7 +230,8 @@ func TestRemoteSidecarRefusals(t *testing.T) {
 	}
 }
 
-// A remote domain admits sidecars only where the broker reads its Pods and only through a pool binding; the Pod reader names its API server by host, over HTTPS, with one known credential.
+// A remote domain admits sidecars only where the broker reads its Pods and only through a
+// pool binding; the Pod reader names its API server by host, over HTTPS.
 func TestRemotePodsValidation(t *testing.T) {
 	f := setupPool(t)
 	rp := newRemotePods(t)

@@ -22,7 +22,7 @@ type PoolStore interface {
 	GrantVaultRoleIfAbsent(ctx context.Context, actorID, actorType, vaultID, role string) (bool, error)
 }
 
-// PoolCreator marks what ProvisionPools creates (agent creator and vault provisionedBySetting); it is no user's ID and the settings API cannot write that key, so no member can forge it.
+// PoolCreator marks what ProvisionPools creates; it is no user's ID and the settings API cannot write that key, so no member can forge it.
 const PoolCreator = "workload-identity"
 
 const provisionedBySetting = "provisioned_by"
@@ -36,8 +36,8 @@ func needsProvisioning(b Binding) bool {
 	return b.Pool != "" && b.Proxy == nil && b.AgentID == "" && b.VaultID == ""
 }
 
-// ProvisionPools gives each pool binding that names a pool but no agentID or vaultID the agent and vault of that name, creating them if missing and granting proxy on the vault when no role exists. It validates the whole policy before writing and adopts only records it created itself, so a member who creates one named after a pool first fails startup closed;
-// it is idempotent, never changes an existing role or reactivates a revoked agent, and shares one timeoutSeconds deadline per pool. Bindings that carry IDs are returned unchanged.
+// ProvisionPools gives each pool binding that names a pool but no agentID or vaultID the agent and vault of that name, creating them and granting proxy;
+// it validates the whole policy first, adopts only records it created, is idempotent, and never changes an existing role or reactivates a revoked agent.
 func ProvisionPools(ctx context.Context, c Config, s PoolStore, logger *slog.Logger) (Config, error) {
 	standIn := c
 	standIn.Bindings = append([]Binding(nil), c.Bindings...)
@@ -99,7 +99,6 @@ func provision(ctx context.Context, b *Binding, s PoolStore, logger *slog.Logger
 		}, s.GetAgentByName, agentOurs); err != nil {
 			return fmt.Errorf("agent: %w", err)
 		}
-		logger.Info("workloadidentity: pool agent ready", slog.String("pool", b.Pool))
 	}
 	if vault == nil {
 		if vault, err = create(ctx, b.Pool, func(ctx context.Context, name string) (*store.Vault, error) {
@@ -107,7 +106,6 @@ func provision(ctx context.Context, b *Binding, s PoolStore, logger *slog.Logger
 		}, s.GetVault, vaultOurs); err != nil {
 			return fmt.Errorf("vault: %w", err)
 		}
-		logger.Info("workloadidentity: pool vault ready", slog.String("pool", b.Pool))
 	}
 	granted, err := s.GrantVaultRoleIfAbsent(ctx, agent.ID, "agent", vault.ID, "proxy")
 	if err != nil {
@@ -117,6 +115,8 @@ func provision(ctx context.Context, b *Binding, s PoolStore, logger *slog.Logger
 		logger.Info("workloadidentity: granted pool agent proxy on its vault", slog.String("pool", b.Pool))
 	}
 	b.AgentID, b.VaultID = agent.ID, vault.ID
+	logger.Info("workloadidentity: pool agent and vault ready", slog.String("pool", b.Pool),
+		slog.String("agent_id", agent.ID), slog.String("vault_id", vault.ID))
 	return nil
 }
 

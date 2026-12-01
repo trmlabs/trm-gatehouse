@@ -1,4 +1,4 @@
-// Package proxyactivity keeps, in the broker's shared store, when each agent Sandbox was last in use through a shared proxy, so the idle janitor's view outlives any one replica.
+// Package proxyactivity keeps, in the shared store, when each agent Sandbox was last in use through a shared proxy, so the janitor's view outlives any one replica.
 // Both calls authenticate as the proxy itself, and a proxy reads and writes only its own binding's rows, for its own namespaces.
 package proxyactivity
 
@@ -71,7 +71,7 @@ type RecordRequest struct {
 	AckedSeq int64 `json:"ackedSeq"`
 }
 
-// RecordResponse acknowledges a report: Seq is the sequence on the replica's stream. Lost says the store no longer reaches AckedSeq (a restore to an earlier point):
+// RecordResponse acknowledges a report: Seq is the replica's stream sequence. Lost says the store no longer reaches AckedSeq (a restore to an earlier point):
 // the binding's history restarted and the replica should report everything.
 type RecordResponse struct {
 	Seq  int64 `json:"seq"`
@@ -85,7 +85,7 @@ type ReadRequest struct {
 	After string `json:"after"`
 }
 
-// ReadResponse is one page of a binding's view. HistoryStarted is when the binding's history began (absent if none): the janitor deletes nothing until that is older than its idle window.
+// ReadResponse is one page of a binding's view. HistoryStarted is when its history began, absent if none; the janitor deletes nothing until that is older than its idle window.
 type ReadResponse struct {
 	RetentionSeconds int64      `json:"retentionSeconds"`
 	HistoryStarted   *time.Time `json:"historyStarted,omitempty"`
@@ -101,7 +101,8 @@ type Service struct {
 	Identifier Identifier
 	// Retention is how long a row is kept after its last use.
 	Retention time.Duration
-	// MaxRows is the most rows one binding may hold (default DefaultMaxRows) so a compromised proxy cannot grow the shared store without bound; a report past it is refused.
+	// MaxRows is the most rows one binding may hold (default DefaultMaxRows), so a compromised proxy
+	// cannot grow the shared store without bound; a report past it is refused.
 	MaxRows int
 	// MaxStreams is the most replica streams one binding may hold (default DefaultMaxStreams); a stream lives twice the retention after its last report,
 	// so a compromised proxy minting a replica per report cannot grow the store. A report starting a stream past it is refused.

@@ -13,8 +13,8 @@ import (
 	"unicode/utf8"
 )
 
-// groundcover's MCP server answers every tool on one path, and its data scope is not applied to every tool (monitor issues span every cluster and backend). So the broker forwards only initialize, the initialized notification, and tools/call for query_logs or query_metrics.
-// Every other method or tool, a batch, a repeated or unknown key, an unreadable body, and an argument that could reach another signal are refused (groundcoverMCPArguments); GET and DELETE carry no message and pass.
+// groundcover's MCP server does not apply its data scope to every tool, so only initialize, initialized, query_logs and query_metrics are forwarded.
+// Every other method or tool, a batch, a repeated or unknown key, and an argument that could reach another signal are refused; GET and DELETE pass.
 const (
 	groundcoverMCPHost = "mcp.groundcover.com"
 	groundcoverMCPPath = "/api/mcp"
@@ -42,7 +42,7 @@ const (
 	mcpTexts                // a list of strings
 )
 
-// groundcoverMCPArguments lists the arguments each tool may carry, less backend_id and tenant_uuid, which would pick another backend than the entry's X-Backend-Id. Any other argument or type is refused so no object or list hides a key groundcover reads.
+// groundcoverMCPArguments lists the arguments each tool may carry, less backend_id and tenant_uuid, which would pick another backend than the entry's X-Backend-Id.
 var groundcoverMCPArguments = map[string]map[string]mcpKind{
 	"query_logs": {"query": mcpText, "period": mcpText, "start": mcpText, "end": mcpText},
 	"query_metrics": {
@@ -52,7 +52,7 @@ var groundcoverMCPArguments = map[string]map[string]mcpKind{
 	},
 }
 
-// groundcoverCrossSignal matches gcQL's _from (any case, or a wildcard prefix such as _fr*), through which a query_logs subquery reads another signal outside the key's data scope.
+// groundcoverCrossSignal matches gcQL's _from (any case, or a wildcard prefix such as _fr*), through which a subquery reads another signal.
 var groundcoverCrossSignal = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_])(?:_from(?:[^a-z0-9_]|$)|_(?:f(?:r(?:o)?)?)?\*)`)
 
 var groundcoverSubqueryPipe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_])(?:join|union)(?:[^a-z0-9_]|$)`)
@@ -62,14 +62,14 @@ var groundcoverSubqueryFilter = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_])(?:in|co
 // groundcoverAlerts matches the ALERTS series in any case and the PromQL names that could reach it (__name__, alertname, alertstate).
 var groundcoverAlerts = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_:])(?:alerts|(?:__name__|alertname|alertstate)(?:[^a-z0-9_:]|$))`)
 
-// CheckMCP errors: ErrMCPShape (unreadable message or path), ErrMCPTool (method or tool not forwarded), ErrMCPArgument (unlisted, wrong type, or could reach another signal).
+// CheckMCP errors: ErrMCPShape (unreadable), ErrMCPTool (not forwarded), ErrMCPArgument (unlisted, wrong type, or could reach another signal).
 var (
 	ErrMCPShape    = errors.New("not one MCP message the broker reads")
 	ErrMCPTool     = errors.New("MCP method or tool not forwarded")
 	ErrMCPArgument = errors.New("MCP tool argument not forwarded")
 )
 
-// CheckMCP holds a request to groundcover's MCP server to the messages the broker forwards and returns the operation its audit row names; every other host is allowed.
+// CheckMCP holds a request to groundcover's MCP server to the messages the broker forwards and returns the audit operation; other hosts are allowed.
 func (e *Entry) CheckMCP(method, path, rawQuery string, contentTypes []string, body []byte) (string, error) {
 	if e == nil || e.Host != groundcoverMCPHost {
 		return "", nil
@@ -161,7 +161,7 @@ func (e *Entry) CheckMCP(method, path, rawQuery string, contentTypes []string, b
 	return operation, nil
 }
 
-// mcpArgument checks the type and that no string could reach another signal: no backslash, no _from, in query_logs no join or union pipe or pipe inside a subquery filter, in query_metrics no way to ALERTS.
+// mcpArgument checks the type and that no string could reach another signal: no backslash, no _from, no join or union pipe, no way to ALERTS.
 func mcpArgument(tool string, kind mcpKind, value any) bool {
 	var texts []string
 	switch v := value.(type) {
@@ -205,7 +205,7 @@ func mcpArgument(tool string, kind mcpKind, value any) bool {
 	return true
 }
 
-// mcpMessage decodes one JSON object with no repeated key, bounded depth and no control byte or U+FFFD in strings, so another parser cannot read the message differently from this one. Numbers stay json.Number.
+// mcpMessage decodes one JSON object with no repeated key, bounded depth and no control byte or U+FFFD, so another parser cannot read it differently.
 func mcpMessage(body []byte) (map[string]any, error) {
 	if !utf8.Valid(body) {
 		return nil, ErrMCPShape
@@ -292,7 +292,7 @@ func mcpPlainString(s string) bool {
 	return true
 }
 
-// mcpPipedFilter reports a pipe inside a subquery-capable filter list; the later of two ends (skipping quotes or not) counts, so a quote read differently from gcQL cannot close the list early.
+// mcpPipedFilter reports a pipe inside a subquery-capable filter list; the later of two ends counts, so a differently read quote cannot close the list early.
 func mcpPipedFilter(s string) bool {
 	for _, loc := range groundcoverSubqueryFilter.FindAllStringIndex(s, -1) {
 		open := loc[1] - 1

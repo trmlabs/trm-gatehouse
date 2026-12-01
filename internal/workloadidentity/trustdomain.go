@@ -22,32 +22,34 @@ import (
 )
 
 // TrustDomain is another cluster whose service-account tokens the broker verifies locally against its published signing keys.
-// A listed domain is always remote (the broker cannot read its Pods) and only a proxy binding may name it: the proxy in that cluster runs the Pod check and presents its own token.
+// A listed domain is always remote (the broker cannot read its Pods) and only a proxy binding may name it: the proxy in that cluster runs the Pod check.
 type TrustDomain struct {
 	Name     string `json:"name"`
 	Issuer   string `json:"issuer"`
 	Audience string `json:"audience"`
-	// Keys is "remote" or "pinned". Remote: JWKSURL is the issuer's HTTPS key address (GKE: issuer URL plus /jwks), cached and refetched so rotations need no configuration change; CAFile replaces the system roots.
-	// JWKSDialAddress (IP:port) replaces resolving the URL host, with TLS still verifying it; JWKS beside remote is a fallback used only while no live set is usable. Pinned: JWKS is the whole key set and nothing is fetched.
+	// Keys is "remote" or "pinned". Remote: JWKSURL is the issuer's HTTPS key address (GKE: issuer URL plus /jwks), cached; CAFile replaces roots.
+	// JWKSDialAddress (IP:port) replaces resolving the URL host, TLS still verifying it; JWKS beside remote is a fallback while no live set works.
 	Keys            string          `json:"keys"`
 	JWKSURL         string          `json:"jwksURL,omitempty"`
 	JWKSDialAddress string          `json:"jwksDialAddress,omitempty"`
 	CAFile          string          `json:"caFile,omitempty"`
 	JWKS            json.RawMessage `json:"jwks,omitempty"`
-	// MaxTokenLifetimeSeconds bounds accepted tokens (default 3600); a remote token is never checked against a live Pod in the broker's cluster, so its lifetime is the revocation window.
+	// MaxTokenLifetimeSeconds bounds accepted tokens (default 3600); a remote token is never checked against
+	// a live Pod in the broker's cluster, so its lifetime is the revocation window.
 	MaxTokenLifetimeSeconds int64 `json:"maxTokenLifetimeSeconds,omitempty"`
 	// Pods, when set, lets pool bindings admit sidecars in this cluster directly (see RemotePods); without it only proxy bindings are admitted.
 	Pods *RemotePods `json:"pods,omitempty"`
 }
 
-// RemotePods is how the broker reads a remote cluster's Pods so a sidecar there is admitted as a pool worker: token verified by the domain's keys, then its live Pod read on every admission and recheck.
-// The source address is not checked (across clusters it is a load balancer's); the Pod must still be running, and the token's lifetime bounds replay from elsewhere.
+// RemotePods is how the broker reads a remote cluster's Pods so a sidecar there is admitted as a pool worker: keys verify the token, then the live Pod is read.
+// The source address is not checked (across clusters it is a load balancer's); the Pod must still be running, and token lifetime bounds replay.
 type RemotePods struct {
 	// APIServer is the cluster's HTTPS control-plane origin, named by host (GKE: its DNS-based endpoint), never by address.
 	APIServer string `json:"apiServer"`
 	// CAFile, when set, replaces the system roots for the API server.
 	CAFile string `json:"caFile,omitempty"`
-	// Credential is "google" (the broker's Workload Identity access token, needing only container.pods.get) or "token-file" (TokenFile holds a bearer token re-read on every call so it can rotate).
+	// Credential is "google" (the broker's Workload Identity access token, needing only
+	// container.pods.get) or "token-file" (a bearer token re-read on every call).
 	Credential string `json:"credential"`
 	TokenFile  string `json:"tokenFile,omitempty"`
 }

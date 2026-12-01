@@ -156,7 +156,7 @@ func (a *ArtifactoryTokens) logger() *slog.Logger {
 	return slog.Default()
 }
 
-// InvalidateIf drops the cached token only if it is still t and at least artifactoryMinReexchange old, so late or repeated 401s never force an exchange per request.
+// InvalidateIf drops the cached token only if it is still t and at least artifactoryMinReexchange old, so repeated 401s never force an exchange per request.
 func (a *ArtifactoryTokens) InvalidateIf(e *Entry, t ArtifactoryToken) {
 	if e == nil || e.Artifactory == nil {
 		return

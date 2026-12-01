@@ -118,6 +118,9 @@ type Event struct {
 	UnverifiedPod bool
 	// GRPCStatus: see Row; set it with GRPCStatusField.
 	GRPCStatus string
+	// Repeats, FirstSeen and LastSeen: see Row; only a denied_repeats event sets them.
+	Repeats             int64
+	FirstSeen, LastSeen string
 }
 
 var (
@@ -203,7 +206,7 @@ func (c *Chain) Admit() error {
 // method, and every text field a bounded identifier.
 func (e Event) Validate() error {
 	switch e.Event {
-	case EventSessionOpen, EventSessionClose, EventDenied, EventHTTPRequest, EventHTTPResponse, EventTransaction, EventStateLeak, EventCertificate, EventSettings, EventInjection:
+	case EventSessionOpen, EventSessionClose, EventDenied, EventDeniedRepeats, EventHTTPRequest, EventHTTPResponse, EventTransaction, EventStateLeak, EventCertificate, EventSettings, EventInjection, EventTranscript:
 	default:
 		return ErrInvalidEvent
 	}
@@ -215,7 +218,7 @@ func (e Event) Validate() error {
 	if e.Status != 0 && (e.Status < 100 || e.Status > 599) || e.Duration < 0 {
 		return ErrInvalidEvent
 	}
-	if e.CacheAgeSec < 0 || e.PullRequest < 0 {
+	if e.CacheAgeSec < 0 || e.PullRequest < 0 || !repeatsValid(e) {
 		return ErrInvalidEvent
 	}
 	for _, v := range []string{e.Pool, e.Agent, e.PodUID, e.Binding, e.Session, e.Outcome, e.Requester, e.RequesterKind, e.RequesterOID, e.TokenSHA256, e.Tier, e.Decision, e.Kid, e.KidSHA256, e.Peer,
@@ -272,6 +275,17 @@ func (e Event) Validate() error {
 		}
 	}
 	return nil
+}
+
+// repeatsValid admits repeat fields only on a denied_repeats event, which needs a positive count and canonical UTC times in order.
+func repeatsValid(e Event) bool {
+	if e.Event != EventDeniedRepeats {
+		return e.Repeats == 0 && e.FirstSeen == "" && e.LastSeen == ""
+	}
+	first, ferr := time.Parse(time.RFC3339Nano, e.FirstSeen)
+	last, lerr := time.Parse(time.RFC3339Nano, e.LastSeen)
+	return e.Repeats > 0 && ferr == nil && lerr == nil && first.UTC().Format(time.RFC3339Nano) == e.FirstSeen &&
+		last.UTC().Format(time.RFC3339Nano) == e.LastSeen && !last.Before(first)
 }
 
 // settingName is an environment variable name, as the catalog admits one for an Automation's settings.
@@ -463,7 +477,7 @@ func GRPCStatusField(code string) string {
 // PathUnmatched is the path a refusal before authentication records when no catalog path prefix matched it.
 const PathUnmatched = "unmatched"
 
-// PathField returns path when it starts with "/" and is printable ASCII without space, quote or backslash, cut to maxPathBytes with "..." when longer, else "invalid".
+// PathField returns path when it starts with "/" and is printable ASCII without space, quote or backslash, cut to maxPathBytes with "...", else "invalid".
 func PathField(path string) string {
 	if path == "" || path == PathUnmatched {
 		return path
@@ -537,7 +551,7 @@ func (c *Chain) Record(e Event) error {
 		Kid: e.Kid, KidSHA256: e.KidSHA256, Peer: e.Peer, Serial: e.Serial, NotAfter: e.NotAfter, DNSNames: e.DNSNames, Target: e.Target,
 		Operation: e.Operation, Database: e.Database, RequesterDepartment: e.RequesterDepartment, Branch: e.Branch,
 		Source: e.Source, Automation: e.Automation, AutomationName: e.AutomationName, AutomationOwner: e.AutomationOwner,
-		Run: e.Run, ParentRun: e.ParentRun, User: e.User, AgentIdentity: e.AgentIdentity, WorkloadIdentity: e.WorkloadIdentity, TokenID: e.TokenID, PodNamespace: e.PodNamespace, PodName: e.PodName, ClaimedAccount: e.ClaimedAccount, ClaimedSession: e.ClaimedSession, ClaimedAccountSHA256: e.ClaimedAccountSHA256, ClaimedSessionSHA256: e.ClaimedSessionSHA256, GRPCStatus: e.GRPCStatus, Path: e.Path, Settings: e.Settings, GraphQLErrors: e.GraphQLErrors, Cause: e.Cause, Match: e.Match, UpstreamMessage: e.UpstreamMessage, PullRequest: e.PullRequest, Route: e.Route, GitEntry: e.GitEntry, Method: e.Method, Status: e.Status, Duration: e.Duration})
+		Run: e.Run, ParentRun: e.ParentRun, User: e.User, AgentIdentity: e.AgentIdentity, WorkloadIdentity: e.WorkloadIdentity, TokenID: e.TokenID, PodNamespace: e.PodNamespace, PodName: e.PodName, ClaimedAccount: e.ClaimedAccount, ClaimedSession: e.ClaimedSession, ClaimedAccountSHA256: e.ClaimedAccountSHA256, ClaimedSessionSHA256: e.ClaimedSessionSHA256, GRPCStatus: e.GRPCStatus, Repeats: e.Repeats, FirstSeen: e.FirstSeen, LastSeen: e.LastSeen, Path: e.Path, Settings: e.Settings, GraphQLErrors: e.GraphQLErrors, Cause: e.Cause, Match: e.Match, UpstreamMessage: e.UpstreamMessage, PullRequest: e.PullRequest, Route: e.Route, GitEntry: e.GitEntry, Method: e.Method, Status: e.Status, Duration: e.Duration})
 	c.mu.Unlock()
 	if err == nil && c.opts.OnRecord != nil {
 		c.opts.OnRecord(e)

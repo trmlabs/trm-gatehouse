@@ -1,4 +1,4 @@
-// Package runnerid verifies the Claude runner's session token locally and derives who is behind an agent session: act.sub is user:<id> or agent:<id>, and act.email (else account_email) names a person (as an Entra UPN) only in a configured domain; act.attested_by is reserved and not read.
+// Package runnerid verifies the Claude runner's session token locally and derives who is behind a session: act.sub, and act.email in a configured domain.
 // CursorVerifier does the same for Cursor run tokens (cursor.go). The token is never stored or logged; callers keep only its SHA-256.
 package runnerid
 

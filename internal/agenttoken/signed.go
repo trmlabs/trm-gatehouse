@@ -26,7 +26,8 @@ const (
 
 const defaultClockSkew = 60 * time.Second
 
-// Signed admits any platform's signed ID token from its harness profile: the issuer picks the harness (the token is still checked in full against that harness's own keys, audiences and algorithms), the configured subject claim picks the Automation, and its configured groups claim gates it. A platform is added by a catalog entry; the catalog is read per call, so a removed or changed entry applies at the next reload.
+// Signed admits any platform's signed ID token from its harness profile: the issuer only picks the harness, whose own keys,
+// audiences and algorithms still check the token in full; the subject claim picks the Automation and the groups claim gates it. The catalog is read per call.
 type Signed struct {
 	Catalog interface{ Current() httpcatalog.Catalog }
 	// Client fetches signing keys; nil gets a plain client that follows no redirect.
@@ -55,7 +56,8 @@ func (s *Signed) handlesIssuer(iss string) bool {
 	return found
 }
 
-// verifier returns the harness's verifier, rebuilt when its config changed, and forgets verifiers of harnesses no longer declared so the set follows the catalog.
+// verifier returns the harness's verifier, rebuilt when its config changed, and forgets
+// verifiers of harnesses no longer declared so the set follows the catalog.
 func (s *Signed) verifier(cat httpcatalog.Catalog, h httpcatalog.Harness) *runnerid.SignedVerifier {
 	cfg := *h.Identity.Token
 	s.mu.Lock()
@@ -125,7 +127,8 @@ func (s *Signed) verifyIssuer(ctx context.Context, token, iss string) (Session, 
 	return Session{Automation: a.ID, Pool: pool, Expires: id.Expires, Source: authorize.SourceSignedToken, Run: id.Run, Actor: id.Actor}, nil
 }
 
-// SignedByIssuer sends a token to Signed when a signed-token harness is declared for its issuer and to Fallback otherwise; a nil Fallback refuses the rest as malformed, as a token no verifier reads always was. It leaves every other verifier's behavior as it was.
+// SignedByIssuer sends a token to Signed when a signed-token harness is declared for its
+// issuer, else to Fallback; a nil Fallback refuses the rest as malformed.
 type SignedByIssuer struct {
 	Signed   *Signed
 	Fallback Verifier
