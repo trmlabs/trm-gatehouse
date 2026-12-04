@@ -89,6 +89,9 @@ func newRoutesFixtureFlag(t *testing.T, change func(catalog string) string, scre
 		if parts := strings.Split(r.URL.Path, "/"); len(parts) >= 5 {
 			kind = parts[4]
 		}
+		if r.URL.Path == "/rate_limit" {
+			kind = "actions" // the one route without a repository; it rides on actions.read
+		}
 		if kind == "commits" && strings.HasSuffix(r.URL.Path, "/check-runs") {
 			kind = "check-runs"
 		}
@@ -300,6 +303,7 @@ func TestGitHubAPIRoutesReachGitHubRebuilt(t *testing.T) {
 		{"POST", routeRepo + "/pulls/30/ready", "", `POST /graphql {"query":"` + readyMutation + `","variables":{"id":"PR_thirty"}}`},
 		{"POST", routeRepo + "/pulls/12/ready", "{}", `POST /graphql {"query":"` + readyMutation + `","variables":{"id":"PR_twelve"}}`},
 		{"GET", routeRepo + "/actions/workflows/ci.yml", "", "GET " + routeRepo + "/actions/workflows/ci.yml"},
+		{"GET", "/rate_limit", "", "GET /rate_limit"},
 		{"GET", routeRepo + "/actions/runs/9?exclude_pull_requests=true", "", "GET " + routeRepo + "/actions/runs/9?exclude_pull_requests=true"},
 		{"GET", routeRepo + "/check-runs/9/annotations?per_page=100", "", "GET " + routeRepo + "/check-runs/9/annotations?per_page=100"},
 		{"GET", routeRepo + "/commits/0123abc/check-runs?filter=latest", "", "GET " + routeRepo + "/commits/0123abc/check-runs?filter=latest"},
@@ -354,6 +358,34 @@ func TestGitHubAPIRoutesReachGitHubRebuilt(t *testing.T) {
 	f.mu.Unlock()
 	if len(scopes) != 7 {
 		t.Errorf("minted scopes %v, want seven", scopes)
+	}
+}
+
+// GET /rate_limit has no repository in its path; the broker serves it for a pool that may read Actions and refuses everything else about it.
+func TestGitHubAPIRateLimitRoute(t *testing.T) {
+	f := newRoutesFixture(t)
+	if code, body := f.post(t, "GET", "/rate_limit", "Bearer "+githubTokenPlaceholder, ""); code != 200 {
+		t.Fatalf("GET /rate_limit: %d %s", code, body)
+	}
+	if row := f.audit.last(); row.Route != "rate-limit" || row.Operation != "actions.read" || row.Outcome != "completed" || row.Binding != "github-api/example-org/example-repo" {
+		t.Errorf("row %+v", row)
+	}
+	for _, tc := range []struct {
+		method, path string
+		code         int
+		outcome      string
+	}{
+		{"POST", "/rate_limit", http.StatusMethodNotAllowed, "method"},
+		{"GET", "/rate_limit?resource=core", http.StatusForbidden, "unlisted"},
+		{"GET", "/rate_limit/core", http.StatusForbidden, "unlisted"},
+	} {
+		body := ""
+		if tc.method == "POST" {
+			body = "{}"
+		}
+		if code, got := f.post(t, tc.method, tc.path, "Bearer "+githubTokenPlaceholder, body); code != tc.code || f.audit.last().Outcome != tc.outcome {
+			t.Errorf("%s %s: %d %s, outcome %q, want %d %q", tc.method, tc.path, code, got, f.audit.last().Outcome, tc.code, tc.outcome)
+		}
 	}
 }
 

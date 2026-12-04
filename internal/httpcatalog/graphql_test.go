@@ -623,3 +623,33 @@ func TestGraphQLPullRequestListsNeedList(t *testing.T) {
 		}
 	}
 }
+
+// A client that lists pull requests with their draft/ready timeline (a CI-speed automation) needs pr.list for the list and pr.read for the nested head repository, nothing more.
+func TestGraphQLServesAPullRequestTimelineList(t *testing.T) {
+	query := `query($owner: String!, $name: String!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(first: 50, after: $cursor, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number headRefName isDraft createdAt closedAt updatedAt
+        headRepository { nameWithOwner }
+        timelineItems(first: 20, itemTypes: [READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT]) {
+          pageInfo { hasNextPage }
+          nodes { __typename ... on ReadyForReviewEvent { createdAt } ... on ConvertToDraftEvent { createdAt } }
+        }
+      }
+    }
+  }
+}`
+	body, err := json.Marshal(map[string]any{"query": query, "variables": map[string]any{"owner": "example-org", "name": "example-app", "cursor": nil}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseGitHubGraphQL(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Repo != "example-org/example-app" || !reflect.DeepEqual(got.Operations, []string{"pr.list", "pr.read"}) || got.Write != "" {
+		t.Errorf("repo %q operations %v write %q", got.Repo, got.Operations, got.Write)
+	}
+}

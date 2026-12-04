@@ -6,6 +6,9 @@
       "command": [
         "operator"
       ],
+      "depends_on": [
+        "vault"
+      ],
       "user": "65532:65532",
       "cap_drop": [
         "ALL"

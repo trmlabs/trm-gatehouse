@@ -93,9 +93,12 @@ for the task container’s running state.
 ### HTTP client compatibility
 
 CONNECT accepts an absent `Connection` header or one value of `close` or
-`keep-alive`, ignoring case. The relay discards this hop-specific header when it
-constructs the broker request. Duplicate values, lists, upgrades and caller
-identity headers remain denied; the approved target and relay proof are unchanged.
+`keep-alive`, ignoring case, plus `User-Agent`, `Proxy-Connection`, `Accept` and
+the `npm-*` and `pacote-*` headers npm 10 copies onto its CONNECT. The relay
+drops all of them: it builds the broker request from the target, its proof and
+the session alone. Any other header, including `Authorization`, `Forwarded`,
+`X-Forwarded-*`, `Via`, any other `Proxy-` header and any `Gatehouse-` header, is
+denied, as are duplicate `Connection` values, lists and upgrades.
 
 ### Multiple database connections
 

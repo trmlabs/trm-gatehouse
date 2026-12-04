@@ -68,6 +68,7 @@ func authzProxy(t *testing.T) (*Proxy, *httpcatalog.Entry, *httpcatalog.Entry) {
 
 func TestAuthorizeModel(t *testing.T) {
 	p, open, gated := authzProxy(t)
+	catalog := p.adapter.Catalog.Current()
 	cases := []struct {
 		name, pool, token string
 		entry             *httpcatalog.Entry
@@ -88,7 +89,7 @@ func TestAuthorizeModel(t *testing.T) {
 	for _, c := range cases {
 		event := auditchain.Event{}
 		ctx := withSessionToken(context.Background(), c.token)
-		_, got := p.authorize(ctx, &brokercore.ProxyScope{Pool: c.pool, AgentID: "a", WorkloadID: "pod-a"}, c.entry, &event)
+		_, got := p.authorize(ctx, &brokercore.ProxyScope{Pool: c.pool, AgentID: "a", WorkloadID: "pod-a"}, catalog, c.entry, &event)
 		if got != c.want {
 			t.Errorf("%s: got %q want %q", c.name, got, c.want)
 		}

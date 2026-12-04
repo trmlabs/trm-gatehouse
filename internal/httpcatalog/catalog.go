@@ -46,6 +46,8 @@ type Entry struct {
 	// SDKs that insist on a key still work. Only BasicPairs requires Header.
 	Placeholder string `json:"placeholder"`
 	Key         KeyRef `json:"key"`
+	// Public marks a read-only host that takes no credential: GET and HEAD to the listed prefixes, nothing injected. Plain entries only.
+	Public bool `json:"public,omitempty"`
 	// ClientCertificate, header entries only, is a Vault certificate and key presented to the upstream in the TLS handshake; neither reaches the worker.
 	ClientCertificate *ClientCertificateRef `json:"clientCertificate,omitempty"`
 	// ClientCredentials, header entries only, makes the key an access token minted from an OAuth client in Vault.
@@ -59,6 +61,10 @@ type Entry struct {
 	MaxResponseBytes int64    `json:"maxResponseBytes,omitempty"` // default 32 MiB; git and github-api 4 GiB
 	// RequestFields limit request parameters to listed values; header entries only, and a Slack entry must limit channel.
 	RequestFields []RequestField `json:"requestFields,omitempty"`
+	// SlackUnscopedReads lets a Slack entry list files.info, users.info and users.lookupByEmail, which the channel rule cannot bound.
+	SlackUnscopedReads bool `json:"slackUnscopedReads,omitempty"`
+	// SlackSocketMode serves the entry's Slack app events to listed pools over Socket Mode (slack_socket.go).
+	SlackSocketMode *SlackSocketMode `json:"slackSocketMode,omitempty"`
 	// RequestHeaders limit request headers to listed values; header entries only, and a groundcover MCP entry should limit X-Backend-Id.
 	RequestHeaders []RequestHeader `json:"requestHeaders,omitempty"`
 	// Transcript marks a model API whose bodies quote what the agent read, so a decoy found only there is not treated as presented. Header entries only.
@@ -99,8 +105,10 @@ const DefaultMaxPushCommandBytes = 16 << 20
 // GitRepo is one repository. RefPrefixes limit which refs a push may touch for every pool; PoolRefPrefixes add per-pool ones (see PushPrefixes).
 // Once either is listed a pool pushes only under shared and its own prefixes; {requester}/ (RequesterToken) confines each requester to its own segment.
 type GitRepo struct {
-	Repo            string       `json:"repo"` // owner/name
-	Access          string       `json:"access"`
+	Repo   string `json:"repo"` // owner/name
+	Access string `json:"access"`
+	// Public marks a read-only repository the broker fetches with no token; it must be outside the installation's owner.
+	Public          bool         `json:"public,omitempty"`
 	RefPrefixes     []string     `json:"refPrefixes,omitempty"`
 	PoolRefPrefixes PoolPrefixes `json:"poolRefPrefixes,omitempty"`
 	// Operations (github-api entries only) are what the pool may do here, from githubOperations; unset means DefaultGitHubOperations.
@@ -235,10 +243,11 @@ type KeyRef struct {
 }
 
 type Catalog struct {
-	entries     []Entry
-	pools       []Pool
-	harnesses   []Harness
-	automations map[string]Automation // by id
+	entries       []Entry
+	pools         []Pool
+	harnesses     []Harness
+	automations   map[string]Automation // by id
+	httpKeyOwners map[KVRef]string
 	// signedAgents maps a signed-token harness and subject (joined by NUL) to the Automation id that claims it.
 	signedAgents map[string]string
 }
@@ -433,7 +442,7 @@ func Parse(data []byte) (Catalog, error) {
 		return Catalog{}, err
 	}
 	names := map[string]bool{}
-	entryKinds := map[string]string{} // entry name: its kind
+	entryByName := map[string]Entry{}
 	users := map[KVRef]string{}
 	routes := map[string]string{}
 	kinds := map[string]string{}
@@ -450,7 +459,7 @@ func Parse(data []byte) (Catalog, error) {
 			return Catalog{}, fmt.Errorf("duplicate HTTP catalog entry %q", e.Name)
 		}
 		names[e.Name] = true
-		entryKinds[e.Name] = e.Kind
+		entryByName[e.Name] = *e
 		if err := e.validateTier(); err != nil {
 			return Catalog{}, fmt.Errorf("HTTP catalog entry %q: %w", e.Name, err)
 		}
@@ -517,14 +526,27 @@ func Parse(data []byte) (Catalog, error) {
 			}
 		}
 	}
+	if err := checkSlackSockets(file.Entries); err != nil {
+		return Catalog{}, fmt.Errorf("HTTP catalog: %w", err)
+	}
 	for _, e := range file.Entries {
 		if crossings := pullRequestCrossings(e, file.Entries); len(crossings) > 0 {
 			return Catalog{}, fmt.Errorf("HTTP catalog entries %q and %q: %w", e.Name, crossings[0].git, crossings[0].err)
 		}
 	}
-	automations, err := indexAutomations(file.Automations, entryKinds)
+	if err := checkPublicRepos(file.Entries); err != nil {
+		return Catalog{}, err
+	}
+	automations, err := indexAutomations(file.Automations, entryByName)
 	if err != nil {
 		return Catalog{}, err
+	}
+	httpKeyOwners, entryErrors, autoErrors := checkHTTPKeys(entryByName, automations, nil)
+	for name, err := range entryErrors {
+		return Catalog{}, fmt.Errorf("entry %q: %w", name, err)
+	}
+	for id, err := range autoErrors {
+		return Catalog{}, fmt.Errorf("automation %q: %w", id, err)
 	}
 	signedAgents, err := indexSignedAgents(automations, file.Harnesses)
 	if err != nil {
@@ -544,7 +566,35 @@ func Parse(data []byte) (Catalog, error) {
 			file.Pools[i].cursorServiceAccounts = serviceAccounts
 		}
 	}
-	return Catalog{entries: file.Entries, pools: file.Pools, harnesses: file.Harnesses, automations: automations, signedAgents: signedAgents}, nil
+	return Catalog{entries: file.Entries, pools: file.Pools, harnesses: file.Harnesses, automations: automations, signedAgents: signedAgents, httpKeyOwners: httpKeyOwners}, nil
+}
+
+// checkPublicRepos refuses a public repository whose owner holds a token-backed repository on any installation.
+func checkPublicRepos(entries []Entry) error {
+	owners := map[string]string{}
+	for _, e := range entries {
+		if e.Git == nil {
+			continue
+		}
+		for _, r := range e.Git.Repos {
+			owner, _, _ := strings.Cut(strings.ToLower(r.Repo), "/")
+			if _, seen := owners[owner]; !r.Public && !seen {
+				owners[owner] = e.Name
+			}
+		}
+	}
+	for _, e := range entries {
+		if e.Git == nil {
+			continue
+		}
+		for _, r := range e.Git.Repos {
+			owner, _, _ := strings.Cut(strings.ToLower(r.Repo), "/")
+			if holder, ok := owners[owner]; r.Public && ok {
+				return fmt.Errorf("entry %q: public repository %s has an owner with a token-backed repository in entry %q", e.Name, r.Repo, holder)
+			}
+		}
+	}
+	return nil
 }
 
 // pathRoutes keys a path prefix route: per pool on a header entry, since Match picks the requesting pool's entry, else once.
@@ -618,6 +668,9 @@ func (e *Entry) normalize() error {
 	if !hostPattern.MatchString(e.Host) || len(e.Host) > 253 || strings.Trim(labels[len(labels)-1], "0123456789") == "" {
 		return errors.New("host must be an exact DNS name; wildcards and IPs are not allowed")
 	}
+	if e.Host == SlackSocketHost {
+		return fmt.Errorf("host %s is the broker's Socket Mode name and takes no entry", SlackSocketHost)
+	}
 	if e.Port == 0 {
 		e.Port = 443
 		if e.Kind == "postgres" {
@@ -635,6 +688,9 @@ func (e *Entry) normalize() error {
 	}
 	if e.Kind != "" && len(e.RequestHeaders) > 0 {
 		return errors.New("requestHeaders apply to header entries only")
+	}
+	if e.Kind != "" && e.SlackSocketMode != nil {
+		return errors.New("slackSocketMode applies to header entries only")
 	}
 	if e.Kind != "" && e.Transcript {
 		return errors.New("transcript applies to header entries only")
@@ -661,6 +717,9 @@ func (e *Entry) normalize() error {
 	if e.CursorKeyExchange && (e.Kind != "" || !e.HeaderCredential()) {
 		return errors.New("cursorKeyExchange applies to header entries with a header only")
 	}
+	if e.Public && e.Kind != "" {
+		return errors.New("public applies to plain HTTP entries only")
+	}
 	switch e.Kind {
 	case "postgres":
 		return e.normalizePostgres()
@@ -680,8 +739,8 @@ func (e *Entry) normalize() error {
 			return err
 		}
 		for _, r := range e.Git.Repos {
-			if r.Access != "write" || len(r.RefPrefixes) > 0 || len(r.PoolRefPrefixes) > 0 {
-				return fmt.Errorf("github-api repository %s must have access write (open pull requests) and no ref prefixes", r.Repo)
+			if len(r.RefPrefixes) > 0 || len(r.PoolRefPrefixes) > 0 {
+				return fmt.Errorf("github-api repository %s must have no ref prefixes", r.Repo)
 			}
 			if err := r.normalizeGitHubAPI(e.Pools); err != nil {
 				return err
@@ -721,11 +780,22 @@ func (e *Entry) normalize() error {
 			return fmt.Errorf("method %q not supported", m)
 		}
 	}
-	if e.HeaderCredential() {
+	switch {
+	case e.Public:
+		if e.Header != "" || e.Scheme != "" || e.BasicUser || e.BasicPair || e.BasicPairs != nil || e.PairUserHeader != "" || e.Placeholder != "" || e.Key != (KeyRef{}) ||
+			e.ClientCertificate != nil || e.ClientCredentials != nil || e.CursorKeyExchange || e.Transcript || len(e.ForwardHeaders) > 0 {
+			return errors.New("a public entry takes no credential settings and forwards no worker headers")
+		}
+		for _, m := range e.Methods {
+			if m != "GET" && m != "HEAD" {
+				return fmt.Errorf("a public entry allows GET and HEAD only, not %s", m)
+			}
+		}
+	case e.HeaderCredential():
 		if err := e.normalizeHeaderCredential(); err != nil {
 			return err
 		}
-	} else if e.ClientCertificate == nil || e.Scheme != "" || e.BasicUser || e.BasicPair || e.Placeholder != "" || e.Key != (KeyRef{}) {
+	case e.ClientCertificate == nil || e.Scheme != "" || e.BasicUser || e.BasicPair || e.Placeholder != "" || e.Key != (KeyRef{}):
 		return errors.New("a header entry needs a header, placeholder and key, unless it has a clientCertificate and none of them")
 	}
 	if len(e.Pools) == 0 {
@@ -761,10 +831,16 @@ func (e *Entry) normalize() error {
 	if err := e.normalizeRequestFields(); err != nil {
 		return err
 	}
+	if err := e.normalizeSlackSocketMode(); err != nil {
+		return err
+	}
 	if err := e.normalizeRequestHeaders(); err != nil {
 		return err
 	}
 	sort.Strings(e.Methods)
+	if e.HeaderCredential() && e.Key == (KeyRef{}) && e.BasicPairs == nil && e.ClientCertificate == nil && e.ClientCredentials == nil && !plainReadHTTPKey(*e) && !slackBindable(*e) {
+		return errors.New("only GET/HEAD plain-header entries and Slack Bearer entries can require an Automation key")
+	}
 	return nil
 }
 
@@ -794,7 +870,7 @@ func (e *Entry) normalizeHeaderCredential() error {
 	} else if e.ClientCredentials != nil {
 		return e.normalizeClientCredentials()
 	}
-	if prefix, _ := keyPath(); e.BasicPairs == nil && !e.Key.valid() {
+	if prefix, _ := keyPath(); e.BasicPairs == nil && e.Key != (KeyRef{}) && !e.Key.valid() {
 		return fmt.Errorf("key needs a KV mount, a path under %s/ and a field", prefix)
 	}
 	return nil
@@ -925,6 +1001,9 @@ func (e *Entry) normalizeGit() error {
 		seen[r.Repo] = true
 		if r.Access != "read" && r.Access != "write" {
 			return fmt.Errorf("repository %s access must be read or write", r.Repo)
+		}
+		if r.Public && (e.Kind != "git" || r.Access != "read") {
+			return fmt.Errorf("repository %s: public applies to read-only repositories of a git entry", r.Repo)
 		}
 		if r.Access == "read" && (len(r.RefPrefixes) > 0 || len(r.PoolRefPrefixes) > 0) {
 			return fmt.Errorf("repository %s is read-only; ref prefixes apply to pushes", r.Repo)
@@ -1163,6 +1242,9 @@ func gitListings(entries []Entry, repo string) []gitListing {
 
 // normalizeGitHubAPI checks operations are in the vocabulary, lists are distinct, and poolOperations name granted pools and the repository's operations.
 func (r *GitRepo) normalizeGitHubAPI(pools []string) error {
+	if r.Access == "read" && len(r.Operations) == 0 {
+		return fmt.Errorf("github-api repository %s with access read needs explicit read-only operations", r.Repo)
+	}
 	if r.Operations != nil && len(r.Operations) == 0 {
 		return fmt.Errorf("repository %s: list at least one operation, or leave operations unset for the default", r.Repo)
 	}
@@ -1170,6 +1252,9 @@ func (r *GitRepo) normalizeGitHubAPI(pools []string) error {
 	for _, op := range r.Operations {
 		if _, ok := githubOperations[op]; !ok || seenOp[op] {
 			return fmt.Errorf("repository %s: unknown or duplicate operation %q", r.Repo, op)
+		}
+		if r.Access == "read" && GitHubOperationWrites(op) {
+			return fmt.Errorf("github-api repository %s with access read cannot grant %s", r.Repo, op)
 		}
 		seenOp[op] = true
 	}
@@ -1342,7 +1427,7 @@ func (c Catalog) GitMatch(host string, port int, method, path, rawQuery, pool st
 	return GitRequest{}, true, ErrUnlisted
 }
 
-// GitHubAPIMatch routes a request to a github-api entry; ok is false when the host has none. Only routes in githubAPIRoutes exist.
+// GitHubAPIMatch routes a request to a github-api entry; ok is false when the host has none. Only routes in githubAPIRoutes exist, plus GET /rate_limit.
 // A route whose operation the pool lacks is ErrPool (forPool); reviews, merging and other pushes are unlisted.
 func (c Catalog) GitHubAPIMatch(host string, port int, method, path, rawQuery, pool string) (GitRequest, bool, error) {
 	host = strings.ToLower(host)
@@ -1354,6 +1439,9 @@ func (c Catalog) GitHubAPIMatch(host string, port int, method, path, rawQuery, p
 	}
 	if len(hostEntries) == 0 {
 		return GitRequest{}, false, nil
+	}
+	if path == "/rate_limit" {
+		return c.gitHubRateLimit(hostEntries, method, rawQuery, pool)
 	}
 	parts := strings.Split(path, "/")
 	if len(parts) < 4 || parts[0] != "" || parts[1] != "repos" {
@@ -1453,6 +1541,51 @@ func (c Catalog) GitHubAPIMatch(host string, port int, method, path, rawQuery, p
 		}
 	}
 	return GitRequest{}, true, ErrUnlisted
+}
+
+// gitHubRateLimit serves GET /rate_limit, the one github-api route without a repository in its path, on actions.read.
+// It starts on the first repository the pool may read Actions of; RebindRateLimit moves it to one the requester's limit allows, within that entry.
+func (c Catalog) gitHubRateLimit(hostEntries []*Entry, method, rawQuery, pool string) (GitRequest, bool, error) {
+	const op = "actions.read"
+	var listed *Entry // the first entry that lists the pool, so a refusal never names another pool's entry
+	for _, e := range hostEntries {
+		if contains(e.Pools, pool) {
+			listed = e
+			break
+		}
+	}
+	if method != http.MethodGet {
+		return GitRequest{Entry: listed}, true, ErrMethod
+	}
+	if rawQuery != "" {
+		return GitRequest{}, true, ErrUnlisted
+	}
+	for _, e := range hostEntries {
+		if !contains(e.Pools, pool) {
+			continue
+		}
+		for _, r := range e.Git.Repos {
+			if r = c.forPool(r, pool); r.Allows(op) {
+				return GitRequest{Entry: e, Repo: r, Route: "rate-limit", Operation: op, Method: method, Permissions: githubOperations[op]}, true, nil
+			}
+		}
+	}
+	return GitRequest{Entry: listed}, true, ErrPool
+}
+
+// RebindRateLimit points a rate-limit request at the first repository of its entry that the pool may read Actions of and allow accepts, so an Automation
+// limited to one repository is served through that one. With none it leaves the request as it is, and the requester's own limit refuses it.
+func (c Catalog) RebindRateLimit(g GitRequest, pool string, allow func(repo string) bool) GitRequest {
+	if g.Route != "rate-limit" || g.Entry == nil {
+		return g
+	}
+	for _, r := range g.Entry.Git.Repos {
+		if r = c.forPool(r, pool); r.Allows(g.Operation) && allow(r.Repo) {
+			g.Repo = r
+			return g
+		}
+	}
+	return g
 }
 
 // GitHubAPIRepos returns every repository the host's entries list that the pool is granted, with head prefixes as for a REST write.
@@ -1882,6 +2015,9 @@ func (c Catalog) PathSegments(host string, port int) map[string]bool {
 
 func (c Catalog) HasHost(host string, port int) bool {
 	host = strings.ToLower(host)
+	if host == SlackSocketHost && port == 443 && c.anySlackSocket(func(*Entry) bool { return true }) {
+		return true
+	}
 	for _, e := range c.entries {
 		if !databaseKind(e.Kind) && e.Host == host && e.Port == port {
 			return true
@@ -1896,6 +2032,9 @@ func (c Catalog) HasHost(host string, port int) bool {
 // HasHostForPool reports whether an entry granted to pool names host and port, so a caller learns nothing about other pools' hosts.
 func (c Catalog) HasHostForPool(host string, port int, pool string) bool {
 	host = strings.ToLower(host)
+	if host == SlackSocketHost && port == 443 && c.slackSocketEntry(pool) != nil {
+		return true
+	}
 	for _, e := range c.entries {
 		if !contains(e.Pools, pool) {
 			continue
@@ -1979,6 +2118,9 @@ func (c Catalog) GitScope(installation int64) GitHubScope {
 			continue
 		}
 		for _, r := range e.Git.Repos {
+			if r.Public {
+				continue
+			}
 			s.Repos = append(s.Repos, r.Repo)
 			if e.Kind == "github-api" {
 				s.PullRequests = s.PullRequests || r.grantsScope("pull-requests") || r.grantsScope("update-branch")

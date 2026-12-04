@@ -45,7 +45,7 @@ func (p *Proxy) forwardArtifactory(w http.ResponseWriter, r *http.Request, targe
 		deny(http.StatusBadRequest, "query")
 		return
 	}
-	if r.URL.IsAbs() || !authorityMatches(r, target) || r.URL.User != nil || r.URL.Fragment != "" || unsafePath(r.URL.Path) || doubleEncoded(r.URL) || containsPlaceholder(r.URL.RawQuery) ||
+	if r.URL.IsAbs() || !authorityMatches(r, target) || r.URL.User != nil || r.URL.Fragment != "" || unsafePath(r.URL.Path) || doubleEncoded(r.URL) || encodedSlash(r.URL) || containsPlaceholder(r.URL.RawQuery) ||
 		containsPlaceholder(r.URL.RawPath) || r.Header.Get("Upgrade") != "" || r.Header.Get("Content-Encoding") != "" || len(r.Trailer) > 0 || r.ContentLength > 0 || len(r.TransferEncoding) > 0 {
 		deny(http.StatusBadRequest, "request_shape")
 		return
@@ -142,6 +142,17 @@ func base64Alignments(token string) [][]byte {
 func doubleEncoded(u *url.URL) bool {
 	again, err := url.PathUnescape(u.Path)
 	return err != nil || again != u.Path || strings.Contains(u.EscapedPath(), "%25")
+}
+
+// encodedSlash is true for any %2f except one inside an @scope segment, the only place npm sends one (@scope%2fname).
+func encodedSlash(u *url.URL) bool {
+	for _, seg := range strings.Split(strings.ToLower(u.EscapedPath()), "/") {
+		at := strings.Index(seg, "%2f")
+		if at >= 0 && (!strings.HasPrefix(seg, "@") || strings.Contains(seg[:at], "%") || strings.Contains(seg[at+3:], "%2f")) {
+			return true
+		}
+	}
+	return false
 }
 
 // placeholderAuthorization accepts the placeholder as a Bearer token or as the password of a Basic pair with any user, as pip, Go, Maven and Gradle send it.

@@ -834,3 +834,51 @@ func TestArtifactoryRepoPrefix(t *testing.T) {
 		}
 	}
 }
+
+func TestArtifactoryNpmVersionMetadata(t *testing.T) {
+	e := packageRoutesEntry()
+	const npm = "/artifactory/api/npm/npm-virtual/"
+	for path, want := range map[string]bool{
+		npm + "npm/10.8.2":                             true,
+		npm + "npm/latest":                             true,
+		npm + "typescript/5.0.0-beta.1":                true,
+		npm + "left-pad/1.3.0+build.7":                 true,
+		npm + "react/next":                             true,
+		npm + "@types/node/22.10.2":                    true,
+		npm + "@acme/gadget-kit/3.1.0-next.8.2":        true,
+		npm + "@acme/gadget-kit/v10-lts":               true,
+		npm + "@acme/api/latest":                       true,
+		npm + "npm/10.8.2/":                            false,
+		npm + "npm/10.8.2/extra":                       false,
+		npm + "npm/01.8.2":                             false,
+		npm + "npm/1.2":                                false,
+		npm + "npm/readme.txt":                         false,
+		npm + "npm/-rev":                               false,
+		npm + "npm/auth":                               false,
+		npm + "npm/api":                                false,
+		npm + "npm/.hidden":                            false,
+		npm + "npm/" + strings.Repeat("a", 65):         false,
+		npm + "auth/1.0.0":                             false,
+		npm + "api/latest":                             false,
+		npm + "-/1.0.0":                                false,
+		npm + "-/whoami":                               false,
+		npm + "-/v1/search":                            false,
+		npm + "-/user/org.couchdb.user:alice":          false,
+		npm + "-/npm/v1/tokens":                        false,
+		npm + "-/v1/login":                             false,
+		npm + "-/package/npm/dist-tags":                false,
+		npm + "-/package/npm/dist-tags/latest":         false,
+		npm + "@acme/gadget-kit/1.0.0/extra":           false,
+		npm + "@acme/-x/1.0.0":                         false,
+		npm + "@-x/kit/1.0.0":                          false,
+		npm + "@acme/gadget-kit/kit/1.0.0":             false,
+		npm + "lodash/4.17.21/-/lodash-4.17.21.tgz":    false,
+		"/artifactory/api/go/go-virtual/npm/10.8.2":    false,
+		"/artifactory/api/pypi/pypi-virtual/npm/1.0.0": false,
+		"/artifactory/golang-sumdb-remote/npm/latest":  false,
+	} {
+		if got := e.ArtifactoryAllowsPath(path); got != want {
+			t.Errorf("%s: allowed=%v, want %v", path, got, want)
+		}
+	}
+}

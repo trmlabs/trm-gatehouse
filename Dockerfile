@@ -26,7 +26,10 @@ ARG POSTHOG_API_KEY=
 
 WORKDIR /src
 COPY go.mod go.sum ./
+# Private builds supply the Go mirrors through secrets. Public exports use Go's defaults.
 RUN --mount=type=secret,id=build_ca \
+    --mount=type=secret,id=goproxy,env=GOPROXY \
+    --mount=type=secret,id=gosumdb,env=GOSUMDB \
     if [ -s /run/secrets/build_ca ]; then \
       cat /etc/ssl/certs/ca-certificates.crt /run/secrets/build_ca > /tmp/build-ca.pem \
       && SSL_CERT_FILE=/tmp/build-ca.pem go mod download \
@@ -34,7 +37,9 @@ RUN --mount=type=secret,id=build_ca \
     else go mod download; fi
 COPY . .
 COPY --from=frontend /internal/server/webdist /src/internal/server/webdist
-RUN mkdir -p /rootfs/usr/local/bin /rootfs/data/.agent-vault \
+RUN --mount=type=secret,id=goproxy,env=GOPROXY \
+    --mount=type=secret,id=gosumdb,env=GOSUMDB \
+    mkdir -p /rootfs/usr/local/bin /rootfs/data/.agent-vault \
     && chown -R 65532:65532 /rootfs/data \
     && GOFIPS140=v1.0.0 CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w \
     -X github.com/trmlabs/trm-gatehouse/cmd.version=${VERSION} \

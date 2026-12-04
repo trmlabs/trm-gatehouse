@@ -17,9 +17,9 @@ import (
 // injectionRoutes are the GitHub REST routes whose responses carry text outside authors wrote, including file patches and commit messages.
 var injectionRoutes = map[string]bool{"read-pull": true, "list-pulls": true, "list-comments": true, "list-review-comments": true, "list-reviews": true, "list-review-thread-comments": true, "read-comment": true, "pull-files": true, "compare": true, "pull-commits": true, "source-commits": true, "source-commit": true, "git-commit": true}
 
-// injectionOperation reports whether an HTTP row's operation reads Slack messages.
+// injectionOperation reports whether an HTTP row's operation reads Slack messages or a file's preview.
 func injectionOperation(op string) bool {
-	return op == "slack.conversations_history" || op == "slack.conversations_replies" || strings.HasPrefix(op, "slack.search_")
+	return op == "slack.conversations_history" || op == "slack.conversations_replies" || op == "slack.files_info" || strings.HasPrefix(op, "slack.search_")
 }
 
 // screenRoute returns the audit route for a screened response and whether it is screened.

@@ -3,6 +3,8 @@ package netguard
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
+	"io"
 	"log"
 	"log/slog"
 	"net"
@@ -409,7 +411,7 @@ func TestSafeDialer_FallsBackToOtherAddressFamily(t *testing.T) {
 	listener := listenTCP(t, "tcp4", "127.0.0.1:0")
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
 	d := newSafeDialer(true, nil)
-	d.Resolver = fakeResolver(t, map[string][]netip.Addr{
+	d.Resolver = fakeResolver(map[string][]netip.Addr{
 		"dual.test.": {netip.MustParseAddr("::1"), netip.MustParseAddr("127.0.0.1")},
 	})
 	policy := d.ControlContext
@@ -437,7 +439,7 @@ func TestSafeDialer_SilentlyDroppedFamilyDoesNotStall(t *testing.T) {
 	listener := listenTCP(t, "tcp4", "127.0.0.1:0")
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
 	d := newSafeDialer(true, nil)
-	d.Resolver = fakeResolver(t, map[string][]netip.Addr{
+	d.Resolver = fakeResolver(map[string][]netip.Addr{
 		"dual.test.": {netip.MustParseAddr("::1"), netip.MustParseAddr("127.0.0.1")},
 	})
 	policy := d.ControlContext
@@ -477,7 +479,7 @@ func TestSafeDialer_SkipsBlockedAddresses(t *testing.T) {
 	// Loopback is blocked except for the allowlisted 127.0.0.1, so ::1 (tried
 	// first on hosts with IPv6) must be refused and 127.0.0.1 used instead.
 	d := newSafeDialer(false, ParseCIDRList("127.0.0.1", "test"))
-	d.Resolver = fakeResolver(t, map[string][]netip.Addr{
+	d.Resolver = fakeResolver(map[string][]netip.Addr{
 		"mixed.test.": {netip.MustParseAddr("::1"), netip.MustParseAddr("127.0.0.1")},
 	})
 	policy := d.ControlContext
@@ -514,7 +516,7 @@ func TestSafeDialer_SkipsBlockedAddresses(t *testing.T) {
 
 func TestSafeDialer_AllAddressesBlocked(t *testing.T) {
 	d := newSafeDialer(false, nil)
-	d.Resolver = fakeResolver(t, map[string][]netip.Addr{
+	d.Resolver = fakeResolver(map[string][]netip.Addr{
 		"blocked.test.": {
 			netip.MustParseAddr("169.254.169.254"),
 			netip.MustParseAddr("10.1.2.3"),
@@ -554,33 +556,28 @@ func acceptAndClose(t *testing.T) net.Listener {
 	return listener
 }
 
-// fakeResolver returns a resolver backed by an in-process DNS server answering A and AAAA from records, NXDOMAIN otherwise.
-func fakeResolver(t *testing.T, records map[string][]netip.Addr) *net.Resolver {
-	t.Helper()
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen dns: %v", err)
-	}
-	t.Cleanup(func() { _ = pc.Close() })
-
-	go func() {
-		buf := make([]byte, 1500)
-		for {
-			n, from, err := pc.ReadFrom(buf)
-			if err != nil {
-				return
-			}
-			if resp, err := fakeDNSAnswer(buf[:n], records); err == nil {
-				_, _ = pc.WriteTo(resp, from)
-			}
-		}
-	}()
-
+// Use the resolver's stream framing so the fixture works when CI blocks loopback UDP.
+func fakeResolver(records map[string][]netip.Addr) *net.Resolver {
 	return &net.Resolver{
 		PreferGo: true,
-		Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			var d net.Dialer
-			return d.DialContext(ctx, "udp", pc.LocalAddr().String())
+		Dial: func(_ context.Context, _, _ string) (net.Conn, error) {
+			client, server := net.Pipe()
+			go func() {
+				defer server.Close()
+				var size uint16
+				if err := binary.Read(server, binary.BigEndian, &size); err != nil {
+					return
+				}
+				query := make([]byte, size)
+				if _, err := io.ReadFull(server, query); err != nil {
+					return
+				}
+				if response, err := fakeDNSAnswer(query, records); err == nil {
+					frame := binary.BigEndian.AppendUint16(nil, uint16(len(response)))
+					_, _ = server.Write(append(frame, response...))
+				}
+			}()
+			return client, nil
 		},
 	}
 }
@@ -639,7 +636,7 @@ func TestSafeDialer_AllAnswersBlockedNeverConnect(t *testing.T) {
 			listener := listenTCP(t, "tcp4", "127.0.0.1:0")
 			_, port, _ := net.SplitHostPort(listener.Addr().String())
 			d := tc.dialer()
-			d.Resolver = fakeResolver(t, map[string][]netip.Addr{
+			d.Resolver = fakeResolver(map[string][]netip.Addr{
 				"blocked.test.": {
 					netip.MustParseAddr("127.0.0.1"),
 					netip.MustParseAddr("::1"),
@@ -979,7 +976,7 @@ func TestPrivateHostsAllowOnlyListedNames(t *testing.T) {
 		}
 	}()
 	_, port, _ := net.SplitHostPort(listener.Addr().String())
-	resolver := fakeResolver(t, map[string][]netip.Addr{
+	resolver := fakeResolver(map[string][]netip.Addr{
 		"vault.example.internal.":     {netip.MustParseAddr("127.0.0.1")},
 		"orders.db.example.internal.": {netip.MustParseAddr("127.0.0.1")},
 		"vendor.example.com.":         {netip.MustParseAddr("127.0.0.1")},

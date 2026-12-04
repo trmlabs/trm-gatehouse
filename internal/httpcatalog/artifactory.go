@@ -300,6 +300,11 @@ func (e *Entry) ArtifactoryAllowsPath(path string) bool {
 	if !dir && strings.HasPrefix(best, "/artifactory/api/npm/") && ((len(segs) == 1 && segOK(0) && !scoped) || (len(segs) == 2 && scoped && scopeName(segs[0]) && segOK(1))) {
 		return true
 	}
+	// npm version metadata, as Corepack and npm view fetch it: <pkg>/<version or dist-tag> or @scope/<pkg>/<version or dist-tag>.
+	if !dir && strings.HasPrefix(best, "/artifactory/api/npm/") && npmVersionOrTag(segs[len(segs)-1]) &&
+		((len(segs) == 2 && segOK(0) && !scoped) || (len(segs) == 3 && scoped && scopeName(segs[0]) && segOK(1))) {
+		return true
+	}
 	// pypi simple index: simple/ or simple/<project>/
 	if segs[0] == "simple" && dir && len(segs) <= 2 {
 		return len(segs) == 1 || segOK(1)
@@ -330,7 +335,14 @@ func (e *Entry) ArtifactoryAllowsPath(path string) bool {
 var (
 	npmDownloadVersion = regexp.MustCompile(`^[0-9][0-9A-Za-z.+-]{0,63}$`)
 	npmDownloadSum     = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	npmSemver          = regexp.MustCompile(`^(0|[1-9][0-9]{0,15})\.(0|[1-9][0-9]{0,15})\.(0|[1-9][0-9]{0,15})(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
+	npmDistTag         = regexp.MustCompile(`^[A-Za-z][0-9A-Za-z-]{0,63}$`)
 )
+
+// npmVersionOrTag is an exact semver or a dist-tag such as latest; a dist-tag never takes a dot, so file names stay out.
+func npmVersionOrTag(seg string) bool {
+	return len(seg) <= 64 && (npmSemver.MatchString(seg) || (npmDistTag.MatchString(seg) && !contains(artifactoryRouteSegments, seg)))
+}
 
 func sumdbOffset(prefix string) int {
 	if artifactoryRepoPrefix(prefix) {

@@ -92,6 +92,7 @@ network isolation or support for other hosted-agent runtimes.
     | `GATEHOUSE_ENTITLEMENT_LOOKUPS_PER_MINUTE` | Optional whole number, default `60`. Each person's fresh directory lookups per minute for entitlement checks, in each broker process and counted separately for HTTP and PostgreSQL, so the directory sees up to this times the broker replicas, times two when both run; past it a check is refused as `entitlement_rate_limited` (429 with `Retry-After`). At most `GATEHOUSE_ENTITLEMENT_LOOKUPS_PER_MINUTE_MAX`. See [Environment variables](/self-hosting/environment-variables). |
     | `GATEHOUSE_ENTITLEMENT_LOOKUPS_PER_MINUTE_MAX` | Optional whole number, default `6000`. The highest per-person lookup budget accepted; a higher budget fails startup. See [Environment variables](/self-hosting/environment-variables). |
     | `GATEHOUSE_CLEANUP_OBSERVER_FILE` | Optional read-only cleanup policy; disabled by default. Requires strict database mode, a separate workload audience/account and no proxy grants. |
+    | `GATEHOUSE_CATALOG_AUTOMATION_KEYS_MAX` | Optional whole number, default `100`, from `1` to `10000`. How many `httpKeys` and `slackBindings` one Automation in the catalog may list together, and how many channels one Slack binding may list; a larger block is left out of the catalog. `broker-catalog validate --automation-keys-max` applies the same limit. See [Environment variables](/self-hosting/environment-variables). |
     | `GATEHOUSE_CATALOG_SETTINGS_MAX_BYTES` | Optional whole number of bytes, default `65536`, from `1024` to `1048576`. How much one Automation's catalog `settings` may hold, names and values together; a larger block is left out of the catalog. `broker-catalog validate --settings-max-bytes` applies the same limit. See [Environment variables](/self-hosting/environment-variables). |
     | `GATEHOUSE_LOG_LEVEL` | Fallback for `--log-level` when the flag is not set. Accepts `info` or `debug`. |
     | `GATEHOUSE_MAX_RESPONSE_BYTES` | Maximum response body bytes streamed to agents (default `0` = unlimited). The `--max-response-bytes` flag takes precedence. |
@@ -1172,6 +1173,7 @@ Password changes only re-wrap the encryption key (one database row). No credenti
     | `--image-registry` | `GATEHOUSE_IMAGE_REGISTRY` | Registry host and path every harness `imagePrefix` must lie under |
     | `--key-prefix` | `GATEHOUSE_CATALOG_KEY_PREFIX` | KV path every HTTP key must lie under. Empty means `vendors`. |
     | `--role-pattern` | `GATEHOUSE_CATALOG_ROLE_PATTERN` | Database role naming rule: a regular expression for the role before `-readonly` or `-readwrite`, with `{environment}`. |
+    | `--automation-keys-max` | `GATEHOUSE_CATALOG_AUTOMATION_KEYS_MAX` | Private keys one Automation may list (`httpKeys` and `slackBindings`), and channels one Slack binding may list |
     | `--settings-max-bytes` | `GATEHOUSE_CATALOG_SETTINGS_MAX_BYTES` | Bytes one Automation's settings may hold, names and values together |
 
     ```bash

@@ -387,7 +387,7 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 		if err != nil || entry == nil {
 			return false
 		}
-		requester, outcome := p.authorize(r.Context(), scope, entry, &event)
+		requester, outcome := p.authorize(r.Context(), scope, catalog, entry, &event)
 		if outcome != "" {
 			event.Binding = entry.Name
 			attribute()
@@ -435,6 +435,11 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 		// A code-returning route also needs its git entry to authorize the requester, so it never reaches past a clone.
 		// That second check runs last and overwrites the event's tier, decision and groups, so the row shows the git entry's.
 		if !refused(api.Entry, err) && (api.CloneEntry == nil || !refused(api.CloneEntry, nil)) {
+			if err == nil {
+				// The rate limit has no repository of its own: serve it through one the requester's GitHub limit allows.
+				operation := api.Operation
+				api = catalog.RebindRateLimit(api, scope.Pool, func(repo string) bool { return who.MayUseGitHub(repo, operation) })
+			}
 			p.forwardGitHubAPI(w, r, target, scope, event, api.ForRequester(who.BranchSegment()), withWriteGrant(catalog, who, api, err))
 		}
 		return
@@ -472,6 +477,21 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 		}
 		return
 	}
+	if socket, ok, err := catalog.SlackSocketMatch(host, port, r.URL.Path, scope.Pool); ok {
+		event.Operation = slackSocketOperation(host)
+		if socket != nil {
+			event.Binding = socket.Name
+		}
+		if err == nil {
+			matched()
+		} else {
+			attribute()
+		}
+		if !refused(socket, err) {
+			p.forwardSlackSocket(w, r, target, host, scope, event, socket, err)
+		}
+		return
+	}
 	entry, err := catalog.Match(host, port, r.Method, r.URL.Path, scope.Pool)
 	if entry != nil {
 		event.Binding, event.Operation = entry.Name, entry.Operation(r.URL.Path)
@@ -502,6 +522,13 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 		strings.Contains(strings.ToLower(r.Header.Get("Connection")), "upgrade") || r.Header.Get("Content-Encoding") != "" || len(r.Trailer) > 0 ||
 		(isGRPC(r) && grpcCompressedRequest(r)) {
 		deny(http.StatusBadRequest, "request_shape")
+		return
+	}
+	// A Slack binding swaps in the Automation's own channels before any check; an unbound caller on a keyless entry reads no key.
+	if channels, ok := who.SlackChannels(*entry); ok {
+		entry = entry.WithSlackChannels(channels)
+	} else if entry.RequiresSlackBinding() && who.HTTPKey(*entry) == (httpcatalog.KeyRef{}) {
+		deny(http.StatusForbidden, "credential_owner")
 		return
 	}
 	exchange := entry.CursorKeyExchange && r.URL.Path == httpcatalog.CursorExchangePath
@@ -554,7 +581,18 @@ func (p *Proxy) forwardCatalog(w http.ResponseWriter, r *http.Request, target, h
 	} else if operation != "" {
 		event.Operation = operation
 	}
-	key, selectedUser := entry.Key, ""
+	key, selectedUser := who.HTTPKey(*entry), ""
+	if entry.RequiresAutomationHTTPKey() && key == (httpcatalog.KeyRef{}) {
+		deny(http.StatusForbidden, "credential_owner")
+		return
+	}
+	if owner := catalog.HTTPKeyAutomation(key); owner != "" && (who.Kind != "automation" || who.Automation != owner) {
+		deny(http.StatusForbidden, "credential_owner")
+		return
+	}
+	if key != entry.Key {
+		event.Binding += "/automation"
+	}
 	if len(entry.BasicPairs) > 0 {
 		values := r.Header.Values(entry.Header)
 		if len(values) != 1 {

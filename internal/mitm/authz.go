@@ -25,9 +25,9 @@ func sessionToken(ctx context.Context) string {
 }
 
 // authorize applies the authorization model to a matched entry and fills the audit event; it returns the requester and a refusal code, or "".
-func (p *Proxy) authorize(ctx context.Context, scope *brokercore.ProxyScope, entry *httpcatalog.Entry, event *auditchain.Event) (authorize.Requester, string) {
+func (p *Proxy) authorize(ctx context.Context, scope *brokercore.ProxyScope, catalog httpcatalog.Catalog, entry *httpcatalog.Entry, event *auditchain.Event) (authorize.Requester, string) {
 	a := p.adapter
-	pool, _ := a.Catalog.Current().Pool(scope.Pool) // undefined pools: no identity, ceiling T0
+	pool, _ := catalog.Pool(scope.Pool) // undefined pools: no identity, ceiling T0
 	who, refusal := p.requester(ctx, scope, pool, event)
 	if refusal != "" {
 		return who, refusal

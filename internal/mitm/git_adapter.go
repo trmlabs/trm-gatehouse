@@ -26,6 +26,9 @@ func (p *Proxy) forwardGit(w http.ResponseWriter, r *http.Request, target string
 	a := p.adapter
 	if git.Entry != nil {
 		event.Binding = git.Entry.Name + "/" + git.Repo.Repo
+		if git.Repo.Public {
+			event.Route = "public" // no token minted
+		}
 	}
 	deny := func(status int, outcome string) { p.adapterDeny(w, event, target, status, outcome) }
 	switch {
@@ -53,7 +56,8 @@ func (p *Proxy) forwardGit(w http.ResponseWriter, r *http.Request, target string
 		return
 	}
 	entry := git.Entry
-	if a.GitTokens == nil {
+	public := git.Repo.Public
+	if !public && a.GitTokens == nil {
 		// Waiting does not help: only an operator can give the broker a minter.
 		p.adapterDenyAs(w, event, target, http.StatusServiceUnavailable, "token_unavailable", "broker_misconfigured", 0)
 		return
@@ -65,7 +69,7 @@ func (p *Proxy) forwardGit(w http.ResponseWriter, r *http.Request, target string
 		deny(http.StatusBadRequest, "request_shape")
 		return
 	}
-	// The worker holds no credential, so it may send none.
+	// The worker holds no credential, so it may send none, public repository or not.
 	if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
 		deny(http.StatusBadRequest, "credential_header")
 		return
@@ -108,10 +112,14 @@ func (p *Proxy) forwardGit(w http.ResponseWriter, r *http.Request, target string
 	if git.Write {
 		permissions = githubapp.ContentsWrite
 	}
-	token, err := a.GitTokens.Token(r.Context(), app, git.Repo.Repo, permissions)
-	if err != nil {
-		deny(http.StatusServiceUnavailable, "token_unavailable")
-		return
+	var credential, payload, tokenValue string
+	if !public {
+		token, err := a.GitTokens.Token(r.Context(), app, git.Repo.Repo, permissions)
+		if err != nil {
+			deny(http.StatusServiceUnavailable, "token_unavailable")
+			return
+		}
+		tokenValue = token.Value()
 	}
 	outURL := &url.URL{Scheme: "https", Host: target, Path: r.URL.Path, RawQuery: r.URL.RawQuery}
 	if r.Method == http.MethodGet {
@@ -131,9 +139,11 @@ func (p *Proxy) forwardGit(w http.ResponseWriter, r *http.Request, target string
 			out.Header[name] = append([]string(nil), v...)
 		}
 	}
-	payload := "x-access-token:" + token.Value()
-	credential := "Basic " + base64.StdEncoding.EncodeToString([]byte(payload))
-	out.Header.Set("Authorization", credential)
+	if !public {
+		payload = "x-access-token:" + tokenValue
+		credential = "Basic " + base64.StdEncoding.EncodeToString([]byte(payload))
+		out.Header.Set("Authorization", credential)
+	}
 	out.Header.Set("Accept-Encoding", "identity")
 
 	admitted := event
@@ -150,10 +160,13 @@ func (p *Proxy) forwardGit(w http.ResponseWriter, r *http.Request, target string
 		done.Duration = time.Since(admittedAt).Milliseconds()
 		_ = a.Audit.Record(done)
 	}
-	needles := secretRepresentations(map[string]string{"token": token.Value(), "basic": payload, "credential": credential})
-	p.relayScreened(w, out, needles, entry.MaxResponseBytes, finish, func(*http.Response) {
-		a.GitTokens.Invalidate(app, git.Repo.Repo, permissions)
-	}, body.exceeded.Load)
+	var needles [][]byte
+	rejected := func(*http.Response) {}
+	if !public {
+		needles = secretRepresentations(map[string]string{"token": tokenValue, "basic": payload, "credential": credential})
+		rejected = func(*http.Response) { a.GitTokens.Invalidate(app, git.Repo.Repo, permissions) }
+	}
+	p.relayScreened(w, out, needles, entry.MaxResponseBytes, finish, rejected, body.exceeded.Load)
 }
 
 type limitedBody struct {

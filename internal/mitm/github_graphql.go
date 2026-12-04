@@ -66,7 +66,7 @@ func (p *Proxy) forwardGitHubGraphQL(w http.ResponseWriter, r *http.Request, tar
 	scopedOut := false
 	for _, g := range granted {
 		probe := event
-		if requester, outcome := p.authorize(r.Context(), scope, g.Entry, &probe); outcome == "" {
+		if requester, outcome := p.authorize(r.Context(), scope, catalog, g.Entry, &probe); outcome == "" {
 			if !requester.MayUseGitHub(g.Repo.Repo, "graphql") {
 				scopedOut = true
 				continue
@@ -78,7 +78,7 @@ func (p *Proxy) forwardGitHubGraphQL(w http.ResponseWriter, r *http.Request, tar
 	// entry does not authorize; who is the requester it last authorized.
 	var who authorize.Requester
 	authorizeInto := func(entry *httpcatalog.Entry) bool {
-		requester, outcome := p.authorize(r.Context(), scope, entry, &event)
+		requester, outcome := p.authorize(r.Context(), scope, catalog, entry, &event)
 		if outcome != "" {
 			event.Binding = entry.Name
 			p.adapterDenyFor(w, event, target, http.StatusForbidden, outcome, requester)
@@ -192,7 +192,7 @@ func (p *Proxy) forwardGitHubGraphQL(w http.ResponseWriter, r *http.Request, tar
 			for _, g := range authorized {
 				probe := event
 				if clone := catalog.GitHubCloneEntry(host, g.Repo.Repo, scope.Pool); clone != nil {
-					if _, outcome := p.authorize(r.Context(), scope, clone, &probe); outcome == "" {
+					if _, outcome := p.authorize(r.Context(), scope, catalog, clone, &probe); outcome == "" {
 						candidates = append(candidates, g)
 					}
 				}
@@ -304,7 +304,7 @@ func (p *Proxy) forwardGitHubGraphQL(w http.ResponseWriter, r *http.Request, tar
 	if permissions.Checks != "" && permissions.Contents == "" {
 		if clone := catalog.GitHubCloneEntry(host, api.Repo.Repo, scope.Pool); clone != nil {
 			probe := event
-			if _, outcome := p.authorize(r.Context(), scope, clone, &probe); outcome == "" {
+			if _, outcome := p.authorize(r.Context(), scope, catalog, clone, &probe); outcome == "" {
 				permissions.Contents = "read"
 			}
 		}

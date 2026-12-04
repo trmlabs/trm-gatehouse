@@ -38,6 +38,7 @@ type adapterAudit struct {
 	mu       sync.Mutex
 	events   []auditchain.Event
 	admitErr error
+	failRows bool // Record refuses every row, as a trail that has stopped recording does
 }
 
 func (a *adapterAudit) Admit() error { a.mu.Lock(); defer a.mu.Unlock(); return a.admitErr }
@@ -49,6 +50,9 @@ func (a *adapterAudit) Record(e auditchain.Event) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.failRows {
+		return errors.New("audit trail down")
+	}
 	a.events = append(a.events, e)
 	return nil
 }

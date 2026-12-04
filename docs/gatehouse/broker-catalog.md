@@ -151,6 +151,119 @@ An Automation's run on a `cursor-session` (person) pool is refused (`automation_
 
 Every audit row from a Cursor run that reaches the authorization check (one for a matched entry or database) records the token's `source` and `automation`, on any pool and on refusals; on an automation pool, a listed Automation's `automationName` and `automationOwner` (its owning team) too, and `requester` is the person the run's token names, or is absent when it names none. Such a row records `tier` and `decision` (such as `t0`, `automation_granted`, `automation_not_granted` or `pool_ceiling`), and no `groups`, `cacheAgeSec`, `requesterOID` or `requesterDepartment`. Automations are indexed by id at load, so a lookup costs the same at 100,000 as at one. An `id`, `name` and entry names are plain identifiers; `owner` is a plain identifier or a lower-case email. A tolerant load drops an Automation that is invalid, repeats another's id, or names an entry that was dropped, and keeps the rest.
 
+### An Automation's private HTTP keys
+
+`httpKeys` maps an Automation's existing GET/HEAD plain-header entry grants to
+its own broker-held KV key. Declare the private document only in that
+Automation's map, never in entry defaults or another Automation's block.
+
+```yaml
+automations:
+  - id: nightly-review
+    name: nightly-review
+    owner: platform-team
+    entries: [project-flags, project-audit]
+    write: []
+    httpKeys:
+      project-flags: {mount: gatehouse, path: vendors/nightly-review, field: key}
+      project-audit: {mount: gatehouse, path: vendors/nightly-review, field: key}
+```
+
+One private key may serve its owner's explicit profiles when they share host,
+port, header, scheme, pools, tier, required groups and expiry. Each request still
+passes its profile's paths, filters, screening and limits. Private-key aliases
+through entry defaults or other credential types, another field or another
+Automation are refused. Existing shared defaults are unchanged; reusing those
+credentials in `httpKeys` is outside this private-key feature.
+
+A plain-header GET/HEAD entry may omit its default `key` when an Automation's
+`httpKeys` supplies it. A request without that binding is refused before reading
+a key. This keeps a private audit route's key solely in its owner's map. A shared
+flag route retains its original default; only the verified owner selects its
+private replacement. Missing private keys never fall back to that default.
+
+Workers keep using the assigned URL and placeholder. The broker selects from
+verified identity, and upstream 401/403 invalidates only the selected key.
+Signed request, response and refusal rows append `/automation` for a private
+selection, without logging a secret path or value. Matching, authorization and
+key selection use one catalog snapshot.
+
+Tolerant loading drops an Automation that claims its entry’s existing default
+without disturbing that route or its other users. Unknown metadata reserves
+recoverable private references. Ownership conflicts across different entries
+and Automations, or undecodable references, reject the reload and retain the
+last good catalog instead of choosing an owner.
+Deploy support to every replica and validate the rendered catalog with that
+build before applying `httpKeys` or an entry without a default key. For rollback,
+remove affected owner grants, defaultless entries and private maps together
+before reverting the broker. Removing only a shared profile's selection restores
+its existing default.
+
+### An Automation's own Slack bot
+
+One Slack entry on a pool can serve any number of Automations, each posting as
+its own bot to its own channels. `slackBindings` maps a Slack entry the
+Automation lists to that Automation's own bot token and channel list:
+
+```yaml
+automations:
+  - id: weekly-report # the Cursor Automation's id
+    name: weekly-report
+    owner: platform-team
+    entries: [slack-write]
+    write: []
+    slackBindings:
+      slack-write:
+        key: {mount: gatehouse, path: vendors/slack-weekly-report, field: key}
+        channels: [C0123456789] # the private channel the bot is invited to
+```
+
+The broker picks the binding from the Automation the run token proves, never
+from anything the worker sends, and the worker keeps sending the entry's
+placeholder. On that entry the binding's token replaces the entry's `key`, and
+its `channels` replace the entry's `channel` values in `requestFields`: the
+Automation reaches its own channels and none of the entry's, and every other
+caller keeps the entry's default token and channels. The entry's paths, methods,
+other request fields, tier, groups and screening still apply, so a binding
+cannot reach a Slack method the entry does not list. A private channel works once
+the bot is invited to it. Use a bot for that channel only, and bind it to a write
+entry (such as one listing `/api/chat.postMessage`) when the Automation only
+posts.
+
+A Slack entry may leave out `key` and its `channel` field: then only Automations
+with a binding reach it, and any other caller is refused (`credential_owner`)
+before a key is read. A Slack entry with a `key` still lists its own channels.
+Every request to a Slack entry is held to a channel list, the entry's or the
+binding's, so a write never goes out without one.
+
+Each token belongs to one binding. The catalog refuses a binding whose Vault
+document is an entry's credential, another Automation's binding or `httpKeys`, or
+a second binding of the same Automation. A tolerant load drops just the
+Automations that share a document and keeps the rest, and a dropped block's
+token stays reserved so no other block can take it over in the same version. A
+binding's key lies under the key prefix on the entry's KV mount (any mount if
+the entry has no key), its channels are channel IDs (`C...`), and an entry takes
+`slackBindings` or `httpKeys` from one Automation, not both. `httpKeys` on a
+Slack entry needs the entry's own channels.
+
+`GATEHOUSE_CATALOG_AUTOMATION_KEYS_MAX` (default 100, at most 10000;
+`validate --automation-keys-max`) caps how many `httpKeys` and `slackBindings`
+one Automation lists together and how many channels one binding lists. The
+checks are one pass over every binding, so a reload grows linearly: 20,000
+Automations with their own bot load in about a quarter of a second on a developer
+laptop in the package's scale test.
+
+Signed rows name a binding's selection as `/automation`, as for `httpKeys`. A
+401 or 403 from Slack invalidates only the binding's token. Deploy a broker that
+reads `slackBindings` to every replica, and repin the validator, before a
+catalog uses it: an older broker drops a block that carries it, and an older
+validator or file-backed broker refuses the catalog. To roll back, remove every
+binding and any Slack entry without a `key` first.
+
+Pool workloads can take the same shape later: a binding keyed by pool name and
+chosen from the pool's verified workload identity, under the same ownership
+checks. Slack Socket Mode app tokens can join a binding the same way.
+
 ### A Claude owner's Automation
 
 A scheduled Claude routine runs as the person who created it (`act.sub` is `user:<id>`), and its token names no routine or trigger. So on an automation pool, a block is keyed on that person, its owner: every Claude session the owner runs in the pool's Claude environment gets the block, and a person no block names gets nothing. Name the owner in the block's `claudeOwner`:

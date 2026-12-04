@@ -97,3 +97,26 @@ func TestBrokerCatalogValidateSettingsLimitFlag(t *testing.T) {
 		t.Fatalf("an unparseable limit: %v", err)
 	}
 }
+
+// broker-catalog validate applies the Automation key limit from its flag, and refuses one out of bounds.
+func TestBrokerCatalogValidateAutomationKeysLimitFlag(t *testing.T) {
+	t.Cleanup(func() {
+		_ = httpcatalog.SetAutomationKeysMax("")
+		_ = brokerCatalogValidateCmd.Flags().Set("automation-keys-max", "")
+	})
+	flags := brokerCatalogValidateCmd.Flags()
+	if err := flags.Set("automation-keys-max", "2500"); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalogSettings(validateSettings(brokerCatalogValidateCmd)); err != nil || httpcatalog.AutomationKeysMax() != 2500 {
+		t.Fatalf("%v, limit %d", err, httpcatalog.AutomationKeysMax())
+	}
+	for _, bad := range []string{"0", "10001", "many"} {
+		if err := flags.Set("automation-keys-max", bad); err != nil {
+			t.Fatal(err)
+		}
+		if err := catalogSettings(validateSettings(brokerCatalogValidateCmd)); err == nil || !strings.Contains(err.Error(), httpcatalog.AutomationKeysMaxEnv) {
+			t.Fatalf("limit %q: %v", bad, err)
+		}
+	}
+}

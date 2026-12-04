@@ -147,6 +147,16 @@ for an HTTP API:
 
 For source-only repository reviews, [`source.read` and an Automation’s `github` limit](docs/gatehouse/github-source-reads.md) restrict catalog-paired GitHub endpoints to named repositories and read operations. Deploy broker support and repin the validator before applying the catalog change.
 
+An Automation can use its own stored key on a shared read-only HTTP route
+through [`httpKeys`](docs/gatehouse/broker-catalog.md#per-automation-http-keys).
+The broker selects it only after verifying the Automation and authorizing the
+route; other callers retain the route's default key. A missing dedicated key
+stops that request without falling back to the shared key.
+
+Many Automations can share one Slack entry, each posting as its own bot to its
+own channels, through
+[`slackBindings`](docs/gatehouse/broker-catalog.md#an-automations-own-slack-bot).
+
 The broker reloads the catalog every 30 seconds. An entry that fails validation
 is left out and logged while the rest applies, so a bad edit takes that entry
 offline. A catalog that cannot be read at all, or whose remaining entries still

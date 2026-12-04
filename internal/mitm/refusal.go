@@ -53,6 +53,9 @@ var refusals = map[string]refusalKind{
 	"entitlement_rate_limited": {status: http.StatusTooManyRequests, retryAfter: 60, next: "too many access checks for this person in the last minute; " + nextRetry},
 	"busy":                     {status: http.StatusTooManyRequests, retryAfter: 5, next: "the broker is at its connection limit, or this address has too many failed sign-ins; " + nextRetry},
 	"subagent_unavailable":     {status: http.StatusServiceUnavailable, retryAfter: 5, next: "the broker could not read or write subagent registrations; " + nextRetry},
+	"socket_open_failed":       {status: http.StatusServiceUnavailable, retryAfter: 5, next: "Slack did not open a Socket Mode connection for the broker; " + nextRetry},
+	"socket_rate_limited":      {status: http.StatusServiceUnavailable, retryAfter: 60, next: "Slack is rate limiting Socket Mode connections for this app; " + nextRetry},
+	"socket_limit":             {status: http.StatusTooManyRequests, retryAfter: 60, next: "this app already has as many Socket Mode connections open through this broker as Slack allows; " + nextRetry},
 	"graphql_budget":           {status: http.StatusServiceUnavailable, retryAfter: 60, next: "the GitHub App's shared GraphQL budget is nearly spent and Retry-After says when it resets; " + nextRetry},
 	// The limiter's own wait replaces this second when it gives one; when it
 	// gives none, the second still keeps an agent from retrying at once.
@@ -60,6 +63,7 @@ var refusals = map[string]refusalKind{
 
 	// Lasting: the same request will be refused again.
 	"broker_misconfigured":   {status: http.StatusServiceUnavailable, next: "the broker is not set up to serve this destination; " + nextReport},
+	"socket_key_rejected":    {status: http.StatusServiceUnavailable, next: "Slack refused the app-level token stored for Socket Mode as invalid, revoked or not an app token; " + nextReport},
 	"key_deleted":            {status: http.StatusServiceUnavailable, next: "the destination key was deleted, emptied or revoked in Vault; " + nextReport},
 	"key_not_header_safe":    {status: http.StatusServiceUnavailable, next: "the stored destination key cannot be sent in a header; " + nextReport},
 	"key_not_basic_pair":     {status: http.StatusServiceUnavailable, next: "the stored destination key is not the user:password pair this destination sends; " + nextReport},
@@ -127,6 +131,7 @@ var refusals = map[string]refusalKind{
 	"automation_unlisted":       {next: "the catalog lists no Automation with this run's id; " + nextNotAllowed},
 	"automation_on_person_pool": {next: "a run a Cursor Automation started is not served on a pool for people's own runs; " + nextNotAllowed},
 	"automation_not_granted":    {next: "the catalog does not list this destination for this run's Automation; " + nextNotAllowed},
+	"credential_owner":          {next: "this route requires its Automation-owned credential; " + nextNotAllowed},
 	"automation_github_scope":   {next: "the catalog limits this Automation to other GitHub repositories or operations; " + nextNotAllowed},
 	"automation_read_only":      {next: "the catalog gives this run's Automation fetch and reads only on this GitHub destination, not pushes or pull request changes; " + nextNotAllowed},
 	"claude_owner_unlisted":     {next: "the catalog names no Automation for the person who owns this Claude session on this pool; " + nextNotAllowed},

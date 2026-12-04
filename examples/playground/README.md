@@ -10,6 +10,9 @@ From the repository root, with Docker running and Docker Compose available:
 make playground
 ```
 
+Vault's container starts before the operator so Docker registers the local DNS alias before the first lookup.
+Vault waits for the operator to write its TLS configuration before serving requests.
+
 Open <http://127.0.0.1:8787>. **Show me how it works** opens seven guided experiments. Each explains the service type, what should happen and what the live run actually returned. **Play all 7 steps** runs the walkthrough automatically. **Let me break it** switches to free play in place, with an open terminal. The commands, decision log and attacker mailbox are expandable in the guided view.
 
 ```sh

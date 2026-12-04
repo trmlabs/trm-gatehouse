@@ -28,7 +28,10 @@ type Automation struct {
 	// On a listed entry it does not name, the Automation fetches and reads only. The pool's prefixes and operations stay the ceiling.
 	Write WriteList `json:"write,omitzero"`
 	// GitHub narrows this Automation's GitHub repositories and operations; entries and the pool remain the ceiling.
-	GitHub GitHubLimits `json:"github,omitempty"`
+	GitHub   GitHubLimits     `json:"github,omitempty"`
+	HTTPKeys HTTPKeyOverrides `json:"httpKeys,omitempty"`
+	// SlackBindings give the Automation its own bot token and channels on Slack entries it lists (automation_slack_bindings.go).
+	SlackBindings SlackBindings `json:"slackBindings,omitempty"`
 	// TokenSHA256 makes the block an agent that proves itself with a static token: lower-case hex SHA-256, two while a rotation overlaps.
 	// Such a block is reached only by that token; removing it revokes the token at the next reload.
 	TokenSHA256 []string `json:"tokenSHA256,omitempty"`
@@ -145,6 +148,9 @@ func (a *Automation) validate() error {
 		return err
 	}
 	if err := a.GitHub.validate(); err != nil {
+		return err
+	}
+	if err := a.validateHTTPKeys(); err != nil {
 		return err
 	}
 	if err := a.validateClaudeOwner(); err != nil {
@@ -369,7 +375,7 @@ func (a Automation) Writes(entry string) bool {
 	return ok
 }
 
-func indexAutomations(list []Automation, entries map[string]string) (map[string]Automation, error) {
+func indexAutomations(list []Automation, entries map[string]Entry) (map[string]Automation, error) {
 	index := make(map[string]Automation, len(list))
 	claimed := map[string]string{}       // gumloop org and owner: automation id
 	claimedGoogle := map[string]string{} // google service account unique ID and email: automation id
@@ -386,7 +392,7 @@ func indexAutomations(list []Automation, entries map[string]string) (map[string]
 				return nil, fmt.Errorf("automation %q names undefined entry %q", a.ID, name)
 			}
 		}
-		if err := a.checkWrite(func(entry string) string { return entries[entry] }); err != nil {
+		if err := a.checkWrite(func(entry string) string { return entries[entry].Kind }); err != nil {
 			return nil, fmt.Errorf("automation %q: %w", a.ID, err)
 		}
 		if g := a.Gumloop; g != nil {

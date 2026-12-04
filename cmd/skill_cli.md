@@ -37,6 +37,18 @@ An Automation's subagents: on a pool that decides per Cursor Automation, a subag
 
 For an explicitly configured catalog Basic-pair destination, send the assigned non-secret public username and the entry's placeholder password in one Basic `Authorization` header. When the catalog lists `basicPairs`, that username selects its fixed binding; an omitted header or two placeholders cannot select a default. Send the same user once in the optional public-user header only when configured. Selection does not grant access: destination, method, pool and verified requester checks still apply. Never send the actual password.
 
+An operator may give an Automation its own key for explicit GET/HEAD-only
+HTTP profiles through the catalog's `httpKeys`. Keep using the assigned placeholder
+and URL: the broker selects the key from the verified Automation grant. A
+missing dedicated key is a lasting refusal with no shared-key fallback; report
+it to the catalog owner without changing identity, headers or transport.
+
+On a Slack entry an Automation may have its own bot token and channel list
+(`slackBindings`). Send the entry's placeholder as usual and post only to your
+own channels; the broker refuses any other channel (`request_field`). A Slack
+entry with no default token refuses a caller without a binding
+(`credential_owner`): report it to the catalog owner.
+
 An Automation's optional `github` map can narrow GitHub API entries and their paired Git clone endpoints to named repositories and operations. This includes Git-only repositories at those endpoints. Unrelated Git endpoints retain their existing entry, pool and write checks. `source.read` allows Git ref/commit/tree/blob GETs and bounded REST commit discovery with a contents-read token. Trees accept `recursive=1`; commit lists require a full `sha`, UTC `since`, `per_page` of 1–20 and `page` of 1–10000. `automation_github_scope` is a lasting refusal: stop and ask the catalog owner to review the scope, without another identity or a retry. Entry, pool, paired-git and write checks still apply.
 
 Every refusal from the catalog broker carries an `X-Gatehouse-Refusal` header with a fixed reason code, and a one-line body naming the code and the next step; a recorded refusal's body then names the refused request (`Refused: <method> <host:port> <path shape>.`) and its audit row (`Reference: <id>.`, also in `X-Gatehouse-Refusal-Ref`). Quote all three when you report it. The one exception is a refused CONNECT through the task relay, covered last below. Decide by that header, not by the status alone: the broker strips it from every destination response, while a destination's own status and `Retry-After` pass through unchanged.

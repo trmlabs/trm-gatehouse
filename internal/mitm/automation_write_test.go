@@ -86,7 +86,7 @@ func newAutomationWriteFixtureWith(t *testing.T, change func(string) string) *au
 			f.mu.Unlock()
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(map[string]any{"token": token, "expires_at": time.Now().Add(time.Hour).Format(time.RFC3339),
-				"permissions": body.Permissions, "repositories": []map[string]string{{"full_name": "example-org/example-repo"}}})
+				"permissions": body.Permissions, "repositories": []map[string]string{{"full_name": "example-org/" + body.Repositories[0]}}})
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")

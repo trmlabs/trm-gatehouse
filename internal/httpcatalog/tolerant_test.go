@@ -267,6 +267,7 @@ func TestTolerantMirrorsEveryCrossEntryCheck(t *testing.T) {
 		"header":                   validEntry,
 		"header http2":             strings.Replace(validEntry, `"pools":["pool-a"]`, `"pools":["pool-a"],"http2":true`, 1),
 		"request fields":           slackEntry,
+		"slack socket mode":        socketEntry,
 		"gcp":                      bqEntry,
 		"gcp http2":                strings.Replace(bqEntry, `"kind":"gcp",`, `"kind":"gcp","http2":true,`, 1),
 		"git":                      gitEntry,

@@ -65,7 +65,7 @@ func TestAutomationAuditRowsNameTheAutomation(t *testing.T) {
 	} {
 		event := auditchain.Event{Event: auditchain.EventHTTPRequest}
 		run := runner[c.token].Run
-		who, got := p.authorize(withSessionToken(context.Background(), c.token), &brokercore.ProxyScope{Pool: "automations", AgentID: "a", WorkloadID: "pod-" + c.token, ClaimedRun: run}, c.entry, &event)
+		who, got := p.authorize(withSessionToken(context.Background(), c.token), &brokercore.ProxyScope{Pool: "automations", AgentID: "a", WorkloadID: "pod-" + c.token, ClaimedRun: run}, catalog, c.entry, &event)
 		if got != c.refusal || event.Decision != c.decision || event.Source != "AUTOMATIONS" || event.Automation != runner[c.token].Automation ||
 			event.AutomationName != c.name || event.AutomationOwner != c.owner || event.Requester != c.requester || event.TokenSHA256 != "sha-"+c.token ||
 			event.RequesterOID != "" || event.Groups != "" || event.RequesterDepartment != "" || who.BranchSegment() != c.segment {

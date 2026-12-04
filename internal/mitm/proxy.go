@@ -52,6 +52,8 @@ type Proxy struct {
 	certificatesMu        sync.Mutex
 	certificateTransports map[certificateTransportKey]certificateTransport // per client certificate (clientcert.go)
 	folds                 *refusalFolder                                   // nil folds nothing (refusal_fold.go)
+	slackSocketsMu        sync.Mutex
+	slackSockets          map[string]int // open Socket Mode sockets per entry name (slack_socket.go)
 
 	// Tunnel drain (opt-in): Shutdown lets each tunnel finish its current request.
 	drainTunnels bool

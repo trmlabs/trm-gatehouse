@@ -14,7 +14,7 @@ const DefaultRefusalFoldWindow = time.Minute
 const DefaultRefusalFoldEntries = 50000
 
 // foldOutcomes are the lasting catalog refusals that fold: the same request is refused the same way until the catalog changes.
-var foldOutcomes = map[string]bool{"unlisted": true, "pool": true, "method": true, "expired": true, "path_shape": true, "denied_path": true, "read_only_path": true, "query": true}
+var foldOutcomes = map[string]bool{"unlisted": true, "pool": true, "method": true, "expired": true, "path_shape": true, "denied_path": true, "read_only_path": true, "query": true, "socket_channel": true}
 
 type foldEntry struct {
 	event       auditchain.Event // the first row's event, which holds its session

@@ -222,10 +222,10 @@ func ParseTolerant(data []byte) (Catalog, []Dropped, error) {
 	})
 
 	kept := make(map[string]bool, len(entries))
-	keptKind := make(map[string]string, len(entries))
+	keptEntries := make(map[string]Entry, len(entries))
 	for _, e := range entries {
 		kept[e.entry.Name] = true
-		keptKind[e.entry.Name] = e.entry.Kind
+		keptEntries[e.entry.Name] = e.entry
 	}
 	type keptAutomation struct {
 		raw   json.RawMessage
@@ -241,9 +241,43 @@ func ParseTolerant(data []byte) (Catalog, []Dropped, error) {
 		}
 	}
 	var automations []keptAutomation
+	reservedCredentials := map[KVRef]bool{}
+	entryCredentials := map[KVRef]bool{}
+	for _, e := range keptEntries {
+		for _, doc := range httpKeyCredentialDocs(e) {
+			entryCredentials[doc] = true
+		}
+	}
+	var inventoryError error
+	reserveCredentials := func(raw json.RawMessage) {
+		refs, err := rejectedHTTPKeys(raw)
+		if err != nil {
+			inventoryError = err
+			return
+		}
+		for _, k := range refs {
+			if entryOwnsHTTPKey(keptEntries[k.entry], k.ref) {
+				continue
+			}
+			doc := KVRef{Mount: k.ref.Mount, Path: k.ref.Path}
+			if entryCredentials[doc] {
+				inventoryError = errHTTPKeyOwnership
+				return
+			}
+			reservedCredentials[doc] = true
+		}
+	}
+	decodedAutomations := make([]Automation, len(file.Automations))
+	automationDecodeErrors := make([]error, len(file.Automations))
 	for i, raw := range file.Automations {
-		var a Automation
-		err := strictDecode(raw, &a)
+		automationDecodeErrors[i] = strictDecode(raw, &decodedAutomations[i])
+		if automationDecodeErrors[i] != nil {
+			reserveCredentials(raw)
+		}
+	}
+	for i, raw := range file.Automations {
+		a := decodedAutomations[i]
+		err := automationDecodeErrors[i]
 		if err == nil {
 			err = a.validate()
 		}
@@ -253,7 +287,7 @@ func ParseTolerant(data []byte) (Catalog, []Dropped, error) {
 			}
 		}
 		if err == nil {
-			err = a.checkWrite(func(entry string) string { return keptKind[entry] })
+			err = a.checkWrite(func(entry string) string { return keptEntries[entry].Kind })
 		}
 		if err == nil && a.SignedToken != nil && !signedHarnesses[a.SignedToken.Harness] {
 			err = fmt.Errorf("names undefined or dropped signed-token harness %q", a.SignedToken.Harness)
@@ -262,19 +296,69 @@ func ParseTolerant(data []byte) (Catalog, []Dropped, error) {
 			err = fmt.Errorf("lists signedToken groups but harness %q has no groupsClaim", a.SignedToken.Harness)
 		}
 		if err != nil {
+			reserveCredentials(raw)
 			drop("automation", automationName(a.ID, i), err)
 			continue
 		}
 		automations = append(automations, keptAutomation{raw, a.ID, a})
 	}
 	automations = dropDuplicates(automations, func(a keptAutomation) string { return a.id }, func(a keptAutomation) {
+		reserveCredentials(a.raw)
 		drop("automation", a.id, errors.New("duplicate automation id"))
 	})
 	automations = dropClaims(automations, func(a keptAutomation) []claim {
 		return slices.Concat(googleClaims(a.block), signedClaims(a.block), claudeOwnerClaims(a.block), serviceAccountClaims(a.block))
 	}, func(a keptAutomation, c claim) {
+		reserveCredentials(a.raw)
 		drop("automation", a.id, errors.New(c.conflict()))
 	})
+	for {
+		if inventoryError != nil {
+			return Catalog{}, dropped, inventoryError
+		}
+		entryIndex, autoIndex := map[string]Entry{}, map[string]Automation{}
+		for _, e := range entries {
+			entryIndex[e.entry.Name] = e.entry
+		}
+		for _, a := range automations {
+			autoIndex[a.id] = a.block
+		}
+		_, badEntries, badAutos := checkHTTPKeys(entryIndex, autoIndex, reservedCredentials)
+		for _, err := range badEntries {
+			if errors.Is(err, errHTTPKeyOwnership) {
+				return Catalog{}, dropped, err
+			}
+		}
+		for _, a := range automations {
+			for _, name := range a.block.Entries {
+				if _, ok := entryIndex[name]; !ok {
+					badAutos[a.id] = fmt.Errorf("names undefined or dropped entry %q", name)
+				}
+			}
+		}
+		if len(badAutos) > 0 {
+			automations = slices.DeleteFunc(automations, func(a keptAutomation) bool {
+				if err := badAutos[a.id]; err != nil {
+					reserveCredentials(a.raw)
+					drop("automation", a.id, err)
+					return true
+				}
+				return false
+			})
+			continue
+		}
+		if len(badEntries) > 0 {
+			entries = slices.DeleteFunc(entries, func(e keptEntry) bool {
+				if err := badEntries[e.entry.Name]; err != nil {
+					drop("entry", e.entry.Name, err)
+					return true
+				}
+				return false
+			})
+			continue
+		}
+		break
+	}
 
 	if len(entries) == 0 {
 		return Catalog{}, dropped, nil
@@ -417,7 +501,7 @@ func entryClaims(e Entry) []claim {
 			claims = append(claims, claim{key: route})
 		}
 	}
-	return claims
+	return append(claims, slackSocketClaims(e)...)
 }
 
 // googleClaims mirrors indexAutomations' check that one Google service account unique ID or email belongs to one block.

@@ -14,6 +14,7 @@ func TestMatchServiceExact(t *testing.T) {
 	r, score := MatchService("api.stripe.com", 0, "/v1/charges", services)
 	if r == nil {
 		t.Fatal("expected a match")
+		return
 	}
 	if r.Host != "api.stripe.com" {
 		t.Fatalf("expected api.stripe.com, got %s", r.Host)

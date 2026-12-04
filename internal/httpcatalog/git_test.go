@@ -87,6 +87,89 @@ func TestGitMatchEndpointsAndAccess(t *testing.T) {
 const apiEntry = `{"name":"github-api","host":"api.github.com","kind":"github-api","pools":["pool-a"],
 	"git":{"appID":7,"installationID":42,"repos":[{"repo":"example-org/example-app","access":"write"}]}}`
 
+func TestGitHubReadOnlyAPIEntries(t *testing.T) {
+	api := strings.Replace(apiEntry, `"access":"write"`, `"access":"read","operations":["source.read","pr.read","pr.list"]`, 1)
+	git := strings.Replace(gitEntry, `"access":"write","refPrefixes":["refs/heads/cursor/"]`, `"access":"read"`, 1)
+	doc := []byte(`{"entries":[` + git + `,` + api + `]}`)
+	c, err := Parse(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ path, operation string }{
+		{"pulls", "pr.list"},
+		{"pulls/1", "pr.read"},
+		{"git/blobs/" + sourceObjectSHA, "source.read"},
+	} {
+		g, ok, err := c.GitHubAPIMatch("api.github.com", 443, "GET", "/repos/example-org/example-app/"+tc.path, "", "pool-a")
+		if !ok || err != nil || g.Operation != tc.operation || g.Repo.Access != "read" || g.Write {
+			t.Errorf("%s: ok=%v err=%v request=%+v", tc.path, ok, err, g)
+		}
+	}
+	for _, tc := range []struct{ method, path string }{
+		{"POST", "pulls"}, {"POST", "issues/1/comments"}, {"PATCH", "pulls/1"},
+		{"POST", "issues/1/labels"}, {"POST", "pulls/1/ready"}, {"POST", "dispatches"},
+		{"PUT", "pulls/1/update-branch"}, {"POST", "actions/runs/1/rerun"},
+		{"POST", "actions/runs/1/rerun-failed-jobs"},
+	} {
+		if _, _, err := c.GitHubAPIMatch("api.github.com", 443, tc.method, "/repos/example-org/example-app/"+tc.path, "", "pool-a"); err == nil {
+			t.Errorf("accepted %s %s", tc.method, tc.path)
+		}
+	}
+	if _, _, err := c.GitMatch("github.com", 443, "POST", "/example-org/example-app/git-receive-pack", "", "pool-a"); !errors.Is(err, ErrReadOnly) {
+		t.Errorf("push to read-only clone entry: %v", err)
+	}
+	if _, _, err := c.GitHubAPIMatch("api.github.com", 443, "GET", "/repos/example-org/example-app/pulls/1", "", "pool-b"); !errors.Is(err, ErrPool) {
+		t.Errorf("ungranted pool: %v", err)
+	}
+	withoutClone, err := Parse([]byte(`{"entries":[` + api + `]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := withoutClone.GitHubAPIMatch("api.github.com", 443, "GET", "/repos/example-org/example-app/git/blobs/"+sourceObjectSHA, "", "pool-a"); !errors.Is(err, ErrUnlisted) {
+		t.Errorf("source without clone grant: %v", err)
+	}
+	partial, dropped, err := ParseTolerant(doc)
+	if err != nil || len(dropped) != 0 || len(partial.Entries()) != 2 {
+		t.Errorf("tolerant read-only load: entries=%d dropped=%v err=%v", len(partial.Entries()), dropped, err)
+	}
+}
+
+func TestGitHubReadOnlyAPIRejectsWrites(t *testing.T) {
+	for _, op := range []string{"pr.open", "pr.comment", "pr.edit", "pr.label", "pr.ready", "dispatch", "pr.update_branch", "actions.rerun", "actions.rerun_failed"} {
+		t.Run(op, func(t *testing.T) {
+			fields := `,"operations":["` + op + `"]`
+			switch op {
+			case "pr.label":
+				fields += `,"labels":["preview"]`
+			case "dispatch":
+				fields += `,"dispatchEvents":["build"]`
+			}
+			write := strings.Replace(apiEntry, `"access":"write"`, `"access":"write"`+fields, 1)
+			if _, err := Parse([]byte(`{"entries":[` + write + `]}`)); err != nil {
+				t.Fatalf("write-enabled control: %v", err)
+			}
+			read := strings.Replace(write, `"access":"write"`, `"access":"read"`, 1)
+			if _, err := Parse([]byte(`{"entries":[` + read + `]}`)); err == nil {
+				t.Fatalf("read-only entry accepted write operation %s", op)
+			}
+			partial, dropped, err := ParseTolerant([]byte(`{"entries":[` + validEntry + `,` + read + `]}`))
+			if err != nil || len(partial.Entries()) != 1 || len(dropped) != 1 || dropped[0].Name != "github-api" {
+				t.Errorf("tolerant write grant: entries=%d dropped=%v err=%v", len(partial.Entries()), dropped, err)
+			}
+		})
+	}
+}
+
+func TestGitHubReadOnlyAPIRequiresOperations(t *testing.T) {
+	for _, field := range []string{"", `,"operations":null`, `,"operations":[]`} {
+		read := strings.Replace(apiEntry, `"access":"write"`, `"access":"read"`+field, 1)
+		_, err := Parse([]byte(`{"entries":[` + read + `]}`))
+		if err == nil || !strings.Contains(err.Error(), "needs explicit read-only operations") {
+			t.Fatalf("operations %q: %v", field, err)
+		}
+	}
+}
+
 func TestGitHubAPIEntries(t *testing.T) {
 	c, err := Parse([]byte(`{"entries":[` + gitEntry + `,` + apiEntry + `]}`))
 	if err != nil {
@@ -96,7 +179,12 @@ func TestGitHubAPIEntries(t *testing.T) {
 		t.Fatalf("api limits: %d %d", e.MaxRequestBytes, e.MaxResponseBytes)
 	}
 	for name, doc := range map[string]string{
-		"read access":  strings.Replace(apiEntry, `"access":"write"`, `"access":"read"`, 1),
+		"read with defaults":  strings.Replace(apiEntry, `"access":"write"`, `"access":"read"`, 1),
+		"read with null":      strings.Replace(apiEntry, `"access":"write"`, `"access":"read","operations":null`, 1),
+		"read with empty":     strings.Replace(apiEntry, `"access":"write"`, `"access":"read","operations":[]`, 1),
+		"read with mixed ops": strings.Replace(apiEntry, `"access":"write"`, `"access":"read","operations":["pr.read","pr.comment"]`, 1),
+		"read with pool write": strings.Replace(apiEntry, `"access":"write"`,
+			`"access":"read","operations":["pr.read"],"poolOperations":{"pool-a":["pr.comment"]}`, 1),
 		"ref prefixes": strings.Replace(apiEntry, `"access":"write"`, `"access":"write","refPrefixes":["refs/heads/x/"]`, 1),
 		"large body":   strings.Replace(apiEntry, `"pools"`, `"maxRequestBytes":33554432,"pools"`, 1),
 	} {
@@ -1023,5 +1111,137 @@ func TestRequestBranchNamesTheRefAReadRouteCarries(t *testing.T) {
 		if got := requestBranch(c.rest, c.query); got != c.want {
 			t.Errorf("requestBranch(%v, %q) = %q, want %q", c.rest, c.query, got, c.want)
 		}
+	}
+}
+
+func TestGitHubRateLimitRoute(t *testing.T) {
+	parse := func(operations string) Catalog {
+		t.Helper()
+		doc := `{"name":"github-api","host":"api.github.com","kind":"github-api","pools":["pool-a"],
+			"git":{"appID":7,"installationID":42,"repos":[
+				{"repo":"example-org/first","access":"write","operations":["pr.read"]},
+				{"repo":"example-org/example-app","access":"write","operations":[` + operations + `]}]}}`
+		c, err := Parse([]byte(`{"entries":[` + doc + `]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	granted := parse(`"actions.read"`)
+	m, ok, err := granted.GitHubAPIMatch("api.github.com", 443, "GET", "/rate_limit", "", "pool-a")
+	if !ok || err != nil {
+		t.Fatalf("GET /rate_limit: ok %v err %v", ok, err)
+	}
+	// The first listed repository lacks actions.read, so the route takes the one that has it.
+	if m.Route != "rate-limit" || m.Operation != "actions.read" || m.Permissions != "actions" || m.Write || m.Repo.Repo != "example-org/example-app" {
+		t.Errorf("match %+v", m)
+	}
+	for _, tc := range []struct {
+		name        string
+		c           Catalog
+		method, qry string
+		pool, path  string
+		want        error
+	}{
+		{"pool without actions.read", parse(`"pr.read"`), "GET", "", "pool-a", "/rate_limit", ErrPool},
+		{"other pool", granted, "GET", "", "pool-b", "/rate_limit", ErrPool},
+		{"write method", granted, "POST", "", "pool-a", "/rate_limit", ErrMethod},
+		{"query", granted, "GET", "resource=core", "pool-a", "/rate_limit", ErrUnlisted},
+		{"longer path", granted, "GET", "", "pool-a", "/rate_limit/core", ErrUnlisted},
+	} {
+		got, ok, err := tc.c.GitHubAPIMatch("api.github.com", 443, tc.method, tc.path, tc.qry, tc.pool)
+		if !ok || !errors.Is(err, tc.want) {
+			t.Errorf("%s: ok %v err %v, want %v", tc.name, ok, err, tc.want)
+		}
+		// A refusal names an entry only when the requesting pool is listed on it.
+		if wantEntry := tc.pool == "pool-a" && tc.want != ErrUnlisted; (got.Entry != nil) != wantEntry {
+			t.Errorf("%s: refusal entry %v, want one: %v", tc.name, got.Entry, wantEntry)
+		}
+	}
+}
+
+func TestRebindRateLimitFollowsTheRequestersLimit(t *testing.T) {
+	doc := `{"name":"github-api","host":"api.github.com","kind":"github-api","pools":["pool-a"],
+		"git":{"appID":7,"installationID":42,"repos":[
+			{"repo":"example-org/first","access":"write","operations":["actions.read"]},
+			{"repo":"example-org/second","access":"write","operations":["actions.read"]},
+			{"repo":"example-org/third","access":"write","operations":["pr.read"]}]}}`
+	c, err := Parse([]byte(`{"entries":[` + doc + `]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := c.GitHubAPIMatch("api.github.com", 443, "GET", "/rate_limit", "", "pool-a")
+	if err != nil || m.Repo.Repo != "example-org/first" {
+		t.Fatalf("match %+v err %v", m, err)
+	}
+	only := func(repo string) func(string) bool { return func(r string) bool { return r == repo } }
+	for _, tc := range []struct {
+		name, want string
+		allow      func(string) bool
+	}{
+		{"unrestricted requester keeps the first", "example-org/first", func(string) bool { return true }},
+		{"limited to the second", "example-org/second", only("example-org/second")},
+		{"limited to a repository without actions.read", "example-org/first", only("example-org/third")},
+		{"limited to nothing here", "example-org/first", func(string) bool { return false }},
+	} {
+		if got := c.RebindRateLimit(m, "pool-a", tc.allow); got.Repo.Repo != tc.want {
+			t.Errorf("%s: repo %s, want %s", tc.name, got.Repo.Repo, tc.want)
+		}
+	}
+	// Another route is left alone.
+	other := m
+	other.Route = "actions"
+	if got := c.RebindRateLimit(other, "pool-a", only("example-org/second")); got.Repo.Repo != "example-org/first" {
+		t.Errorf("another route rebound to %s", got.Repo.Repo)
+	}
+}
+
+func TestPublicGitRepositories(t *testing.T) {
+	const entry = `{"name":"github","host":"github.com","kind":"git","pools":["pool-a"],"git":{"appID":7,"installationID":42,"repos":[
+		{"repo":"example-org/app","access":"write"},{"repo":"%s","access":"%s","public":true}]}}`
+	parse := func(repo, access string) (Catalog, error) {
+		return Parse([]byte(`{"entries":[` + fmt.Sprintf(entry, repo, access) + `]}`))
+	}
+	c, err := parse("other-org/tool", "read")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scope := c.GitScope(42); len(scope.Repos) != 1 || scope.Repos[0] != "example-org/app" {
+		t.Errorf("scope lists a public repository: %v", scope.Repos)
+	}
+	for _, tc := range []struct{ method, path, query string }{
+		{"GET", "/other-org/tool/info/refs", "service=git-upload-pack"},
+		{"GET", "/other-org/tool.git/info/refs", "service=git-upload-pack"},
+		{"POST", "/other-org/tool/git-upload-pack", ""},
+		{"POST", "/other-org/tool.git/git-upload-pack", ""},
+	} {
+		if g, _, err := c.GitMatch("github.com", 443, tc.method, tc.path, tc.query, "pool-a"); err != nil || !g.Repo.Public {
+			t.Errorf("%s %s: %v", tc.method, tc.path, err)
+		}
+	}
+	for _, tc := range []struct{ method, path, query string }{
+		{"GET", "/other-org/tool.git/info/refs", "service=git-receive-pack"},
+		{"POST", "/other-org/tool.git/git-receive-pack", ""},
+	} {
+		if _, _, err := c.GitMatch("github.com", 443, tc.method, tc.path, tc.query, "pool-a"); !errors.Is(err, ErrReadOnly) {
+			t.Errorf("%s %s: %v, want read only", tc.method, tc.path, err)
+		}
+	}
+	if _, err := parse("example-org/other", "read"); err == nil {
+		t.Error("a public repository in the installation's owner was accepted")
+	}
+	if _, err := parse("other-org/tool", "write"); err == nil {
+		t.Error("a public repository with write access was accepted")
+	}
+	held := strings.Replace(apiEntry, `"installationID":42`, `"installationID":43`, 1)
+	held = strings.Replace(held, "example-org/example-app", "Other-Org/private", 1)
+	doc := `{"entries":[` + fmt.Sprintf(entry, "other-org/tool", "read") + "," + held + `]}`
+	if _, err := Parse([]byte(doc)); err == nil || !strings.Contains(err.Error(), `entry "github-api"`) {
+		t.Errorf("a public repository whose owner holds a token-backed repository on another installation: %v", err)
+	}
+	api := strings.Replace(fmt.Sprintf(entry, "other-org/tool", "read"), `"kind":"git"`, `"kind":"github-api","host":"api.github.com"`, 1)
+	api = strings.Replace(api, `"host":"github.com",`, "", 1)
+	if _, err := Parse([]byte(`{"entries":[` + api + `]}`)); err == nil {
+		t.Error("public on a github-api entry was accepted")
 	}
 }

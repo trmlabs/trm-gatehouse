@@ -8,5 +8,8 @@
   "dependencies": {
     "@daytonaio/sdk": "^0.232.0",
     "dotenv": "^17.2.3"
+  },
+  "overrides": {
+    "ws": "8.23.0"
   }
 }

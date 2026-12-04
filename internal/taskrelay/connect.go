@@ -37,14 +37,17 @@ func (r *relay) connect(w http.ResponseWriter, req *http.Request) {
 	}
 	for h := range req.Header {
 		switch h {
-		case "User-Agent", "Proxy-Connection":
+		case "User-Agent", "Proxy-Connection", "Accept":
 		case "Connection":
 			values := req.Header.Values(h)
 			if len(values) != 1 || (!strings.EqualFold(strings.TrimSpace(values[0]), "close") && !strings.EqualFold(strings.TrimSpace(values[0]), "keep-alive")) {
 				allowed = false
 			}
 		default:
-			allowed = false
+			// npm 10 copies its own Npm-* and Pacote-* request headers onto the CONNECT; they are dropped like the rest, never forwarded.
+			if !strings.HasPrefix(h, "Npm-") && !strings.HasPrefix(h, "Pacote-") {
+				allowed = false
+			}
 		}
 	}
 	if !allowed || r.admit(req.Context(), req.RemoteAddr, "connect") != nil {

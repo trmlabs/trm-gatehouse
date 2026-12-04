@@ -603,6 +603,7 @@ func TestInject_AuthFailureLeavesSubstitutionsNil(t *testing.T) {
 	}
 	if res == nil {
 		t.Fatal("expected result returned alongside error for diagnostic logging")
+		return
 	}
 	if res.Substitutions != nil {
 		t.Fatalf("expected res.Substitutions=nil on auth error to avoid leaking secrets, got %+v", res.Substitutions)

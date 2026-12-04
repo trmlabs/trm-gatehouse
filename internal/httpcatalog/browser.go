@@ -69,8 +69,8 @@ func (e *Entry) normalizeBrowser() error {
 		return errors.New("browser-session entries need browserSession settings")
 	}
 	b.AppHost = strings.ToLower(b.AppHost)
-	if !hostPattern.MatchString(b.AppHost) || b.AppHost == e.Host {
-		return errors.New("browserSession.appHost must be an exact DNS name other than the API host")
+	if !hostPattern.MatchString(b.AppHost) || b.AppHost == e.Host || b.AppHost == SlackSocketHost {
+		return errors.New("browserSession.appHost must be an exact DNS name other than the API host and the Slack Socket Mode name")
 	}
 	a := &b.Auth0
 	a.Domain = strings.ToLower(a.Domain)

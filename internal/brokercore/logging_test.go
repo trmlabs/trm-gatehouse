@@ -127,6 +127,7 @@ func TestLogProxyEvent_CredentialMissingCarriesMetadata(t *testing.T) {
 	}
 	if result == nil {
 		t.Fatal("expected non-nil result even on credential miss")
+		return
 	}
 	if result.MatchedHost != "api.example.com" {
 		t.Errorf("MatchedHost = %q, want api.example.com", result.MatchedHost)

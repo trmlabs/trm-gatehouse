@@ -2,6 +2,7 @@ package httpcatalog
 
 import (
 	"errors"
+	"sort"
 	"strings"
 	"testing"
 
@@ -65,12 +66,12 @@ func TestRequestFieldsSlackMethodsOnly(t *testing.T) {
 		}
 	}
 	read := strings.Replace(slackEntry, `"/api/chat.postMessage","/api/chat.update"`,
-		`"/api/reactions.add","/api/conversations.history","/api/conversations.replies"`, 1)
+		`"/api/reactions.add","/api/reactions.remove","/api/conversations.history","/api/conversations.replies"`, 1)
 	rc, err := Parse([]byte(`{"entries":[` + strings.Replace(read, `"methods":["POST"]`, `"methods":["GET","POST"]`, 1) + `]}`))
 	if err != nil {
 		t.Fatalf("reaction and read methods: %v", err)
 	}
-	for _, path := range []string{"/api/reactions.add", "/api/conversations.history", "/api/conversations.replies"} {
+	for _, path := range []string{"/api/reactions.add", "/api/reactions.remove", "/api/conversations.history", "/api/conversations.replies"} {
 		if _, err := rc.Match("slack.com", 443, "GET", path, "pool-a"); err != nil {
 			t.Errorf("%s: %v", path, err)
 		}
@@ -92,8 +93,13 @@ func TestSlackOperationNamesTheMethod(t *testing.T) {
 		"/api/chat.postMessage":      "slack.chat_post_message",
 		"/api/chat.update":           "slack.chat_update",
 		"/api/reactions.add":         "slack.reactions_add",
+		"/api/reactions.remove":      "slack.reactions_remove",
 		"/api/conversations.history": "slack.conversations_history",
 		"/api/conversations.replies": "slack.conversations_replies",
+		"/api/chat.delete":           "slack.chat_delete",
+		"/api/files.info":            "slack.files_info",
+		"/api/users.info":            "slack.users_info",
+		"/api/users.lookupByEmail":   "slack.users_lookup_by_email",
 	}
 	if len(want) != len(slackMethods) {
 		t.Fatalf("%d Slack methods, %d names checked", len(slackMethods), len(want))
@@ -197,7 +203,7 @@ func TestRequestFieldsCheckRequests(t *testing.T) {
 
 func TestRequestFieldsSlackMethodParameters(t *testing.T) {
 	all := strings.NewReplacer(`"/api/chat.postMessage","/api/chat.update"`,
-		`"/api/chat.postMessage","/api/chat.update","/api/reactions.add","/api/conversations.history","/api/conversations.replies"`,
+		`"/api/chat.postMessage","/api/chat.update","/api/reactions.add","/api/reactions.remove","/api/conversations.history","/api/conversations.replies"`,
 		`"methods":["POST"]`, `"methods":["GET","POST"]`).Replace(slackEntry)
 	c, err := Parse([]byte(`{"entries":[` + all + `]}`))
 	if err != nil {
@@ -215,6 +221,8 @@ func TestRequestFieldsSlackMethodParameters(t *testing.T) {
 		{"/api/conversations.replies", "channel=C0123456789&ts=1700000000.000100&limit=50", "", true},
 		{"/api/chat.postMessage", "", "channel=C0123456789&ts=1700000000.000100&text=x", false},
 		{"/api/reactions.add", "", "channel=C0123456789&name=eyes&file=F0123456789", false},
+		{"/api/reactions.remove", "", "channel=C0123456789&name=github-approved&timestamp=1700000000.000100", true},
+		{"/api/reactions.remove", "", "channel=C0123456789&name=eyes&file_comment=Fc0123456789", false},
 		{"/api/conversations.history", "channel=C0123456789&ts=1700000000.000100", "", false},
 		{"/api/chat.postMessage/x", "", "channel=C0123456789&text=x", false},
 		{"/api/chat.postMessage/", "", "channel=C0123456789&text=x", false},
@@ -230,11 +238,17 @@ func TestRequestFieldsSlackMethodParameters(t *testing.T) {
 	}
 }
 
-func TestRequestFieldsSlackAuthTestIsTheOneChannelFreeMethod(t *testing.T) {
+func TestRequestFieldsSlackChannelFreeMethods(t *testing.T) {
+	var free []string
 	for path, params := range slackMethods {
-		if (len(params) == 0) != (path == "/api/auth.test") || (len(params) > 0 && params[0] != "channel") {
-			t.Errorf("%s: only auth.test may skip the channel rule, and every other method lists channel first: %v", path, params)
+		if !contains(params, "channel") {
+			free = append(free, path)
+		} else if params[0] != "channel" {
+			t.Errorf("%s: a method naming a conversation lists channel first: %v", path, params)
 		}
+	}
+	if sort.Strings(free); strings.Join(free, ",") != "/api/auth.test,/api/files.info,/api/users.info,/api/users.lookupByEmail" {
+		t.Fatalf("channel-free methods: %v", free)
 	}
 	withAuth := strings.NewReplacer(`"/api/chat.postMessage","/api/chat.update"`, `"/api/auth.test","/api/chat.postMessage"`,
 		`"methods":["POST"]`, `"methods":["GET","POST"]`).Replace(slackEntry)
@@ -247,14 +261,15 @@ func TestRequestFieldsSlackAuthTestIsTheOneChannelFreeMethod(t *testing.T) {
 			t.Errorf("%s auth.test: %v", verb, err)
 		}
 	}
-	for _, path := range []string{"/api/conversations.join", "/api/users.info", "/api/team.info", "/api/auth.revoke", "/api/auth.testX"} {
+	for _, path := range []string{"/api/conversations.join", "/api/users.list", "/api/team.info", "/api/auth.revoke", "/api/auth.testX"} {
 		if _, err := c.Match("slack.com", 443, "POST", path, "pool-a"); !errors.Is(err, ErrUnlisted) {
 			t.Errorf("%s: err=%v, want unlisted", path, err)
 		}
 	}
 	for name, doc := range map[string]string{
 		"a join":                           strings.Replace(withAuth, `"/api/auth.test"`, `"/api/conversations.join"`, 1),
-		"another channel-free method":      strings.Replace(withAuth, `"/api/auth.test"`, `"/api/users.info"`, 1),
+		"an unlisted channel-free method":  strings.Replace(withAuth, `"/api/auth.test"`, `"/api/users.list"`, 1),
+		"a file upload":                    strings.Replace(withAuth, `"/api/auth.test"`, `"/api/files.upload"`, 1),
 		"auth.test without a channel rule": strings.Replace(withAuth, `,"requestFields":[{"name":"channel","values":["C0123456789","C0987654321"]}]`, ``, 1),
 	} {
 		if _, err := Parse([]byte(`{"entries":[` + doc + `]}`)); err == nil {
@@ -278,6 +293,47 @@ func TestRequestFieldsSlackAuthTestIsTheOneChannelFreeMethod(t *testing.T) {
 		{"/api/chat.postMessage", "", "text=x", form, false},
 	} {
 		err := e.CheckRequestFields(tc.path, tc.query, tc.types, []byte(tc.body))
+		if (err == nil) != tc.ok || (err != nil && !errors.Is(err, ErrRequestField)) {
+			t.Errorf("%s %q %q: err=%v, want ok=%v", tc.path, tc.query, tc.body, err, tc.ok)
+		}
+	}
+}
+
+// chat.delete names its one conversation like a post; files.info, users.info and users.lookupByEmail name none and take only their own parameters.
+func TestRequestFieldsSlackDeleteAndReads(t *testing.T) {
+	all := strings.NewReplacer(`"/api/chat.postMessage","/api/chat.update"`, `"/api/chat.delete","/api/files.info","/api/users.info","/api/users.lookupByEmail"`,
+		`"methods":["POST"]`, `"methods":["GET","POST"]`, `"pools"`, `"slackUnscopedReads":true,"pools"`).Replace(slackEntry)
+	c, err := Parse([]byte(`{"entries":[` + all + `]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := c.Entries()[0]
+	form := []string{"application/x-www-form-urlencoded"}
+	for _, tc := range []struct {
+		path, query, body string
+		ok                bool
+	}{
+		{"/api/chat.delete", "", "channel=C0123456789&ts=1700000000.000100", true},
+		{"/api/chat.delete", "", "channel=C1111111111&ts=1700000000.000100", false},
+		{"/api/chat.delete", "", "channel=D0123456789&ts=1700000000.000100", false},
+		{"/api/chat.delete", "", "ts=1700000000.000100", false},
+		{"/api/chat.delete", "", "channel=C0123456789&ts=1700000000.000100&text=x", false},
+		{"/api/files.info", "file=F0123456789", "", true},
+		{"/api/files.info", "", "file=F0123456789&count=10&page=2", true},
+		{"/api/files.info", "file=F0123456789&channel=C0123456789", "", false},
+		{"/api/files.info", "file=F0123456789&token=xoxb-other", "", false},
+		{"/api/users.info", "user=U0123456789&include_locale=true", "", true},
+		{"/api/users.info", "user=U0123456789&channel=C0123456789", "", false},
+		{"/api/users.info", "users=U0123456789", "", false},
+		{"/api/users.lookupByEmail", "", "email=someone%40example.com", true},
+		{"/api/users.lookupByEmail", "", "email=someone%40example.com&user=U0123456789", false},
+		{"/api/users.lookupByEmail", "", "email=someone%40example.com&Email=other%40example.com", false},
+	} {
+		types := form
+		if tc.body == "" {
+			types = nil
+		}
+		err := e.CheckRequestFields(tc.path, tc.query, types, []byte(tc.body))
 		if (err == nil) != tc.ok || (err != nil && !errors.Is(err, ErrRequestField)) {
 			t.Errorf("%s %q %q: err=%v, want ok=%v", tc.path, tc.query, tc.body, err, tc.ok)
 		}
@@ -312,5 +368,65 @@ func TestRequestFieldsOtherVendorKeys(t *testing.T) {
 		if (err == nil) != tc.ok || (err != nil && !errors.Is(err, ErrRequestField)) {
 			t.Errorf("%s: err=%v, want ok=%v", tc.name, err, tc.ok)
 		}
+	}
+}
+
+// files.info and the users reads escape the channel rule, so a channel-limited entry reaches them only by opting in.
+func TestRequestFieldsSlackUnscopedReadsNeedOptIn(t *testing.T) {
+	for path := range slackUnscopedReads {
+		listed := strings.Replace(slackEntry, `"/api/chat.update"`, `"/api/chat.update","`+path+`"`, 1)
+		if _, err := Parse([]byte(`{"entries":[` + listed + `]}`)); err == nil || !strings.Contains(err.Error(), "slackUnscopedReads") {
+			t.Errorf("%s without slackUnscopedReads: %v", path, err)
+		}
+		optIn := strings.Replace(listed, `"pools"`, `"slackUnscopedReads":true,"pools"`, 1)
+		if _, err := Parse([]byte(`{"entries":[` + optIn + `]}`)); err != nil {
+			t.Errorf("%s with slackUnscopedReads: %v", path, err)
+		}
+	}
+	for name, doc := range map[string]string{
+		"an opt-in listing no unscoped read": strings.Replace(slackEntry, `"pools"`, `"slackUnscopedReads":true,"pools"`, 1),
+		"an opt-in on another vendor": strings.NewReplacer(`"host":"slack.com"`, `"host":"api.example.com"`, `"pathPrefixes":["/api/chat.postMessage","/api/chat.update"]`,
+			`"pathPrefixes":["/v1"]`, `"name":"channel"`, `"name":"teamId"`, `"pools"`, `"slackUnscopedReads":true,"pools"`).Replace(slackEntry),
+	} {
+		if _, err := Parse([]byte(`{"entries":[` + doc + `]}`)); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	e := slackCatalog(t)
+	for path := range slackUnscopedReads {
+		if err := e.CheckRequestFields(path, "file=F0123456789", nil, nil); !errors.Is(err, ErrRequestField) {
+			t.Errorf("%s on an entry without slackUnscopedReads: %v", path, err)
+		}
+	}
+}
+
+// A Slack field limits the methods that take it: a listed user bounds users.info, and posts and auth.test still pass.
+func TestRequestFieldsSlackFieldsLimitTheMethodsThatTakeThem(t *testing.T) {
+	doc := strings.NewReplacer(`"/api/chat.postMessage","/api/chat.update"`, `"/api/users.info","/api/chat.postMessage","/api/auth.test"`, `"methods":["POST"]`, `"methods":["GET","POST"]`,
+		`"pools"`, `"slackUnscopedReads":true,"pools"`,
+		`{"name":"channel","values":["C0123456789","C0987654321"]}`, `{"name":"channel","values":["C0123456789"]},{"name":"user","values":["U0123456789"]}`).Replace(slackEntry)
+	c, err := Parse([]byte(`{"entries":[` + doc + `]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := c.Entries()[0]
+	for _, tc := range []struct {
+		path, query string
+		ok          bool
+	}{
+		{"/api/users.info", "user=U0123456789", true},
+		{"/api/users.info", "user=U1111111111", false},
+		{"/api/users.info", "include_locale=true", false},
+		{"/api/chat.postMessage", "channel=C0123456789&text=hi", true},
+		{"/api/chat.postMessage", "channel=C0123456789&user=U0123456789", false},
+		{"/api/auth.test", "", true},
+	} {
+		if err := e.CheckRequestFields(tc.path, tc.query, nil, nil); (err == nil) != tc.ok {
+			t.Errorf("%s %q: err=%v, want ok=%v", tc.path, tc.query, err, tc.ok)
+		}
+	}
+	unused := strings.Replace(slackEntry, `{"name":"channel","values":["C0123456789","C0987654321"]}`, `{"name":"channel","values":["C0123456789"]},{"name":"user","values":["U0123456789"]}`, 1)
+	if _, err := Parse([]byte(`{"entries":[` + unused + `]}`)); err == nil || !strings.Contains(err.Error(), "taken by none") {
+		t.Errorf("a field no listed method takes: %v", err)
 	}
 }

@@ -191,18 +191,21 @@ Passing codes answered with 503 and `Retry-After`, whatever check refused them:
 | `client_cert_unavailable` | The client certificate the broker presents to the destination could not be read from Vault. |
 | `token_unavailable` | A short-lived token for the destination could not be minted. |
 | `cursor_exchange_failed` | The broker could not exchange its Cursor key for an access token. |
+| `socket_open_failed` | Slack did not open a Socket Mode connection for the broker. |
+| `socket_rate_limited` | Slack is rate limiting the app's Socket Mode connections; `Retry-After` is 60 seconds. |
 | `target_lookup` | GitHub could not be asked what a GraphQL request's pull request or label is, so the broker could not check it. |
 | `graphql_budget` | The GitHub App installation's shared GraphQL budget is nearly spent, so the broker refuses new GraphQL requests until GitHub resets it. `Retry-After` is the time to the reset. Only when the operator turns the budget on. |
 | `seed_unavailable` | The browser session could not be prepared. |
 | `audit_unavailable` | The audit trail is not recording, so nothing is sent. |
 | `broker_unavailable` | This broker replica cannot take the request now, for example while it shuts down, or could not finish checking the workload's identity because its database or the Kubernetes API did not answer. |
 
-Passing codes answered with 429 and `Retry-After`: `entitlement_rate_limited` (too many access checks for this person in the last minute), `busy` (the broker is at its connection limit, or this address has too many failed sign-ins, where `Retry-After` is the limiter's own wait and can be minutes) and `rate_limited` (over the workload's request rate for the destination, where `Retry-After` is the limiter's own wait, or 1 second when it gives none).
+Passing codes answered with 429 and `Retry-After`: `entitlement_rate_limited` (too many access checks for this person in the last minute), `busy` (the broker is at its connection limit, or this address has too many failed sign-ins, where `Retry-After` is the limiter's own wait and can be minutes), `socket_limit` (this broker already holds as many Slack Socket Mode connections for the app as Slack allows) and `rate_limited` (over the workload's request rate for the destination, where `Retry-After` is the limiter's own wait, or 1 second when it gives none).
 
 Lasting codes answered with 503 and no `Retry-After`, which waiting does not clear:
 
 | Code | Cause |
 |---|---|
+| `socket_key_rejected` | Slack refused the app-level token stored for Socket Mode as invalid, revoked or not an app token. |
 | `key_deleted` | The destination key was deleted, destroyed or emptied in Vault, which revokes it. |
 | `key_not_header_safe` | The key stored for the destination holds a byte outside printable ASCII (0x21 to 0x7e), such as a trailing newline, or is longer than 8192 bytes. The operator must rewrite it. |
 | `key_not_basic_pair` | The destination takes its key as HTTP Basic credentials, and the key stored for it is not a `user:password` pair with both halves set. The operator must rewrite it. |

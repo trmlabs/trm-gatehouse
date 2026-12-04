@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,6 +49,8 @@ type gitFixture struct {
 	receivePacks                       int               // POSTs to git-receive-pack that reached GitHub at all
 	decoys                             *decoy.Source     // empty until a test plants decoys
 	vendor                             http.Handler      // when set, serves /api/public paths in place of the git backend
+	public                             map[string]bool   // repositories served with no credential, as GitHub serves a public one
+	publicWithAuth                     int               // requests to a public repository that carried an Authorization header
 }
 
 func runGit(t *testing.T, dir string, env []string, args ...string) (string, error) {
@@ -83,7 +86,7 @@ func newGitFixtureCatalog(t *testing.T, catalogFor func(port int) string, config
 	}
 	f := &gitFixture{root: t.TempDir(), work: t.TempDir(), home: t.TempDir(), audit: &adapterAudit{}, minted: map[string]string{}, decoys: decoy.NewSource(nil)}
 	env := f.env()
-	for _, repo := range []string{"example-org/example-app", "example-org/docs", "example-org/secret"} {
+	for _, repo := range []string{"example-org/example-app", "example-org/docs", "example-org/secret", "other-org/tool"} {
 		bare := filepath.Join(f.root, repo+".git")
 		if out, err := runGit(t, f.root, env, "init", "--bare", "--initial-branch=main", bare); err != nil {
 			t.Fatal(out)
@@ -136,6 +139,19 @@ func newGitFixtureCatalog(t *testing.T, catalogFor func(port int) string, config
 			f.mu.Lock()
 			f.receivePacks++
 			f.mu.Unlock()
+		}
+		f.mu.Lock()
+		isPublic := f.public[repo]
+		f.mu.Unlock()
+		if isPublic {
+			f.mu.Lock()
+			if r.Header.Get("Authorization") != "" {
+				f.publicWithAuth++
+			}
+			f.gitCalls = append(f.gitCalls, r.Method+" "+repo+":"+service)
+			f.mu.Unlock()
+			cgiHandler.ServeHTTP(w, r)
+			return
 		}
 		// Like GitHub: the token must name this repository, and a push needs write.
 		if !ok || user != "x-access-token" || !known || !strings.HasPrefix(scope, repo+":") || (service == "git-receive-pack" && !strings.HasSuffix(scope, ":write")) {
@@ -419,5 +435,83 @@ func TestReceivePackCommandParsing(t *testing.T) {
 	}
 	if _, _, _, err := readReceivePackCommands(strings.NewReader(many.String()), 1<<20); err == nil {
 		t.Error("a command list over the limit was accepted")
+	}
+}
+
+func newPublicGitFixture(t *testing.T) *gitFixture {
+	t.Helper()
+	f := newGitFixtureCatalog(t, func(port int) string {
+		return fmt.Sprintf(`{"entries":[{"name":"github","host":"example.com","port":%d,"kind":"git","pools":["pool-agent"],
+		"git":{"appID":7,"installationID":42,"repos":[
+			{"repo":"example-org/example-app","access":"read"},
+			{"repo":"other-org/tool","access":"read","public":true}]}}]}`, port)
+	}, nil)
+	f.mu.Lock()
+	f.public = map[string]bool{"other-org/tool": true}
+	f.mu.Unlock()
+	return f
+}
+
+func TestPublicGitFetchCarriesNoToken(t *testing.T) {
+	f := newPublicGitFixture(t)
+	if out, err := f.git(t, f.work, "clone", f.remote("other-org/tool"), filepath.Join(f.work, "tool")); err != nil {
+		t.Fatalf("clone: %s", out)
+	}
+	f.mu.Lock()
+	withAuth := f.publicWithAuth
+	f.mu.Unlock()
+	if len(f.tokens()) != 0 || withAuth != 0 {
+		t.Fatalf("a public fetch minted %v or sent a credential (%d)", f.tokens(), withAuth)
+	}
+	var seen bool
+	for _, e := range f.audit.all() {
+		if e.Event == auditchain.EventHTTPResponse && e.Binding == "github/other-org/tool" && e.Outcome == "completed" {
+			seen = true
+			if e.Operation != "git.fetch" || e.Route != "public" {
+				t.Fatalf("audit row %+v", e)
+			}
+		}
+	}
+	if !seen {
+		t.Fatal("no completed audit row for the public repository")
+	}
+	// A repository that is not public still mints a read token.
+	if out, err := f.git(t, f.work, "clone", f.remote("example-org/example-app"), filepath.Join(f.work, "app")); err != nil || len(f.tokens()) == 0 {
+		t.Fatalf("non-public clone: %v %s", err, out)
+	}
+}
+
+func TestPublicGitFetchCarryingACredentialIsRefused(t *testing.T) {
+	f := newPublicGitFixture(t)
+	for _, header := range []string{"Authorization: Basic d29ya2VyOnRva2Vu", "Cookie: session=worker"} {
+		out, err := f.git(t, f.work, "-c", "http.extraHeader="+header, "ls-remote", f.remote("other-org/tool"))
+		if last := f.audit.last(); err == nil || last.Outcome != "credential_header" || last.Binding != "github/other-org/tool" {
+			t.Fatalf("%s: %s %+v", header, out, last)
+		}
+		f.mu.Lock()
+		calls, withAuth, minted := slices.Clone(f.gitCalls), f.publicWithAuth, len(f.minted)
+		f.mu.Unlock()
+		if len(calls) != 0 || withAuth != 0 || minted != 0 {
+			t.Fatalf("%s: a refused public fetch reached GitHub %v, with a credential (%d), or minted %d", header, calls, withAuth, minted)
+		}
+	}
+}
+
+func TestPublicGitPushIsRefused(t *testing.T) {
+	f := newPublicGitFixture(t)
+	clone := filepath.Join(f.work, "tool")
+	if out, err := f.git(t, f.work, "clone", f.remote("other-org/tool"), clone); err != nil {
+		t.Fatal(out)
+	}
+	if out, err := f.git(t, clone, "commit", "--allow-empty", "-m", "x"); err != nil {
+		t.Fatal(out)
+	}
+	if out, err := f.git(t, clone, "push", "origin", "HEAD:refs/heads/cursor/x"); err == nil {
+		t.Fatalf("push to a public repository succeeded: %s", out)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.receivePacks != 0 || len(f.minted) != 0 || f.audit.last().Outcome != "read_only" {
+		t.Fatalf("push reached GitHub or minted: %d %v %+v", f.receivePacks, f.minted, f.audit.last())
 	}
 }

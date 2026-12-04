@@ -9,6 +9,8 @@ import (
 	"mime"
 	"net/url"
 	"regexp"
+	"slices"
+	"sort"
 	"strings"
 	"unicode"
 )
@@ -26,15 +28,20 @@ var (
 	slackChannel = regexp.MustCompile(`^C[A-Z0-9]{8,20}$`)
 )
 
-// slackMethods are the only Slack Web API paths an entry may list, each checked to name its one conversation in channel, except auth.test.
+// slackMethods are the only Slack Web API paths an entry may list, each with the parameters it takes; a listed field limits the methods that take it.
 var slackMethods = map[string][]string{
-	"/api/auth.test": {},
+	"/api/auth.test":           {},
+	"/api/files.info":          {"file", "count", "cursor", "limit", "page"},
+	"/api/users.info":          {"user", "include_locale"},
+	"/api/users.lookupByEmail": {"email"},
+	"/api/chat.delete":         {"channel", "ts", "as_user"},
 	"/api/chat.postMessage": {"channel", "as_user", "attachments", "blocks", "current_draft_last_updated_ts", "icon_emoji", "icon_url",
 		"link_names", "markdown_text", "metadata", "mrkdwn", "parse", "reply_broadcast", "text", "thread_ts", "unfurl_app_links",
 		"unfurl_links", "unfurl_media", "username"},
 	"/api/chat.update": {"channel", "ts", "as_user", "attachments", "blocks", "file_ids", "link_names", "markdown_text", "metadata",
 		"parse", "reply_broadcast", "text", "unfurled_attachments"},
 	"/api/reactions.add":         {"channel", "name", "timestamp"},
+	"/api/reactions.remove":      {"channel", "name", "timestamp"},
 	"/api/conversations.history": {"channel", "cursor", "include_all_metadata", "inclusive", "latest", "limit", "oldest"},
 	"/api/conversations.replies": {"channel", "ts", "cursor", "include_all_metadata", "inclusive", "latest", "limit", "oldest"},
 }
@@ -63,11 +70,17 @@ func (e *Entry) Operation(path string) string {
 	return b.String()
 }
 
+// slackUnscopedReads read a file or person the channel rule cannot bound, so an entry lists them only with slackUnscopedReads set.
+var slackUnscopedReads = map[string]bool{"/api/files.info": true, "/api/users.info": true, "/api/users.lookupByEmail": true}
+
 var ErrRequestField = errors.New("request field not allowed")
 
 func slackHost(host string) bool { return host == "slack.com" || strings.HasSuffix(host, ".slack.com") }
 
 func (e *Entry) normalizeRequestFields() error {
+	if e.SlackUnscopedReads && !slackHost(e.Host) {
+		return errors.New("slackUnscopedReads applies to Slack entries only")
+	}
 	seen := map[string]bool{}
 	for _, f := range e.RequestFields {
 		if !requestFieldName.MatchString(f.Name) || seen[f.Name] {
@@ -89,24 +102,43 @@ func (e *Entry) normalizeRequestFields() error {
 		}
 	}
 	if slackHost(e.Host) {
-		if !seen["channel"] {
-			return errors.New("a Slack entry must limit channel to listed channel IDs (requestFields)")
+		if !seen["channel"] && !e.RequiresSlackBinding() {
+			return errors.New("a Slack entry must limit channel to listed channel IDs (requestFields), or take them from slackBindings with no default key")
 		}
+		unscoped := false
 		for _, p := range e.PathPrefixes {
 			if _, ok := slackMethods[p]; !ok {
-				return fmt.Errorf("slack path %q is not allowed; list only /api/auth.test, /api/chat.postMessage, /api/chat.update, /api/reactions.add, /api/conversations.history and /api/conversations.replies", p)
+				return fmt.Errorf("slack path %q is not allowed; list only %s", p, strings.Join(slackMethodList(), ", "))
 			}
+			if slackUnscopedReads[p] && !e.SlackUnscopedReads {
+				return fmt.Errorf("slack path %q reads outside the listed channels; set slackUnscopedReads to list it", p)
+			}
+			unscoped = unscoped || slackUnscopedReads[p]
+		}
+		for _, f := range e.RequestFields {
+			if f.Name != "channel" && !slices.ContainsFunc(e.PathPrefixes, func(p string) bool { return contains(slackMethods[p], f.Name) }) {
+				return fmt.Errorf("slack request field %q is taken by none of the entry's listed methods", f.Name)
+			}
+		}
+		if e.SlackUnscopedReads && !unscoped {
+			return errors.New("slackUnscopedReads is set but the entry lists none of /api/files.info, /api/users.info or /api/users.lookupByEmail")
 		}
 	}
 	return nil
 }
 
 func (e *Entry) CheckRequestFields(path, rawQuery string, contentTypes []string, body []byte) error {
+	if slackHost(e.Host) && len(channelValues(e)) == 0 {
+		return ErrRequestField // a Slack entry's channels come from it or the caller's binding; with neither, nothing is allowed
+	}
 	if len(e.RequestFields) == 0 {
 		return nil
 	}
 	if len(contentTypes) > 1 {
 		return ErrRequestField
+	}
+	if _, listed := slackMethods[path]; slackHost(e.Host) && (!listed || (slackUnscopedReads[path] && !e.SlackUnscopedReads)) {
+		return ErrRequestField // a Slack path must be exactly a listed method, since fields apply only to the methods that take them
 	}
 	contentType := ""
 	if len(contentTypes) == 1 {
@@ -153,11 +185,11 @@ func (e *Entry) CheckRequestFields(path, rawQuery string, contentTypes []string,
 			return ErrRequestField
 		}
 	}
-	// A listed method that takes no parameters names no conversation (auth.test returns only the token's identity); any key was refused above.
-	if _, listed := slackMethods[path]; slack && listed && len(allowed) == 0 {
-		return nil
-	}
 	for _, f := range e.RequestFields {
+		// A Slack field limits the methods that take it; any key a method does not take was refused above, so none can slip past.
+		if slack && !contains(allowed, f.Name) {
+			continue
+		}
 		var found []string
 		found = append(found, query[f.Name]...)
 		found = append(found, form[f.Name]...)
@@ -173,6 +205,15 @@ func (e *Entry) CheckRequestFields(path, rawQuery string, contentTypes []string,
 		}
 	}
 	return nil
+}
+
+func slackMethodList() []string {
+	out := make([]string, 0, len(slackMethods))
+	for p := range slackMethods {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func foldedRune(r rune) bool {

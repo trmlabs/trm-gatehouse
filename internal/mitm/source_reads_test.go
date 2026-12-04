@@ -119,3 +119,31 @@ func TestAutomationGitHubLimitChecksFetchSeparately(t *testing.T) {
 		}
 	}
 }
+
+// The rate limit has no repository in its path, so an Automation limited to one repository is served through the repository its own limit allows.
+func TestAutomationRateLimitUsesARepositoryTheLimitAllows(t *testing.T) {
+	for _, tc := range []struct {
+		name, limit string
+		ok          bool
+	}{
+		{"limited to the second repository", `{"example-org/other":["actions.read"]}`, true},
+		{"limited to the first repository", `{"example-org/example-repo":["actions.read"]}`, true},
+		{"limited to neither", `{"example-org/elsewhere":["actions.read"]}`, false},
+		{"limited to another operation", `{"example-org/other":["source.read"]}`, false},
+	} {
+		f := newAutomationWriteFixtureWith(t, func(doc string) string {
+			doc = strings.ReplaceAll(sourceOnlyCatalog(doc), `"source.read","graphql"`, `"source.read","actions.read","graphql"`)
+			return strings.Replace(doc, `"github":{"example-org/example-repo":["source.read","git.fetch"]}`, `"github":`+tc.limit, 1)
+		})
+		code, reason := f.send(t, "reader", "GET", "api.example.com", "/rate_limit", "")
+		switch {
+		case tc.ok && (code != http.StatusOK || reason != ""):
+			t.Errorf("%s: status=%d reason=%s", tc.name, code, reason)
+		case !tc.ok && (code != http.StatusForbidden || reason != "automation_github_scope"):
+			t.Errorf("%s: status=%d reason=%s", tc.name, code, reason)
+		}
+		if m, r := f.counts(); !tc.ok && (m != 0 || r != 0) {
+			t.Errorf("%s: refused request minted %d tokens and sent %d upstream requests", tc.name, m, r)
+		}
+	}
+}

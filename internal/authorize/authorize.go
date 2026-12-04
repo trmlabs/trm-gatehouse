@@ -186,6 +186,29 @@ func (r Requester) Settings() map[string]string {
 	return r.grant.Settings
 }
 
+// HTTPKey selects from the verified Automation grant, never caller headers, and does not grant entry access.
+func (r Requester) HTTPKey(entry httpcatalog.Entry) httpcatalog.KeyRef {
+	if r.Kind == "automation" && r.grant != nil {
+		if ref, ok := r.grant.HTTPKey(entry.Name); ok {
+			return ref
+		}
+		if b, ok := r.grant.SlackBinding(entry.Name); ok {
+			return b.Key
+		}
+	}
+	return entry.Key
+}
+
+// SlackChannels are the verified Automation's own channels on a Slack entry it binds, which replace the entry's; never from caller headers.
+func (r Requester) SlackChannels(entry httpcatalog.Entry) ([]string, bool) {
+	if r.Kind == "automation" && r.grant != nil {
+		if b, ok := r.grant.SlackBinding(entry.Name); ok {
+			return b.Channels, true
+		}
+	}
+	return nil, false
+}
+
 // Audited is the verified identity an audit row names as the requester.
 func (r Requester) Audited() string {
 	switch r.Kind {

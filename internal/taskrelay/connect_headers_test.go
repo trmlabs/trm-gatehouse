@@ -26,6 +26,15 @@ func TestConnectStandardConnectionHeaders(t *testing.T) {
 		{"empty", "approved.test:443", "Connection:\r\n", false},
 		{"caller-proof", "approved.test:443", "Connection: keep-alive\r\nProxy-Authorization: Bearer caller\r\n", false},
 		{"wrong-target", "forbidden.test:443", "Connection: keep-alive\r\n", false},
+		{"npm-request-headers", "approved.test:443", "User-Agent: npm/10.8.2 node/v20.18.0\r\npacote-version: 18.0.6\r\npacote-req-type: packument\r\npacote-pkg-id: registry:left-pad\r\npacote-integrity: sha512-test\r\naccept: application/json\r\nnpm-auth-type: web\r\nnpm-command: ci\r\nnpm-session: 0123456789abcdef\r\nnpm-scope: @example\r\nnpm-in-ci: true\r\nProxy-Connection: Keep-Alive\r\n", true},
+		{"npm-with-forwarded", "approved.test:443", "User-Agent: npm/10.8.2 node/v20.18.0\r\npacote-version: 18.0.6\r\npacote-req-type: packument\r\npacote-pkg-id: registry:left-pad\r\npacote-integrity: sha512-test\r\naccept: application/json\r\nnpm-auth-type: web\r\nnpm-command: ci\r\nnpm-session: 0123456789abcdef\r\nnpm-scope: @example\r\nnpm-in-ci: true\r\nProxy-Connection: Keep-Alive\r\nForwarded: for=10.0.0.9\r\n", false},
+		{"npm-with-authorization", "approved.test:443", "User-Agent: npm/10.8.2 node/v20.18.0\r\npacote-version: 18.0.6\r\npacote-req-type: packument\r\npacote-pkg-id: registry:left-pad\r\npacote-integrity: sha512-test\r\naccept: application/json\r\nnpm-auth-type: web\r\nnpm-command: ci\r\nnpm-session: 0123456789abcdef\r\nnpm-scope: @example\r\nnpm-in-ci: true\r\nProxy-Connection: Keep-Alive\r\nAuthorization: Bearer caller\r\n", false},
+		{"via", "approved.test:443", "Via: 1.1 other\r\n", false},
+		{"real-ip", "approved.test:443", "X-Real-Ip: client\r\n", false},
+		{"caller-session", "approved.test:443", "Gatehouse-Session: a.b.c\r\n", false},
+		{"caller-attestation", "approved.test:443", "Gatehouse-Attestation: caller\r\n", false},
+		{"upgrade-header", "approved.test:443", "Upgrade: websocket\r\n", false},
+		{"proxy-header", "approved.test:443", "Proxy-Authenticate: Basic\r\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newRelayFixture(t)
@@ -33,7 +42,7 @@ func TestConnectStandardConnectionHeaders(t *testing.T) {
 			var leaked atomic.Bool
 			broker := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				arrivals.Add(1)
-				if req.Header.Get("Connection") != "" || req.Header.Get("Proxy-Connection") != "" || req.Header.Get("Proxy-Authorization") == "" {
+				if req.Header.Get("Connection") != "" || req.Header.Get("Proxy-Connection") != "" || req.Header.Get("Proxy-Authorization") == "" || req.Header.Get("Npm-Command") != "" || req.Header.Get("Pacote-Version") != "" || req.Header.Get("Accept") != "" || req.Header.Get("User-Agent") != "" {
 					leaked.Store(true)
 				}
 				conn, rw, err := w.(http.Hijacker).Hijack()
